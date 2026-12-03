@@ -15,6 +15,12 @@ export class SyncController {
     return this.syncService.getSyncStatus();
   }
 
+  @Public()
+  @Get('sync/releases/latest')
+  async getLatestRelease() {
+    return this.syncService.getLatestDesktopRelease();
+  }
+
   @Get('sync/emergency-snapshot')
   async getEmergencySnapshot(@CurrentTenant() tenant: string) {
     return this.syncService.getEmergencySnapshot(tenant);

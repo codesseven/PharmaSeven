@@ -142,6 +142,11 @@ export const SuperAdminPortal: React.FC = () => {
   const [infrastructureMetrics, setInfrastructureMetrics] = useState<any>(null);
   const [integrationsList, setIntegrationsList] = useState<any[]>([]);
   const [softwareReleases, setSoftwareReleases] = useState<any[]>([]);
+  const [relVersion, setRelVersion] = useState('1.0.1');
+  const [relTitle, setRelTitle] = useState('');
+  const [relFeatures, setRelFeatures] = useState('');
+  const [relDownloadUrl, setRelDownloadUrl] = useState('');
+  const [relPublishing, setRelPublishing] = useState(false);
   const [gstReportsData, setGstReportsData] = useState<any>(null);
   const [complianceSubTab, setComplianceSubTab] = useState<'registers' | 'expiries'>('registers');
   const [forceSyncingTenantId, setForceSyncingTenantId] = useState<string | null>(null);
@@ -6162,6 +6167,93 @@ export const SuperAdminPortal: React.FC = () => {
                   <span>•</span>
                   <span>Target: Windows 10/11 & Electron Edge</span>
                 </div>
+              </div>
+            </div>
+
+            {/* Publish New Update to Connected EXEs */}
+            <div className="bg-white p-5 rounded-2xl border border-teal-200 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="font-extrabold text-sm text-[#003F46]">Publish New Desktop Update &amp; Features</h3>
+                  <p className="text-[11px] text-slate-500">
+                    All connected Desktop EXEs will automatically see &ldquo;New Update Available&rdquo; with these features.
+                  </p>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <input
+                  type="text"
+                  value={relVersion}
+                  onChange={(e) => setRelVersion(e.target.value)}
+                  placeholder="Version (e.g. 1.0.1)"
+                  className="px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#008F91]"
+                />
+                <input
+                  type="text"
+                  value={relTitle}
+                  onChange={(e) => setRelTitle(e.target.value)}
+                  placeholder="Update Title (e.g. Fast POS & GST Update)"
+                  className="px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#008F91]"
+                />
+                <input
+                  type="text"
+                  value={relDownloadUrl}
+                  onChange={(e) => setRelDownloadUrl(e.target.value)}
+                  placeholder="Optional .exe Download URL (or leave blank)"
+                  className="px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#008F91]"
+                />
+              </div>
+              <textarea
+                rows={2}
+                value={relFeatures}
+                onChange={(e) => setRelFeatures(e.target.value)}
+                placeholder="New Features (one per line)..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#008F91]"
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={relPublishing}
+                  onClick={async () => {
+                    if (!relVersion.trim()) return;
+                    setRelPublishing(true);
+                    try {
+                      const token = localStorage.getItem('superadmin_token') || localStorage.getItem('auth_token') || '';
+                      const res = await fetch('/api/superadmin/releases', {
+                        method: 'POST',
+                        headers: {
+                          'Content-Type': 'application/json',
+                          Authorization: `Bearer ${token}`
+                        },
+                        body: JSON.stringify({
+                          version: relVersion.trim(),
+                          title: relTitle.trim() || `PHARMA SEVEN v${relVersion.trim()} Update`,
+                          features: relFeatures,
+                          downloadUrl: relDownloadUrl.trim()
+                        })
+                      });
+                      const data = await res.json();
+                      if (!res.ok) throw new Error(data?.message || 'Publish failed');
+                      setRelTitle('');
+                      setRelFeatures('');
+                      const listRes = await fetch('/api/superadmin/releases', {
+                        headers: { Authorization: `Bearer ${token}` }
+                      });
+                      if (listRes.ok) {
+                        const listJson = await listRes.json();
+                        setSoftwareReleases(listJson.releases || []);
+                      }
+                      alert(data.message || 'Published live to Desktop terminals!');
+                    } catch (err: any) {
+                      alert(err?.message || 'Failed to publish update');
+                    } finally {
+                      setRelPublishing(false);
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#008F91] hover:bg-[#007476] text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                >
+                  {relPublishing ? 'Publishing...' : 'Push Update Live to EXEs'}
+                </button>
               </div>
             </div>
 

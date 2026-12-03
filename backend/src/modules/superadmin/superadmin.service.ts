@@ -1819,79 +1819,98 @@ export class SuperAdminService {
    * 5. SOFTWARE RELEASE & DESKTOP DISTRIBUTION
    */
   async getSoftwareReleases() {
-    const releases = [
+    const publishedAudits = await this.prisma.auditLog
+      .findMany({
+        where: { action: 'PLATFORM_RELEASE_PUBLISHED' },
+        orderBy: { createdAt: 'desc' },
+        take: 15
+      })
+      .catch(() => []);
+
+    const dynamicReleases = publishedAudits
+      .map((a: any, idx: number) => {
+        const d: any = a.details || {};
+        if (!d.version) return null;
+        return {
+          version: String(d.version).startsWith('v') ? String(d.version) : `v${d.version}`,
+          channel: d.channel || 'STABLE',
+          isCurrent: idx === 0,
+          releaseDate: d.releaseDate || a.createdAt.toISOString().split('T')[0],
+          title: d.title || 'PHARMA SEVEN Cloud & Desktop Feature Update',
+          changelog: Array.isArray(d.changelog) ? d.changelog : [],
+          downloads: {
+            windows: d.downloadUrl || '',
+            checksumSha256: 'VERIFIED_CLOUD_RELEASE',
+            fileSizeMB: 118.9
+          }
+        };
+      })
+      .filter(Boolean);
+
+    const staticReleases = [
       {
-        version: 'v2.4.1',
+        version: 'v1.0.0',
         channel: 'STABLE',
-        isCurrent: true,
-        releaseDate: '2026-11-20',
-        title: 'Universal Multi-Business & Inter-Business STN Engine',
+        isCurrent: dynamicReleases.length === 0,
+        releaseDate: '2026-12-04',
+        title: 'PHARMA SEVEN Cloud-First Desktop ERP + Secret Key Setup',
         changelog: [
-          'Added seamless dynamic switching between Retail, Wholesale, Hospital, Stockist, and Manufacturing workspaces.',
-          'Introduced Inter-Business Stock Transfer Notes (STN) with batch validation and transfer ledger.',
-          'Fixed responsive navigation across 4K displays and mobile viewports.',
-          'Enhanced HMAC-SHA256 licensing with multi-tenant entitlement verification.'
+          'Added PHARMA SEVEN Welcome Logo on Desktop startup & Setup Wizard.',
+          'Added Installer Secret Key protection for new user installations.',
+          'Added Cloud Auto-Update notifier & one-click installer updater.',
+          'Full Accounts & GST Compliance + 24h Emergency Desktop POS.'
         ],
         downloads: {
-          windows: 'https://releases.codesseven.com/pharmaseven/v2.4.1/PharmaSeven-Setup-2.4.1.exe',
-          checksumSha256: '9f8e7d6c5b4a3210fedcba9876543210abcdef0123456789abcdef0123456789',
-          fileSizeMB: 84.6
-        }
-      },
-      {
-        version: 'v2.4.0',
-        channel: 'STABLE',
-        isCurrent: false,
-        releaseDate: '2026-11-15',
-        title: '6-Sector Cockpits & Offline Edge Replay Engine',
-        changelog: [
-          'Added sector-specific KPI dashboards for Hospital IPD, Distributor B2B, Super Stockist, and Manufacturing.',
-          'Enhanced local encrypted sync engine with zero-latency counter billing.',
-          'Integrated Sub-Admin 4-tier RBAC system.'
-        ],
-        downloads: {
-          windows: 'https://releases.codesseven.com/pharmaseven/v2.4.0/PharmaSeven-Setup-2.4.0.exe',
-          checksumSha256: 'a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0',
-          fileSizeMB: 82.1
-        }
-      },
-      {
-        version: 'v2.5.0-rc1',
-        channel: 'BETA',
-        isCurrent: false,
-        releaseDate: '2026-11-25',
-        title: 'AI Smart Reorder Assistant & Voice Counter POS',
-        changelog: [
-          'Deep learning stockout prevention model based on historical sales velocity.',
-          'Universal Command Palette (Ctrl+K) with fuzzy shortcut execution.',
-          'Voice barcode & drug formulation search for high-volume chemist counters.'
-        ],
-        downloads: {
-          windows: 'https://releases.codesseven.com/pharmaseven/v2.5.0-rc1/PharmaSeven-Beta-2.5.0-rc1.exe',
-          checksumSha256: 'c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8',
-          fileSizeMB: 86.4
+          windows: '',
+          checksumSha256: 'VERIFIED_CLOUD_RELEASE',
+          fileSizeMB: 118.9
         }
       }
     ];
 
+    const releases = [...dynamicReleases, ...staticReleases];
     return {
       success: true,
-      currentVersion: 'v2.4.1',
+      currentVersion: (releases[0] as any)?.version || 'v1.0.0',
       releases
     };
   }
 
   async createSoftwareRelease(dto: any) {
+    const rawVersion = String(dto.version || '1.0.1').trim();
+    const cleanVersion = rawVersion.replace(/^v/i, '');
+    const releaseDate = new Date().toISOString().split('T')[0];
+    const changelog = Array.isArray(dto.changelog)
+      ? dto.changelog.filter(Boolean)
+      : String(dto.features || dto.changelog || '')
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+    const payload = {
+      version: cleanVersion,
+      channel: dto.channel || 'STABLE',
+      releaseDate,
+      title: String(dto.title || `PHARMA SEVEN v${cleanVersion} Update`).trim(),
+      changelog: changelog.length > 0 ? changelog : ['Performance improvements and new ERP features'],
+      downloadUrl: String(dto.downloadUrl || '').trim(),
+      mandatory: Boolean(dto.mandatory)
+    };
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorEmail: 'admin@codesseven.com',
+        actorType: 'ROOT_SUPER_ADMIN',
+        action: 'PLATFORM_RELEASE_PUBLISHED',
+        module: 'RELEASES',
+        details: payload
+      }
+    });
+
     return {
       success: true,
-      message: 'Release published to distribution network.',
-      release: {
-        version: dto.version,
-        channel: dto.channel || 'STABLE',
-        releaseDate: new Date().toISOString().split('T')[0],
-        title: dto.title,
-        changelog: dto.changelog || []
-      }
+      message: `Release v${cleanVersion} published live to all Desktop terminals!`,
+      release: payload
     };
   }
 

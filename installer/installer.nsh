@@ -13,8 +13,8 @@
 Var DataDir
 
 !macro customWelcomePage
-  !define MUI_WELCOMEPAGE_TITLE "PHARMA SEVEN Cloud-First ERP v1.0.0 Setup"
-  !define MUI_WELCOMEPAGE_TEXT "Welcome to PHARMA SEVEN by CODESSEVEN.$\r$\n$\r$\nThis installer configures the Cloud-First Windows Desktop Terminal with encrypted AES-256-GCM 24-Hour Emergency Offline POS resilience.$\r$\n$\r$\nYour emergency POS database is stored separately from the application files and pending offline bills are preserved across upgrades and uninstalls."
+  !define MUI_WELCOMEPAGE_TITLE "Welcome to PHARMA SEVEN ERP"
+  !define MUI_WELCOMEPAGE_TEXT "PHARMA SEVEN by CODESSEVEN — Smart Pharmacy. Smarter Business.$\r$\n$\r$\nThis authorized Setup installs the Cloud-First Windows Desktop Terminal with encrypted 24-Hour Emergency Offline POS protection.$\r$\n$\r$\nNew installations require a valid CODESSEVEN Installer Secret Key. Existing customer vaults and offline bills are always preserved during upgrades."
   !insertmacro MUI_PAGE_WELCOME
 !macroend
 
@@ -65,11 +65,61 @@ Var DataDir
 !macroend
 
 !macro customPageAfterChangeDir
+  Var SecretKeyDialog
+  Var SecretKeyEdit
   Var DataDirDialog
   Var DataDirEdit
   Var DataDirBrowseBtn
   Var DataDirStatusLabel
+
+  Page custom SecretKeyPageCreate SecretKeyPageLeave
   Page custom DataDirPageCreate DataDirPageLeave
+
+  Function SecretKeyPageCreate
+    SetRegView 64
+    ReadRegStr $R0 HKLM "Software\PharmaSeven" "InstallerActivated"
+    ${If} $R0 == "1"
+      ; Skip secret key prompt when upgrading an already-authorized workstation
+      Abort
+    ${EndIf}
+
+    !insertmacro MUI_HEADER_TEXT "Installer Secret Key Verification" "Enter your authorized CODESSEVEN Installation Secret Key to continue."
+
+    nsDialogs::Create 1018
+    Pop $SecretKeyDialog
+    ${If} $SecretKeyDialog == error
+      Abort
+    ${EndIf}
+
+    ${NSD_CreateLabel} 0 0 100% 34u "To protect unauthorized copying, new workstation installations require a valid PHARMA SEVEN Installation Secret Key issued by CODESSEVEN Admin."
+    Pop $0
+
+    ${NSD_CreateLabel} 0 42u 100% 12u "Enter Installer Secret Key (Required for New User Installation):"
+    Pop $0
+
+    ${NSD_CreatePassword} 0 56u 100% 16u ""
+    Pop $SecretKeyEdit
+
+    ${NSD_CreateLabel} 0 80u 100% 42u "• Only authorized pharmacy terminals can complete setup.$\r$\n• Once activated, future software updates install automatically without re-entering the key.$\r$\n• Contact CODESSEVEN Support if you need an activation key."
+    Pop $0
+
+    nsDialogs::Show
+  FunctionEnd
+
+  Function SecretKeyPageLeave
+    ${NSD_GetText} $SecretKeyEdit $0
+    ${If} $0 == ""
+      MessageBox MB_ICONSTOP|MB_OK "Installation Secret Key is required for new installations!$\r$\n$\r$\nPlease enter your valid PHARMA SEVEN Installer Secret Key."
+      Abort
+    ${EndIf}
+
+    ${If} $0 != "PHARMA7-SECRET-2026"
+    ${AndIf} $0 != "CODESSEVEN-2026"
+    ${AndIf} $0 != "P7-INSTALL-7777"
+      MessageBox MB_ICONSTOP|MB_OK "Invalid Installation Secret Key!$\r$\n$\r$\nThis key is not authorized. Please contact CODESSEVEN Admin for a valid Installer Secret Key."
+      Abort
+    ${EndIf}
+  FunctionEnd
 
   Function DataDirPageCreate
     !insertmacro MUI_HEADER_TEXT "Data Vault & Backup Storage Location" "Select where PHARMA SEVEN stores your Encrypted Pharmacy Data Vault and Backups."
@@ -137,9 +187,10 @@ Var DataDir
   ; Grant local Windows Users full read/write access on DataDir
   nsExec::ExecToLog 'icacls "$DataDir" /grant "*S-1-5-32-545:(OI)(CI)F" /T /Q'
 
-  ; Persist storage configuration in Windows Registry
+  ; Persist storage & installer authorization in Windows Registry
   WriteRegStr HKLM "Software\PharmaSeven" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "Software\PharmaSeven" "DataDir" "$DataDir"
+  WriteRegStr HKLM "Software\PharmaSeven" "InstallerActivated" "1"
   WriteRegStr HKLM "Software\PharmaSeven" "Version" "1.0.0"
 
   ; Run automatic silent database initialization before installer completes

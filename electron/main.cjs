@@ -6,16 +6,19 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const net = require('net');
-const { execSync } = require('child_process');
+const os = require('os');
+const { execSync, spawn } = require('child_process');
 const { EmergencyOfflineVault } = require('./emergency-offline.cjs');
 
 let mainWindow = null;
+let splashWindow = null;
 let tray = null;
 let localShellServer = null;
 let activeUiPort = 5177;
 let isQuitting = false;
 let simulatedOffline = false;
 let timerInterval = null;
+let updateCheckInterval = null;
 
 const vault = new EmergencyOfflineVault();
 const APP_VERSION = app.getVersion() || '1.0.0';
@@ -79,7 +82,8 @@ function resolveDataDir() {
     return path.resolve(process.env.PHARMA_DATA_DIR);
   }
   const cfg = readConfig();
-  if (cfg?.dataDir && !isInsideAppInstallFolder(cfg.dataDir)) {
+  const tempRoot = path.resolve(os.tmpdir()).toLowerCase();
+  if (cfg?.dataDir && !isInsideAppInstallFolder(cfg.dataDir) && !path.resolve(cfg.dataDir).toLowerCase().startsWith(tempRoot)) {
     return path.resolve(cfg.dataDir);
   }
   const regDir = readRegistryDataDir();
@@ -330,7 +334,120 @@ function setupTray() {
   } catch {}
 }
 
+function resolveWelcomeLogoDataUri() {
+  const candidates = [
+    path.join(__dirname, 'build-assets', 'welcome-logo.png'),
+    path.join(__dirname, 'build-assets', 'icon.png'),
+    path.resolve(__dirname, '..', 'client', 'public', 'pharmaseven-logo-transparent.png'),
+    path.resolve(__dirname, '..', 'client', 'public', 'pharmaseven-icon.png')
+  ];
+  const found = candidates.find((p) => fs.existsSync(p));
+  if (!found) return '';
+  try {
+    return `data:image/png;base64,${fs.readFileSync(found).toString('base64')}`;
+  } catch {
+    return '';
+  }
+}
+
+function createWelcomeSplashWindow(icon) {
+  const logoUri = resolveWelcomeLogoDataUri();
+  const logoHtml = logoUri
+    ? `<img src="${logoUri}" alt="PHARMA SEVEN" style="max-width:220px;max-height:92px;object-fit:contain;margin-bottom:14px;" />`
+    : `<div style="font-size:28px;font-weight:900;letter-spacing:1.5px;color:#ffffff;margin-bottom:10px;">PHARMA SEVEN</div>`;
+
+  const html = `<!doctype html>
+<html>
+<head><meta charset="utf-8" /></head>
+<body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#002b30 0%,#003F46 55%,#006268 100%);font-family:'Segoe UI',system-ui,sans-serif;color:#fff;user-select:none;overflow:hidden;border:1px solid rgba(22,184,176,0.35);">
+  <div style="text-align:center;padding:24px;">
+    ${logoHtml}
+    <div style="font-size:12px;font-weight:700;letter-spacing:2.4px;text-transform:uppercase;color:#5eead4;margin-bottom:6px;">
+      Welcome to PHARMA SEVEN
+    </div>
+    <div style="font-size:11px;color:rgba(255,255,255,0.78);margin-bottom:18px;">
+      Smart Pharmacy. Smarter Business. • v${APP_VERSION}
+    </div>
+    <div style="width:210px;height:4px;background:rgba(255,255,255,0.16);border-radius:99px;margin:0 auto;overflow:hidden;">
+      <div style="width:65%;height:100%;background:linear-gradient(90deg,#16B8B0,#34d399);border-radius:99px;"></div>
+    </div>
+    <div style="font-size:10px;color:rgba(204,251,241,0.72);margin-top:10px;">
+      Connecting to PHARMA SEVEN Cloud Core...
+    </div>
+  </div>
+</body>
+</html>`;
+
+  splashWindow = new BrowserWindow({
+    width: 460,
+    height: 300,
+    frame: false,
+    resizable: false,
+    movable: true,
+    center: true,
+    alwaysOnTop: true,
+    skipTaskbar: false,
+    icon,
+    backgroundColor: '#003F46'
+  });
+  splashWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch(() => {});
+  splashWindow.on('closed', () => { splashWindow = null; });
+}
+
+function compareSemver(remoteVer, localVer) {
+  const a = String(remoteVer || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const b = String(localVer || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const av = a[i] || 0;
+    const bv = b[i] || 0;
+    if (av > bv) return 1;
+    if (av < bv) return -1;
+  }
+  return 0;
+}
+
+async function fetchLatestCloudRelease() {
+  const cloudUrl = getCloudApiBaseUrl();
+  try {
+    const controller = new AbortController();
+    const t = setTimeout(() => controller.abort(), 8000);
+    const res = await fetch(`${cloudUrl}/api/sync/releases/latest`, { signal: controller.signal });
+    clearTimeout(t);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const latestVersion = String(data.version || APP_VERSION).replace(/^v/i, '');
+    const updateAvailable = compareSemver(latestVersion, APP_VERSION) > 0;
+    return {
+      reachable: true,
+      currentVersion: APP_VERSION,
+      latestVersion,
+      updateAvailable,
+      releaseDate: data.releaseDate || '',
+      title: data.title || `PHARMA SEVEN v${latestVersion}`,
+      features: Array.isArray(data.features) ? data.features : [],
+      downloadUrl: data.downloadUrl || '',
+      mandatory: Boolean(data.mandatory),
+      notice: updateAvailable
+        ? `New update v${latestVersion} available! Your data and pending offline bills remain preserved.`
+        : `Up to date (v${APP_VERSION}). Emergency Data Vault is protected across upgrades.`
+    };
+  } catch (err) {
+    return {
+      reachable: false,
+      currentVersion: APP_VERSION,
+      latestVersion: APP_VERSION,
+      updateAvailable: false,
+      features: [],
+      downloadUrl: '',
+      notice: 'Unable to reach Cloud release service right now.'
+    };
+  }
+}
+
 async function createMainWindow() {
+  const icon = resolveIconPath();
+  createWelcomeSplashWindow(icon);
+
   const dataDir = resolveDataDir();
   vault.init(dataDir, safeStorage);
 
@@ -344,13 +461,13 @@ async function createMainWindow() {
   }, 15000);
 
   const port = await startCloudProxyShellServer();
-  const icon = resolveIconPath();
 
   mainWindow = new BrowserWindow({
     width: 1420,
     height: 880,
     minWidth: 1024,
     minHeight: 700,
+    show: false,
     icon,
     title: 'PHARMA SEVEN – Cloud ERP (24h Emergency Offline POS)',
     webPreferences: {
@@ -361,8 +478,35 @@ async function createMainWindow() {
     autoHideMenuBar: true
   });
 
+  const revealMainWindow = () => {
+    if (splashWindow && !splashWindow.isDestroyed()) {
+      splashWindow.close();
+      splashWindow = null;
+    }
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  };
+
+  mainWindow.once('ready-to-show', () => {
+    setTimeout(revealMainWindow, 900);
+  });
+  setTimeout(revealMainWindow, 2600);
+
   await mainWindow.loadURL(`http://127.0.0.1:${port}`);
   mainWindow.on('closed', () => { mainWindow = null; });
+
+  // Automatic background update notification to Desktop UI
+  const notifyUpdateIfFound = async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const rel = await fetchLatestCloudRelease();
+    if (rel.updateAvailable) {
+      mainWindow.webContents.send('desktop:update-available', rel);
+    }
+  };
+  setTimeout(notifyUpdateIfFound, 4500);
+  updateCheckInterval = setInterval(notifyUpdateIfFound, 30 * 60 * 1000);
 }
 
 // ============================================================================
@@ -457,13 +601,40 @@ ipcMain.handle('desktop:restore-backup', async () => {
   throw new Error('Emergency database restoration must not discard pending offline transactions.');
 });
 
-ipcMain.handle('desktop:check-updates', async () => ({
-  reachable: false,
-  currentVersion: APP_VERSION,
-  latestVersion: APP_VERSION,
-  updateAvailable: false,
-  notice: 'Pending offline bills in Emergency Vault are always preserved across upgrades.'
-}));
+ipcMain.handle('desktop:check-updates', async () => fetchLatestCloudRelease());
+
+ipcMain.handle('desktop:install-update', async (_evt, downloadUrl) => {
+  const targetUrl = String(downloadUrl || '').trim();
+  if (!targetUrl) {
+    // Cloud-synced UI/feature refresh when no standalone installer URL is needed
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.reloadIgnoringCache();
+    }
+    return { success: true, mode: 'CLOUD_REFRESH', message: 'Application refreshed with latest Cloud updates.' };
+  }
+
+  if (/\.exe(\?.*)?$/i.test(targetUrl)) {
+    const res = await fetch(targetUrl, { redirect: 'follow' });
+    if (!res.ok) throw new Error(`Failed downloading update package (HTTP ${res.status})`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length < 1024 || buf[0] !== 0x4d || buf[1] !== 0x5a) {
+      await shell.openExternal(targetUrl);
+      return { success: true, mode: 'BROWSER_OPENED', message: 'Opened update download link in browser.' };
+    }
+    const installerPath = path.join(app.getPath('temp'), `PharmaSeven_Update_${Date.now()}.exe`);
+    fs.writeFileSync(installerPath, buf);
+    const child = spawn(installerPath, [], { detached: true, stdio: 'ignore' });
+    child.unref();
+    setTimeout(() => {
+      isQuitting = true;
+      app.quit();
+    }, 700);
+    return { success: true, mode: 'INSTALLER_LAUNCHED', installerPath };
+  }
+
+  await shell.openExternal(targetUrl);
+  return { success: true, mode: 'BROWSER_OPENED', message: 'Opened update link in browser.' };
+});
 
 // EMERGENCY OFFLINE POS IPC ENDPOINTS
 ipcMain.handle('emergency:get-status', async (_evt, tenantCode) => {
@@ -593,6 +764,7 @@ app.whenReady().then(async () => {
 app.on('before-quit', () => {
   isQuitting = true;
   if (timerInterval) clearInterval(timerInterval);
+  if (updateCheckInterval) clearInterval(updateCheckInterval);
   if (localShellServer) {
     try { localShellServer.close(); } catch {}
   }
@@ -601,6 +773,7 @@ app.on('before-quit', () => {
 app.on('window-all-closed', () => {
   isQuitting = true;
   if (timerInterval) clearInterval(timerInterval);
+  if (updateCheckInterval) clearInterval(updateCheckInterval);
   if (localShellServer) {
     try { localShellServer.close(); } catch {}
   }

@@ -20,7 +20,7 @@ import { SubAdminPortal } from './components/superadmin/SubAdminPortal';
 import { CommandPalette } from './components/common/CommandPalette';
 import { GlobalDialogHost } from './components/common/GlobalDialogHost';
 import type { Invoice } from './types';
-import { AlertTriangle, KeyRound, ShieldAlert, WifiOff, RefreshCw, Clock, Lock } from 'lucide-react';
+import { AlertTriangle, KeyRound, ShieldAlert, WifiOff, RefreshCw, Clock, Lock, Download, Sparkles, X } from 'lucide-react';
 
 // Pages
 import { DashboardPage } from './pages/DashboardPage';
@@ -79,6 +79,27 @@ const MainApp: React.FC = () => {
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
 
   const [isTrialExpiredModalOpen, setIsTrialExpiredModalOpen] = useState<boolean>(false);
+  const [desktopUpdateNotice, setDesktopUpdateNotice] = useState<any>(null);
+  const [isInstallingDesktopUpdate, setIsInstallingDesktopUpdate] = useState<boolean>(false);
+
+  useEffect(() => {
+    const desktopApi = (window as any).pharmaDesktop;
+    if (!desktopApi?.isElectron) return;
+    let unsub: (() => void) | undefined;
+    if (typeof desktopApi.onUpdateAvailable === 'function') {
+      unsub = desktopApi.onUpdateAvailable((info: any) => {
+        if (info?.updateAvailable) setDesktopUpdateNotice(info);
+      });
+    }
+    if (typeof desktopApi.checkUpdates === 'function') {
+      desktopApi.checkUpdates().then((info: any) => {
+        if (info?.updateAvailable) setDesktopUpdateNotice(info);
+      }).catch(() => {});
+    }
+    return () => {
+      if (unsub) unsub();
+    };
+  }, []);
 
   // Dedicated Route Detection: Isolates Super Admin, Sub Admin, Public Showcase/Plans, License Verification, and Store ERP
   const [routePath, setRoutePath] = useState<string>(() => {
@@ -517,6 +538,89 @@ const MainApp: React.FC = () => {
           {currentTab === 'subscription' && hasPermission('subscription') && <SubscriptionLicenseCenter />}
         </main>
       </div>
+
+      {/* Desktop Auto-Update Modal (Triggered when Cloud publishes a newer version / new features) */}
+      {desktopUpdateNotice?.updateAvailable && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-3xl shadow-2xl border border-teal-200 max-w-md w-full overflow-hidden">
+            <div className="bg-linear-to-r from-[#003F46] to-[#007476] text-white px-6 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
+                  <Sparkles className="w-5 h-5 text-amber-300" />
+                </div>
+                <div>
+                  <h3 className="font-black text-sm">New Update Available!</h3>
+                  <p className="text-[11px] text-teal-100">
+                    PHARMA SEVEN v{desktopUpdateNotice.latestVersion} (Current: v{desktopUpdateNotice.currentVersion})
+                  </p>
+                </div>
+              </div>
+              {!desktopUpdateNotice.mandatory && (
+                <button
+                  type="button"
+                  onClick={() => setDesktopUpdateNotice(null)}
+                  className="text-teal-100 hover:text-white p-1 rounded-lg cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+            <div className="p-6 space-y-4">
+              <div>
+                <p className="font-bold text-slate-900 text-sm">{desktopUpdateNotice.title || 'New Features & Enhancements'}</p>
+                {desktopUpdateNotice.releaseDate && (
+                  <p className="text-[11px] text-slate-400 mt-0.5">Released: {desktopUpdateNotice.releaseDate}</p>
+                )}
+              </div>
+              {Array.isArray(desktopUpdateNotice.features) && desktopUpdateNotice.features.length > 0 && (
+                <div className="bg-teal-50/70 border border-teal-100 rounded-2xl p-3.5 space-y-1.5">
+                  <p className="text-[11px] font-extrabold uppercase text-[#003F46]">What&apos;s New:</p>
+                  <ul className="space-y-1 text-xs text-slate-700 list-disc list-inside">
+                    {desktopUpdateNotice.features.map((feat: string, idx: number) => (
+                      <li key={idx}>{feat}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <p className="text-[11px] text-slate-500">
+                Your local Emergency Data Vault and pending invoices stay 100% preserved during updates.
+              </p>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                {!desktopUpdateNotice.mandatory && (
+                  <button
+                    type="button"
+                    onClick={() => setDesktopUpdateNotice(null)}
+                    className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    Later
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={isInstallingDesktopUpdate}
+                  onClick={async () => {
+                    const desktopApi = (window as any).pharmaDesktop;
+                    if (!desktopApi?.installUpdate) return;
+                    setIsInstallingDesktopUpdate(true);
+                    try {
+                      await desktopApi.installUpdate(desktopUpdateNotice.downloadUrl || '');
+                      setDesktopUpdateNotice(null);
+                    } catch (err: any) {
+                      alert(err?.message || 'Update failed.');
+                    } finally {
+                      setIsInstallingDesktopUpdate(false);
+                    }
+                  }}
+                  className="px-5 py-2 rounded-xl bg-[#008F91] hover:bg-[#007476] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm disabled:opacity-50 cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>{isInstallingDesktopUpdate ? 'Updating...' : 'Update Now'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modals */}
       <TrialExpiredModal

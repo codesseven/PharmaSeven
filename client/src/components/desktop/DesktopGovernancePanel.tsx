@@ -260,14 +260,43 @@ export const DesktopGovernancePanel: React.FC = () => {
       </div>
 
       {updateInfo && (
-        <div className="p-3 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 flex items-center justify-between">
+        <div className="p-3.5 rounded-xl bg-teal-50 border border-teal-200 text-teal-900 flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="font-bold">
               Version Check: Running v{updateInfo.currentVersion} (Latest: v{updateInfo.latestVersion})
             </p>
             <p className="text-[11px]">{updateInfo.notice || (updateInfo.updateAvailable ? 'Update available for download' : 'Up to date')}</p>
+            {updateInfo.updateAvailable && Array.isArray(updateInfo.features) && updateInfo.features.length > 0 && (
+              <ul className="mt-1.5 list-disc list-inside text-[11px] text-teal-800 space-y-0.5">
+                {updateInfo.features.map((f: string, idx: number) => (
+                  <li key={idx}>{f}</li>
+                ))}
+              </ul>
+            )}
           </div>
-          {updateInfo.updateAvailable && <ShieldCheck className="w-5 h-5 text-[#008F91]" />}
+          {updateInfo.updateAvailable ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                if (!desktopApi?.installUpdate) return;
+                setBusy(true);
+                try {
+                  await desktopApi.installUpdate(updateInfo.downloadUrl || '');
+                } catch (err: any) {
+                  alert(err?.message || 'Update launch failed.');
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="px-3.5 py-2 rounded-xl bg-[#008F91] hover:bg-[#007476] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{busy ? 'Updating...' : 'Update Now'}</span>
+            </button>
+          ) : (
+            <ShieldCheck className="w-5 h-5 text-[#008F91]" />
+          )}
         </div>
       )}
 

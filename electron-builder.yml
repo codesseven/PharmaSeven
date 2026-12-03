@@ -29,7 +29,7 @@ win:
       arch:
         - x64
   icon: electron/build-assets/icon.ico
-  artifactName: PharmaSeven_Setup_v1.0.0.${ext}
+  artifactName: PharmaSeven_Setup_v${version}.${ext}
   requestedExecutionLevel: asInvoker
 nsis:
   oneClick: false
@@ -44,4 +44,8 @@ nsis:
   runAfterFinish: true
   installerIcon: electron/build-assets/icon.ico
   uninstallerIcon: electron/build-assets/icon.ico
+  installerHeader: electron/build-assets/installer-header.bmp
+  installerHeaderIcon: electron/build-assets/icon.ico
+  installerSidebar: electron/build-assets/installer-sidebar.bmp
+  uninstallerSidebar: electron/build-assets/installer-sidebar.bmp
   uninstallDisplayName: PHARMA SEVEN Cloud-First Pharmacy ERP

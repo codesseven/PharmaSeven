@@ -14,6 +14,12 @@ contextBridge.exposeInMainWorld('pharmaDesktop', {
   verifyBackup: (filePath) => ipcRenderer.invoke('desktop:verify-backup', filePath),
   restoreBackup: (filePath) => ipcRenderer.invoke('desktop:restore-backup', filePath),
   checkUpdates: () => ipcRenderer.invoke('desktop:check-updates'),
+  installUpdate: (downloadUrl) => ipcRenderer.invoke('desktop:install-update', downloadUrl),
+  onUpdateAvailable: (callback) => {
+    const handler = (_event, info) => callback(info);
+    ipcRenderer.on('desktop:update-available', handler);
+    return () => ipcRenderer.removeListener('desktop:update-available', handler);
+  },
   openDataFolder: () => ipcRenderer.invoke('desktop:open-data-folder'),
 
   // 24-Hour Encrypted Emergency Offline POS IPC APIs (Desktop ONLY)

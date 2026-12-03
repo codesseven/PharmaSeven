@@ -606,4 +606,45 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
       dualRedundancyActive: true
     };
   }
+
+  async getLatestDesktopRelease() {
+    const fallback = {
+      success: true,
+      version: '1.0.0',
+      releaseDate: '2026-12-04',
+      title: 'PHARMA SEVEN Cloud-First ERP + Welcome Branding & Security',
+      features: [
+        'Welcome Logo splash screen on startup and authorized Windows Setup Wizard.',
+        'Secret Key protection for new workstation installations.',
+        'Auto-Update Checker with live feature changelog directly from Cloud.',
+        'Strict Cloud-First ERP with 24-Hour Encrypted Desktop Emergency POS.'
+      ],
+      downloadUrl: '',
+      mandatory: false
+    };
+
+    try {
+      const latestAudit = await this.prisma.auditLog.findFirst({
+        where: { action: 'PLATFORM_RELEASE_PUBLISHED' },
+        orderBy: { createdAt: 'desc' }
+      });
+
+      if (latestAudit && latestAudit.details && typeof latestAudit.details === 'object') {
+        const d: any = latestAudit.details;
+        return {
+          success: true,
+          version: String(d.version || '1.0.0').replace(/^v/i, ''),
+          releaseDate: d.releaseDate || latestAudit.createdAt.toISOString().split('T')[0],
+          title: d.title || fallback.title,
+          features: Array.isArray(d.changelog) && d.changelog.length > 0 ? d.changelog : fallback.features,
+          downloadUrl: d.downloadUrl || '',
+          mandatory: Boolean(d.mandatory)
+        };
+      }
+    } catch {
+      // Fallback cleanly to current release manifest
+    }
+
+    return fallback;
+  }
 }
