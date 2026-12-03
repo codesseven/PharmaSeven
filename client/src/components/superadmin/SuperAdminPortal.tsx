@@ -77,6 +77,7 @@ export const SuperAdminPortal: React.FC = () => {
   const [activeTab, setActiveTab] = useState<
     'overview' | 'leaderboard' | 'allClients' | 'pharmacies' | 'distributors' | 'hospitals' | 'stockists' | 'manufacturing' | 'multiBusiness' | 'licenses' | 'plans' | 'devices' | 'payments' | 'accountsGst' | 'subadmins' | 'support' | 'audit' | 'system' | 'masterMedicines' | 'compliance' | 'syncMonitoring' | 'infrastructure' | 'apiIntegrations' | 'releases' | 'reportsExport' | 'trialApplications'
   >('overview');
+  const [planSectorFilter, setPlanSectorFilter] = useState<string>('ALL');
 
   // Trial Applications & Desk States
   const [trialApplications, setTrialApplications] = useState<any[]>([]);
@@ -1859,12 +1860,12 @@ export const SuperAdminPortal: React.FC = () => {
         }`}
       >
         {/* Top Control Header */}
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 shadow-xs">
-          <div className="flex items-center gap-3">
+        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-5 flex items-center justify-between gap-3 sticky top-0 z-30 shadow-xs">
+          <div className="flex items-center gap-2.5 min-w-0">
             {/* Mobile Hamburger Button */}
             <button
               onClick={() => setMobileNavOpen(true)}
-              className="p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 lg:hidden transition-colors cursor-pointer"
+              className="p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 lg:hidden transition-colors cursor-pointer shrink-0"
               title="Open Navigation"
             >
               <Menu className="w-5 h-5" />
@@ -1873,15 +1874,15 @@ export const SuperAdminPortal: React.FC = () => {
             {/* Global Search Bar (Universal Command Palette Trigger) */}
             <div
               onClick={() => setIsCommandPaletteOpen(true)}
-              className="relative hidden sm:block cursor-pointer group"
+              className="relative hidden sm:block cursor-pointer group min-w-0"
               title="Click or press Ctrl + K to launch Command Palette"
             >
               <Search className="w-4 h-4 text-slate-400 group-hover:text-teal-600 absolute left-3 top-1/2 -translate-y-1/2 transition-colors pointer-events-none" />
               <input
                 type="text"
                 readOnly
-                placeholder="Search tenants, licenses, drugs, actions... (Ctrl + K)"
-                className="w-64 md:w-80 lg:w-96 pl-9 pr-14 py-2 bg-slate-50 group-hover:bg-slate-100/80 border border-slate-200 group-hover:border-teal-400 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-hidden transition-all shadow-2xs cursor-pointer"
+                placeholder="Search tenants, licenses, actions..."
+                className="w-44 md:w-56 xl:w-72 pl-9 pr-12 py-2 bg-slate-50 group-hover:bg-slate-100/80 border border-slate-200 group-hover:border-teal-400 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-hidden transition-all shadow-2xs cursor-pointer"
               />
               <kbd className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[9px] font-mono font-bold text-slate-400 group-hover:text-teal-700 bg-white group-hover:bg-teal-50 rounded border border-slate-200 group-hover:border-teal-300 absolute right-2.5 top-1/2 -translate-y-1/2 transition-colors shadow-2xs">
                 <span>⌘</span><span>K</span>
@@ -1890,21 +1891,21 @@ export const SuperAdminPortal: React.FC = () => {
           </div>
 
           {/* Right Header Status Controls & CTAs */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 shrink-0">
             {/* Live Ticking Date & Time Badge */}
-            <div className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200/80 rounded-xl text-xs font-semibold shadow-2xs">
-              <Clock className="w-3.5 h-3.5 text-emerald-600 animate-pulse" />
+            <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200/80 rounded-xl text-[11px] font-semibold shadow-2xs whitespace-nowrap shrink-0">
+              <Clock className="w-3.5 h-3.5 text-emerald-600 animate-pulse shrink-0" />
               <span>{formattedDate}</span>
               <span className="text-emerald-400">•</span>
               <span className="font-mono text-emerald-900">{formattedTime}</span>
-              <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black bg-emerald-600 text-white tracking-widest">
+              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-emerald-600 text-white tracking-wider">
                 LIVE
               </span>
             </div>
 
             {/* Cluster Status Badge */}
-            <div className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 bg-teal-50 text-teal-800 border border-teal-200/70 rounded-xl text-xs font-medium">
-              <Activity className="w-3.5 h-3.5 text-emerald-500 animate-pulse" />
+            <div className="hidden 2xl:flex items-center gap-1.5 px-2.5 py-1.5 bg-teal-50 text-teal-800 border border-teal-200/70 rounded-xl text-[11px] font-medium whitespace-nowrap shrink-0">
+              <Activity className="w-3.5 h-3.5 text-emerald-500 animate-pulse shrink-0" />
               <span>Cluster: <strong>Optimal</strong></span>
             </div>
 
@@ -1914,27 +1915,27 @@ export const SuperAdminPortal: React.FC = () => {
                 setRegSuccessData(null);
                 setIsRegisterClientModalOpen(true);
               }}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#FF8A00] hover:bg-[#e67c00] text-white rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-2 bg-[#FF8A00] hover:bg-[#e67c00] text-white rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer whitespace-nowrap shrink-0"
             >
-              <UserPlus className="w-3.5 h-3.5" />
-              <span>+ Register Client (7d Trial)</span>
+              <UserPlus className="w-3.5 h-3.5 shrink-0" />
+              <span>Register Client</span>
             </button>
 
             {/* Quick Action: Issue License */}
             <button
               onClick={() => setIsGenerateModalOpen(true)}
-              className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-[#008F91] hover:bg-[#007A7C] text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
+              className="hidden sm:flex items-center gap-1.5 px-3 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer whitespace-nowrap shrink-0"
             >
-              <KeyRound className="w-3.5 h-3.5" />
+              <KeyRound className="w-3.5 h-3.5 shrink-0" />
               <span>Issue License</span>
             </button>
 
             {/* Quick Action: Record Payment */}
             <button
               onClick={() => setIsOfflinePayModalOpen(true)}
-              className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer"
+              className="hidden lg:flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer whitespace-nowrap shrink-0"
             >
-              <CreditCard className="w-3.5 h-3.5" />
+              <CreditCard className="w-3.5 h-3.5 shrink-0" />
               <span>Record Payment</span>
             </button>
 
@@ -1942,7 +1943,7 @@ export const SuperAdminPortal: React.FC = () => {
             <button
               onClick={loadAllData}
               disabled={loading}
-              className="p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
+              className="p-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
               title="Refresh Central Store"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -1953,15 +1954,15 @@ export const SuperAdminPortal: React.FC = () => {
               onClick={() => {
                 window.location.hash = '#/';
               }}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0"
               title="Return to Pharmacy ERP"
             >
-              <Store className="w-3.5 h-3.5 text-[#008F91]" />
+              <Store className="w-3.5 h-3.5 text-[#008F91] shrink-0" />
               <span className="hidden sm:inline">Pharmacy ERP</span>
             </button>
 
             {/* Root Admin Pill & Sign Out */}
-            <div className="flex items-center gap-2 pl-1 border-l border-slate-200">
+            <div className="flex items-center gap-1.5 pl-1.5 border-l border-slate-200 shrink-0">
               <div className="w-8 h-8 rounded-xl bg-[#003F46] text-white flex items-center justify-center font-bold text-xs shadow-xs" title="Root Authority">
                 CA
               </div>
@@ -2008,7 +2009,7 @@ export const SuperAdminPortal: React.FC = () => {
                 </p>
                 <div className="flex flex-wrap items-center gap-2 pt-2 text-[11px] text-teal-200">
                   <span className="px-2 py-0.5 bg-[#002D32]/60 rounded-md border border-teal-500/30">
-                    Tenants: <strong>{pharmacies.length + distributors.length}</strong>
+                    Tenants: <strong>{allTenants.length || (pharmacies.length + distributors.length)}</strong>
                   </span>
                   <span className="px-2 py-0.5 bg-[#002D32]/60 rounded-md border border-teal-500/30">
                     Active Licenses: <strong>{licenses.filter(l => l.status === 'ACTIVE').length}</strong>
@@ -4329,80 +4330,157 @@ export const SuperAdminPortal: React.FC = () => {
 
 
         {/* ==================================================================== */}
-        {/* TAB 4: PRICING & PLAN STUDIO */}
+        {/* TAB 4: PRICING & PLAN STUDIO                                         */}
         {/* ==================================================================== */}
         {activeTab === 'plans' && (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-6">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-xs p-6 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
               <div>
-                <h3 className="text-base font-bold text-slate-900">Subscription Plans Studio</h3>
-                <p className="text-xs text-slate-500">
-                  Configure default and custom pricing tiers, durations, device and branch limits without hardcoding.
+                <div className="flex items-center gap-2">
+                  <h3 className="text-lg font-black text-[#003F46]">Subscription Plans Studio</h3>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-50 text-[#008F91] border border-teal-200">
+                    {plans.length} Active Tiers • SAC 998314
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Configure sector-specific SaaS pricing, terminal entitlements, branch quotas &amp; cryptographic license duration.
                 </p>
               </div>
 
               <button
                 onClick={() => setIsCreatePlanModalOpen(true)}
-                className="px-4 py-2 bg-slate-900 hover:bg-black text-white rounded-xl font-bold text-xs flex items-center gap-2 shadow-xs transition-all"
+                className="px-4 py-2.5 bg-[#003F46] hover:bg-[#002B30] text-white rounded-xl font-bold text-xs flex items-center gap-2 shadow-xs transition-all cursor-pointer shrink-0"
               >
                 <Plus className="w-4 h-4" />
                 <span>Create Custom Plan</span>
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {plans.map(plan => (
-                <div key={plan.id} className="border border-slate-200 rounded-2xl p-5 hover:border-[#008F91] transition-all bg-white shadow-xs space-y-4">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-teal-700 bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200">
-                        {plan.planType} • {plan.durationDays} Days
-                      </span>
-                      <h4 className="text-lg font-black text-slate-900 mt-2">{plan.planName}</h4>
-                      <p className="text-xs font-mono text-slate-400">{plan.planCode}</p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-2xl font-black text-[#003F46]">
-                        {plan.priceInr === 0 ? 'FREE' : `₹${plan.priceInr.toLocaleString('en-IN')}`}
-                      </p>
-                      {plan.mrpInr > plan.priceInr && (
-                        <p className="text-xs text-slate-400 line-through">₹{plan.mrpInr.toLocaleString('en-IN')}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="p-3 bg-slate-50 rounded-xl space-y-1.5 text-xs text-slate-700">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Device Limit:</span>
-                      <span className="font-bold">{plan.maxDevices} Terminals</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Branch Limit:</span>
-                      <span className="font-bold">{plan.maxBranches} Store(s)</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Staff Limit:</span>
-                      <span className="font-bold">{plan.maxUsers} Users</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Support Level:</span>
-                      <span className="font-bold text-[#008F91]">{plan.supportLevel}</span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-1 text-xs">
-                    <p className="font-bold text-slate-800 text-[11px]">Features Granted:</p>
-                    <ul className="space-y-1 text-slate-600 text-[11px]">
-                      {plan.features.map((feat, i) => (
-                        <li key={i} className="flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                          <span>{feat}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
+            {/* Sector Filter Pills */}
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {[
+                { id: 'ALL', label: `All Sectors (${plans.length})` },
+                { id: 'RETAIL_PHARMACY', label: 'Retail Pharmacy' },
+                { id: 'WHOLESALE_DISTRIBUTOR', label: 'Wholesale / B2B' },
+                { id: 'HOSPITAL_PHARMACY', label: 'Hospital Pharmacy' },
+                { id: 'SUPER_STOCKIST', label: 'Super Stockist' },
+                { id: 'MANUFACTURING', label: 'Manufacturing' }
+              ].map((sf) => (
+                <button
+                  key={sf.id}
+                  type="button"
+                  onClick={() => setPlanSectorFilter(sf.id)}
+                  className={`px-3.5 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
+                    planSectorFilter === sf.id
+                      ? 'bg-[#008F91] text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {sf.label}
+                </button>
               ))}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {plans
+                .filter((p: any) => planSectorFilter === 'ALL' || (p.targetBusinessType || 'RETAIL_PHARMACY') === planSectorFilter)
+                .map((plan: any) => {
+                  const cleanPrice = Math.round(Number(plan.priceInr) || 0);
+                  const cleanMrp = Math.round(Number(plan.mrpInr) || 0);
+                  const savePct = cleanMrp > cleanPrice && cleanPrice > 0 ? Math.round(((cleanMrp - cleanPrice) / cleanMrp) * 100) : 0;
+                  const grantedFeatures: string[] =
+                    Array.isArray(plan.features) && plan.features.length > 0
+                      ? plan.features
+                      : [
+                          'Cloud POS Billing & Schedule H/H1 Register',
+                          'Advanced Accounts & GST (GSTR-1 / 3B)',
+                          '24-Hour Encrypted Desktop Emergency POS',
+                          'Multi-Branch Sync & Cloud Backup'
+                        ];
+
+                  return (
+                    <div
+                      key={plan.id}
+                      className="border border-slate-200 rounded-2xl p-5 hover:border-[#008F91] hover:shadow-md transition-all bg-white shadow-xs flex flex-col justify-between gap-4"
+                    >
+                      <div className="space-y-4">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-teal-800 bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200">
+                                {plan.planType || 'PAID'} • {plan.durationDays} Days
+                              </span>
+                              {savePct > 0 && (
+                                <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                                  Save {savePct}%
+                                </span>
+                              )}
+                            </div>
+                            <h4 className="text-base font-black text-slate-900 mt-2 leading-snug">{plan.planName}</h4>
+                            <p className="text-[11px] font-mono text-slate-400 mt-0.5">{plan.planCode}</p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="text-2xl font-black text-[#003F46]">
+                              {cleanPrice === 0 ? 'FREE' : `₹${cleanPrice.toLocaleString('en-IN')}`}
+                            </p>
+                            {cleanMrp > cleanPrice && (
+                              <p className="text-xs text-slate-400 line-through">₹{cleanMrp.toLocaleString('en-IN')}</p>
+                            )}
+                            {cleanPrice > 0 && (
+                              <p className="text-[10px] text-slate-400 font-semibold">+18% GST</p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="p-3 bg-slate-50 rounded-xl space-y-1.5 text-xs text-slate-700 border border-slate-100">
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Device Limit:</span>
+                            <span className="font-bold">{plan.maxDevices} Terminals</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Branch Limit:</span>
+                            <span className="font-bold">{plan.maxBranches} Store(s)</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Staff Limit:</span>
+                            <span className="font-bold">{plan.maxUsers} Users</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Support Level:</span>
+                            <span className="font-bold text-[#008F91]">{plan.supportLevel || 'Priority Support'}</span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5 text-xs">
+                          <p className="font-bold text-slate-800 text-[11px]">Features Granted:</p>
+                          <ul className="space-y-1 text-slate-600 text-[11px]">
+                            {grantedFeatures.map((feat, i) => (
+                              <li key={i} className="flex items-start gap-1.5">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                                <span>{feat}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGenPlanId(plan.id);
+                          setGenMaxDevices(plan.maxDevices);
+                          setGenMaxBranches(plan.maxBranches);
+                          setGenDurationDays(plan.durationDays);
+                          setIsGenerateModalOpen(true);
+                        }}
+                        className="w-full py-2 px-3 rounded-xl bg-teal-50 hover:bg-[#008F91] text-[#003F46] hover:text-white border border-teal-200 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        <span>Issue License for This Plan</span>
+                      </button>
+                    </div>
+                  );
+                })}
             </div>
           </div>
         )}
