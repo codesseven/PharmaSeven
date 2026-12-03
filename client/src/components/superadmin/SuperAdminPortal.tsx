@@ -69,17 +69,11 @@ import {
   Landmark
 } from 'lucide-react';
 import type { Tenant, License, SubscriptionPlan, RegisteredDevice, SaaSPayment, AuditLogEntry, MasterMedicine, PrescriptionCategory } from '../../types';
-import { AccountsGstPage } from '../../pages/AccountsGstPage';
-import { ReportsAnalyticsPage } from '../../pages/ReportsAnalyticsPage';
-import { useAuth } from '../../context/AuthContext';
+import { SuperAdminGstReportsModule } from './SuperAdminGstReportsModule';
 import { CommandPalette } from '../common/CommandPalette';
 import { SaaSInvoiceModal } from '../modals/SaaSInvoiceModal';
 
 export const SuperAdminPortal: React.FC = () => {
-  const { switchTenant } = useAuth();
-  const [auditTenantCode, setAuditTenantCode] = useState<string>(() => {
-    return localStorage.getItem('tenant_id') || 'TNT-RETAIL-001';
-  });
   const [activeTab, setActiveTab] = useState<
     'overview' | 'leaderboard' | 'allClients' | 'pharmacies' | 'distributors' | 'hospitals' | 'stockists' | 'manufacturing' | 'multiBusiness' | 'licenses' | 'plans' | 'devices' | 'payments' | 'accountsGst' | 'subadmins' | 'support' | 'audit' | 'system' | 'masterMedicines' | 'compliance' | 'syncMonitoring' | 'infrastructure' | 'apiIntegrations' | 'releases' | 'reportsExport' | 'trialApplications'
   >('overview');
@@ -6301,121 +6295,32 @@ export const SuperAdminPortal: React.FC = () => {
           </div>
         )}
 
-        {/* ==================================================================== */}
-        {/* TAB 21A: RETAIL-PARITY ADVANCED ACCOUNTS & GST SUITE                 */}
-        {/* ==================================================================== */}
         {activeTab === 'accountsGst' && (
-          <div className="space-y-4">
-            <div className="bg-white rounded-2xl border border-teal-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#003F46] text-white flex items-center justify-center">
-                  <Landmark className="w-4 h-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-black text-[#003F46]">
-                    Super Admin — Full Accounts &amp; GST Module (Retail / B2B / Hospital Parity)
-                  </h2>
-                  <p className="text-[11px] text-slate-500">
-                    Inspect &amp; manage complete Chart of Accounts, Vouchers, Trial Balance, P&amp;L, GSTR-1/3B/2B &amp; E-Way Bill for any client store.
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 text-xs">
-                <span className="font-bold text-slate-600">Inspect Store:</span>
-                <select
-                  value={auditTenantCode}
-                  onChange={(e) => {
-                    const code = e.target.value;
-                    setAuditTenantCode(code);
-                    switchTenant(code);
-                  }}
-                  className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 font-bold text-[#003F46] focus:outline-none focus:border-[#008F91]"
-                >
-                  {(allTenants.length > 0
-                    ? allTenants
-                    : [{ tenantCode: 'TNT-RETAIL-001', businessName: 'Sai Samarth Medical & General Stores' }]
-                  ).map((t: any) => (
-                    <option key={t.tenantCode || t.id} value={t.tenantCode || t.id}>
-                      {t.businessName} ({t.tenantCode || t.id})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <AccountsGstPage key={auditTenantCode} />
-          </div>
+          <SuperAdminGstReportsModule
+            mode="accounts-gst"
+            allTenants={allTenants}
+            payments={payments}
+            licenses={licenses}
+            plans={plans}
+            devices={devices}
+            auditLogs={auditLogs}
+            subscriptionAnalytics={subscriptionAnalytics}
+            gstReportsData={gstReportsData}
+          />
         )}
 
-        {/* ==================================================================== */}
-        {/* TAB 21B: REPORTS & STATUTORY AUDIT STUDIO (RETAIL-PARITY + PLATFORM) */}
-        {/* ==================================================================== */}
         {activeTab === 'reportsExport' && (
-          <div className="space-y-6">
-            <div className="bg-white rounded-2xl border border-teal-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base font-black text-[#003F46]">
-                    Platform Consolidated GST &amp; Full Retail Audit Studio
-                  </h2>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-100 text-teal-800 border border-teal-300">
-                    GSTR-1 &amp; GSTR-3B • FDA • CA Audit
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  All-Tenant Turnover: <strong>₹{(gstReportsData?.summary?.totalTurnover || 0).toLocaleString('en-IN')}</strong> • Total GST:{' '}
-                  <strong>₹{(gstReportsData?.summary?.totalTaxCollected || 0).toLocaleString('en-IN')}</strong> • Invoices:{' '}
-                  <strong>{gstReportsData?.summary?.totalInvoicesAudited || 0}</strong>
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <select
-                  value={auditTenantCode}
-                  onChange={(e) => {
-                    const code = e.target.value;
-                    setAuditTenantCode(code);
-                    switchTenant(code);
-                  }}
-                  className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 font-bold text-[#003F46] focus:outline-none focus:border-[#008F91]"
-                >
-                  {(allTenants.length > 0
-                    ? allTenants
-                    : [{ tenantCode: 'TNT-RETAIL-001', businessName: 'Sai Samarth Medical & General Stores' }]
-                  ).map((t: any) => (
-                    <option key={t.tenantCode || t.id} value={t.tenantCode || t.id}>
-                      {t.businessName} ({t.tenantCode || t.id})
-                    </option>
-                  ))}
-                </select>
-                <button
-                  onClick={() => {
-                    const headers = ['Invoice No', 'Store Name', 'Total Amount', 'Taxable Amount', 'CGST', 'SGST', 'Payment Method', 'Date'];
-                    const rows = (gstReportsData?.recentInvoices || []).map((inv: any) => [
-                      inv.invoiceNumber,
-                      `"${(inv.tenant?.businessName || '').replace(/"/g, '""')}"`,
-                      inv.grandTotal,
-                      inv.taxableAmount,
-                      inv.cgst,
-                      inv.sgst,
-                      inv.paymentMethod,
-                      new Date(inv.createdAt).toLocaleDateString('en-IN')
-                    ]);
-                    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((r: any) => r.join(','))].join('\n');
-                    const link = document.createElement('a');
-                    link.href = encodeURI(csvContent);
-                    link.download = `PharmaSeven_Consolidated_GST_Audit_${new Date().toISOString().slice(0, 10)}.csv`;
-                    link.click();
-                  }}
-                  className="px-3.5 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>All-Store GST CSV</span>
-                </button>
-              </div>
-            </div>
-
-            <ReportsAnalyticsPage key={auditTenantCode} />
-          </div>
+          <SuperAdminGstReportsModule
+            mode="reports"
+            allTenants={allTenants}
+            payments={payments}
+            licenses={licenses}
+            plans={plans}
+            devices={devices}
+            auditLogs={auditLogs}
+            subscriptionAnalytics={subscriptionAnalytics}
+            gstReportsData={gstReportsData}
+          />
         )}
       </main>
 
