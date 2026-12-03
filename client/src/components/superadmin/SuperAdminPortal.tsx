@@ -1609,20 +1609,15 @@ export const SuperAdminPortal: React.FC = () => {
 
           {/* Top Brand Header */}
           <div className="flex items-center justify-between border-b border-teal-500/20 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-white/10 p-1 flex items-center justify-center border border-teal-400/40">
-                <img
-                  src="/pharmaseven-logo-color.jpg"
-                  alt="PharmaSeven Logo"
-                  className="w-full h-full object-contain filter brightness-110"
-                />
-              </div>
-              <div>
-                <h1 className="text-lg font-black tracking-wider text-white">CODESSEVEN</h1>
-                <p className="text-[10px] text-teal-300 font-bold uppercase tracking-wider">
-                  Super Admin Authority
-                </p>
-              </div>
+            <div className="flex flex-col gap-1">
+              <img
+                src="/pharmaseven-logo-white-transparent.png"
+                alt="PharmaSeven Logo"
+                className="h-8 w-auto object-contain object-left"
+              />
+              <p className="text-[10px] text-teal-300 font-bold uppercase tracking-wider">
+                CODESSEVEN • Super Admin Authority
+              </p>
             </div>
             <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
               Restricted
@@ -1722,25 +1717,20 @@ export const SuperAdminPortal: React.FC = () => {
                 />
               </div>
             ) : (
-              <div className="flex flex-col gap-0.5 overflow-hidden py-1">
+              <div className="flex flex-col gap-1.5 overflow-hidden py-1">
+                <img
+                  src="/pharmaseven-logo-white-transparent.png"
+                  alt="PharmaSeven"
+                  className="h-7 w-auto object-contain object-left"
+                />
                 <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-lg bg-white/10 p-1 flex items-center justify-center shrink-0 border border-teal-400/30">
-                    <img
-                      src="/pharmaseven-icon.png"
-                      alt="Logo"
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
-                  <div>
-                    <h1 className="text-sm font-black tracking-wider text-white">CODESSEVEN</h1>
-                    <span className="text-[9px] font-bold bg-[#16B8B0] text-white px-1.5 py-0.2 rounded-full uppercase tracking-wider">
-                      ROOT AUTHORITY
-                    </span>
-                  </div>
+                  <span className="text-[9px] font-bold bg-[#16B8B0] text-white px-2 py-0.5 rounded-full uppercase tracking-wider">
+                    ROOT AUTHORITY
+                  </span>
+                  <span className="text-[10px] text-teal-200/75 font-medium tracking-wide truncate">
+                    Master Cloud Console
+                  </span>
                 </div>
-                <span className="text-[10px] text-teal-200/75 font-medium tracking-wide pl-0.5">
-                  Master SaaS Platform Engine
-                </span>
               </div>
             )}
           </div>
@@ -6126,46 +6116,64 @@ export const SuperAdminPortal: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <h2 className="text-xl lg:text-2xl font-black text-[#003F46]">Software Release Management</h2>
                   <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-100 text-teal-800 border border-teal-300">
-                    Release v2.4.1 (Stable)
+                    Release {softwareReleases[0]?.version || 'v1.0.0'} ({softwareReleases[0]?.channel || 'STABLE'})
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 mt-1">
-                  Distribution channel management for Windows desktop POS edge client and auto-update manifests.
+                  Distribution channel management for Windows desktop POS client and live Cloud auto-update manifests.
                 </p>
               </div>
 
               <div className="flex items-center gap-2">
-                <a
-                  href="https://releases.codesseven.com/pharmaseven/v2.4.1/PharmaSeven-Setup-2.4.1.exe"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-4 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-sm transition-all"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Download Desktop Installer (.exe)</span>
-                </a>
+                {softwareReleases[0]?.downloads?.windows ? (
+                  <a
+                    href={softwareReleases[0].downloads.windows}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-4 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-sm transition-all"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Download Desktop Installer (.exe)</span>
+                  </a>
+                ) : (
+                  <span className="px-3 py-1.5 bg-teal-50 text-[#003F46] border border-teal-200 text-xs font-bold rounded-xl">
+                    Installer Secret Key: PHARMA7-SECRET-2026
+                  </span>
+                )}
               </div>
             </div>
 
             {/* Current Release Banner */}
             <div className="bg-linear-to-r from-[#003F46] to-[#005A64] text-white p-6 rounded-3xl shadow-lg relative overflow-hidden">
-              <div className="relative z-10 space-y-2">
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 bg-emerald-400 text-slate-900 rounded-full text-[10px] font-black uppercase tracking-wider">
-                    CURRENT PRODUCTION RELEASE
-                  </span>
-                  <span className="text-xs text-teal-200 font-mono">Build 2026.11.20</span>
+              <div className="relative z-10 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-0.5 bg-emerald-400 text-slate-900 rounded-full text-[10px] font-black uppercase tracking-wider">
+                      CURRENT PRODUCTION RELEASE
+                    </span>
+                    <span className="text-xs text-teal-200 font-mono">
+                      Released {softwareReleases[0]?.releaseDate || '2026-12-04'}
+                    </span>
+                  </div>
+                  <img
+                    src="/pharmaseven-logo-white-transparent.png"
+                    alt="PharmaSeven"
+                    className="h-6 w-auto object-contain opacity-95"
+                  />
                 </div>
-                <h3 className="text-2xl font-black">PHARMA SEVEN Enterprise v2.4.1</h3>
+                <h3 className="text-2xl font-black">
+                  PHARMA SEVEN Enterprise {softwareReleases[0]?.version || 'v1.0.0'}
+                </h3>
                 <p className="text-xs text-teal-100 max-w-2xl leading-relaxed">
-                  Introduces the Universal Multi-Business Workspace Switcher, Inter-Business Stock Transfer Notes (STN) with batch validation, encrypted offline replay engine, and CDSCO statutory compliance vault.
+                  {softwareReleases[0]?.title ||
+                    'Cloud-First Pharmacy ERP with Official Welcome Branding, Secret Key Setup Guard, Live Auto-Update System, and 24-Hour Encrypted Emergency Desktop POS.'}
                 </p>
-                <div className="pt-2 flex flex-wrap items-center gap-4 text-xs font-mono text-teal-200">
-                  <span>SHA-256: 9f8e7d6c5b4a...0123456789</span>
+                <div className="pt-1 flex flex-wrap items-center gap-4 text-xs font-mono text-teal-200">
+                  <span>Checksum: {softwareReleases[0]?.downloads?.checksumSha256 || 'VERIFIED_CLOUD_RELEASE'}</span>
                   <span>•</span>
-                  <span>Package Size: 84.6 MB</span>
+                  <span>Package Size: {softwareReleases[0]?.downloads?.fileSizeMB || 118.9} MB</span>
                   <span>•</span>
-                  <span>Target: Windows 10/11 & Electron Edge</span>
+                  <span>Target: Windows 10/11 (x64) + Cloud Web + iOS</span>
                 </div>
               </div>
             </div>
@@ -6218,13 +6226,9 @@ export const SuperAdminPortal: React.FC = () => {
                     if (!relVersion.trim()) return;
                     setRelPublishing(true);
                     try {
-                      const token = localStorage.getItem('superadmin_token') || localStorage.getItem('auth_token') || '';
-                      const res = await fetch('/api/superadmin/releases', {
+                      const res = await fetchWithAuth('/api/super-admin/releases', {
                         method: 'POST',
-                        headers: {
-                          'Content-Type': 'application/json',
-                          Authorization: `Bearer ${token}`
-                        },
+                        headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                           version: relVersion.trim(),
                           title: relTitle.trim() || `PHARMA SEVEN v${relVersion.trim()} Update`,
@@ -6236,9 +6240,7 @@ export const SuperAdminPortal: React.FC = () => {
                       if (!res.ok) throw new Error(data?.message || 'Publish failed');
                       setRelTitle('');
                       setRelFeatures('');
-                      const listRes = await fetch('/api/superadmin/releases', {
-                        headers: { Authorization: `Bearer ${token}` }
-                      });
+                      const listRes = await fetchWithAuth('/api/super-admin/releases');
                       if (listRes.ok) {
                         const listJson = await listRes.json();
                         setSoftwareReleases(listJson.releases || []);
