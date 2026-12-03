@@ -21,7 +21,7 @@ export interface MobileSession {
   };
 }
 
-let memoryCloudUrl = 'http://127.0.0.1:5000';
+let memoryCloudUrl = 'https://pharmaseven-erp.onrender.com';
 let memorySession: MobileSession | null = null;
 let onCloudDisconnectedListener: (() => void) | null = null;
 
@@ -102,7 +102,7 @@ export async function checkCloudConnectivity(): Promise<{
   const base = await getCloudUrl();
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
+    const timer = setTimeout(() => controller.abort(), 15000);
     const res = await fetch(`${base}/api/sync/status`, { method: 'GET', signal: controller.signal });
     clearTimeout(timer);
     if (res.ok) {

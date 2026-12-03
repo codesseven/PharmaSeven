@@ -94,7 +94,7 @@ function resolveDataDir() {
 
 function getCloudApiBaseUrl() {
   const cfg = readConfig();
-  const url = process.env.PHARMA_CLOUD_URL || cfg.cloudApiUrl || 'http://127.0.0.1:5000';
+  const url = process.env.PHARMA_CLOUD_URL || cfg.cloudApiUrl || 'https://pharmaseven-erp.onrender.com';
   return url.replace(/\/+$/, '');
 }
 
@@ -173,7 +173,7 @@ async function checkCloudConnectivity() {
   const cloudUrl = getCloudApiBaseUrl();
   try {
     const controller = new AbortController();
-    const t = setTimeout(() => controller.abort(), 3000);
+    const t = setTimeout(() => controller.abort(), 12000);
     const res = await fetch(`${cloudUrl}/api/sync/status`, { signal: controller.signal });
     clearTimeout(t);
     if (res.ok) {
@@ -207,7 +207,7 @@ async function startCloudProxyShellServer() {
         const cloudUrl = getCloudApiBaseUrl();
         try {
           const controller = new AbortController();
-          const t = setTimeout(() => controller.abort(), 15000);
+          const t = setTimeout(() => controller.abort(), 45000);
           const forwardHeaders = { ...req.headers };
           delete forwardHeaders.host;
           delete forwardHeaders['content-length'];
