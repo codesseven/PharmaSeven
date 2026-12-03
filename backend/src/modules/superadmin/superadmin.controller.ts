@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Delete, Body, Param, Query, UseGuards, HttpCode, HttpStatus, Inject } from '@nestjs/common';
+import { Controller, Post, Get, Patch, Put, Delete, Body, Param, Query, UseGuards, HttpCode, HttpStatus, Inject } from '@nestjs/common';
 import { SuperAdminService } from './superadmin.service';
 import { SuperAdminGuard } from '../../common/guards/superadmin.guard';
 
@@ -460,7 +460,173 @@ export class SuperAdminController {
   }
 
   @Get('subscription-analytics')
+  @UseGuards(SuperAdminGuard)
   async getSubscriptionAnalytics() {
     return this.saService.getSubscriptionAnalytics();
+  }
+
+  // =========================================================================
+  // 10. UNIVERSAL ADVANCED EDIT & DELETE OPERATIONS (ALL PORTAL MODULES)
+  // =========================================================================
+
+  @Patch('tenants/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async updateTenant(@Param('id') id: string, @Body() body: any) {
+    return this.saService.updateTenant(id, body);
+  }
+
+  @Delete('tenants/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async deleteTenant(@Param('id') id: string) {
+    return this.saService.deleteTenant(id);
+  }
+
+  @Patch('plans/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async updatePlan(@Param('id') id: string, @Body() body: any) {
+    return this.saService.updatePlan(id, body);
+  }
+
+  @Delete('plans/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async deletePlan(@Param('id') id: string, @Query('force') force?: string) {
+    return this.saService.deletePlan(id, force === 'true');
+  }
+
+  @Patch('licenses/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async updateLicense(@Param('id') id: string, @Body() body: any) {
+    return this.saService.updateLicense(id, body);
+  }
+
+  @Delete('licenses/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async deleteLicense(@Param('id') id: string) {
+    return this.saService.deleteLicense(id);
+  }
+
+  @Patch('devices/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async updateDevice(@Param('id') id: string, @Body() body: any) {
+    return this.saService.updateDevice(id, body);
+  }
+
+  @Delete('devices/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async deleteDevice(@Param('id') id: string) {
+    return this.saService.deleteDevice(id);
+  }
+
+  @Patch('payments/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async updatePayment(@Param('id') id: string, @Body() body: any) {
+    return this.saService.updatePayment(id, body);
+  }
+
+  @Delete('payments/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async deletePayment(@Param('id') id: string) {
+    return this.saService.deletePayment(id);
+  }
+
+  @Patch('sub-admins/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async updateSubAdmin(@Param('id') id: string, @Body() body: any) {
+    return this.saService.updateSubAdmin(id, body);
+  }
+
+  @Patch('trial-applications/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async updateTrialApplication(@Param('id') id: string, @Body() body: any) {
+    return this.saService.updateTrialApplication(id, body);
+  }
+
+  @Delete('trial-applications/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async deleteTrialApplication(@Param('id') id: string) {
+    return this.saService.deleteTrialApplication(id);
+  }
+
+  @Patch('support-tickets/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async updateSupportTicket(@Param('id') id: string, @Body() body: any) {
+    return this.saService.updateSupportTicket(id, body);
+  }
+
+  @Delete('support-tickets/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async deleteSupportTicket(@Param('id') id: string) {
+    return this.saService.deleteSupportTicket(id);
+  }
+
+  @Patch('broadcasts/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async updateBroadcast(@Param('id') id: string, @Body() body: any) {
+    return this.saService.updateBroadcast(id, body);
+  }
+
+  @Delete('broadcasts/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async deleteBroadcast(@Param('id') id: string) {
+    return this.saService.deleteBroadcast(id);
+  }
+
+  @Patch('master-medicines/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async updateMasterMedicine(@Param('id') id: string, @Body() body: any) {
+    return this.saService.updateMasterMedicine(id, body);
+  }
+
+  @Patch('releases/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async updateSoftwareRelease(@Param('id') id: string, @Body() body: any) {
+    return this.saService.updateSoftwareRelease(id, body);
+  }
+
+  @Delete('releases/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async deleteSoftwareRelease(@Param('id') id: string) {
+    return this.saService.deleteSoftwareRelease(id);
+  }
+
+  @Patch('integrations/webhooks/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async updateWebhook(@Param('id') id: string, @Body() body: any) {
+    return this.saService.updateWebhook(id, body);
+  }
+
+  @Delete('integrations/webhooks/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async deleteWebhook(@Param('id') id: string) {
+    return this.saService.deleteWebhook(id);
+  }
+
+  @Delete('audit-logs/:id')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async deleteAuditLog(@Param('id') id: string) {
+    return this.saService.deleteAuditLog(id);
   }
 }

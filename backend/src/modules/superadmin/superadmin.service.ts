@@ -1122,6 +1122,10 @@ export class SuperAdminService {
   }
 
   async deleteSubAdmin(id: string) {
+    await this.prisma.supportTicket.updateMany({
+      where: { assignedAdminId: id },
+      data: { assignedAdminId: null }
+    });
     await this.prisma.subAdmin.delete({ where: { id } });
     return { success: true, message: 'Sub-Admin account revoked successfully.' };
   }
@@ -1751,67 +1755,129 @@ export class SuperAdminService {
    * Webhook subscriptions, third-party connectors (Tally, WhatsApp, GSTN).
    */
   async getIntegrationsWebhooks() {
-    const defaultIntegrations = [
-      {
-        id: 'WH-001',
-        name: 'Tally Prime Cloud Bridge',
-        targetUrl: 'https://api.tallybridge.codesseven.com/v1/invoices',
-        events: ['INVOICE_GENERATED', 'PURCHASE_CONFIRMED', 'CREDIT_NOTE'],
-        status: 'ACTIVE',
-        lastDeliveryAt: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
-        successRate: '99.9%',
-        retryPolicy: 'Exponential backoff (3 retries)'
-      },
-      {
-        id: 'WH-002',
-        name: 'WhatsApp Business Cloud API (Gupshup)',
-        targetUrl: 'https://api.gupshup.io/sm/api/v1/pharmaseven/pos-bills',
-        events: ['PATIENT_BILL_SMS', 'DISPATCH_TRACKING', 'REFILL_REMINDER'],
-        status: 'ACTIVE',
-        lastDeliveryAt: new Date(Date.now() - 4 * 60 * 1000).toISOString(),
-        successRate: '99.4%',
-        retryPolicy: 'Linear 10s'
-      },
-      {
-        id: 'WH-003',
-        name: 'Govt. GST E-Invoicing / NIC Portal',
-        targetUrl: 'https://einvoice.gst.gov.in/api/v2/irn-generation',
-        events: ['B2B_INVOICE_IRN', 'E_WAY_BILL_GENERATE'],
-        status: 'STANDBY',
-        lastDeliveryAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
-        successRate: '100%',
-        retryPolicy: 'Immediate fallback'
-      },
-      {
-        id: 'WH-004',
-        name: 'CDSCO National Drug Registry Mirror',
-        targetUrl: 'https://cdsco.gov.in/api/v1/recalls-and-banned',
-        events: ['DRUG_RECALL_SYNC', 'BANNED_BATCH_FLAG'],
-        status: 'ACTIVE',
-        lastDeliveryAt: new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString(),
-        successRate: '99.8%',
-        retryPolicy: 'Daily sync'
-      }
-    ];
+    const existing = await this.prisma.auditLog.findMany({
+      where: { module: 'WEBHOOKS', action: 'WEBHOOK_CONFIG' },
+      orderBy: { createdAt: 'desc' }
+    });
 
-    return {
-      success: true,
-      integrations: defaultIntegrations
-    };
+    if (existing.length > 0) {
+      return {
+        success: true,
+        integrations: existing.map((a: any) => ({
+          ...(typeof a.details === 'object' && a.details ? a.details : {}),
+          id: a.id
+        }))
+      };
+    }
+
+    const seededMarker = await this.prisma.auditLog.findFirst({
+      where: { module: 'WEBHOOKS', action: 'WEBHOOK_DEFAULTS_SEEDED' }
+    });
+
+    if (!seededMarker) {
+      const defaults = [
+        {
+          name: 'Tally Prime Cloud Bridge',
+          targetUrl: 'https://api.tallybridge.codesseven.com/v1/invoices',
+          events: ['INVOICE_GENERATED', 'PURCHASE_CONFIRMED', 'CREDIT_NOTE'],
+          status: 'ACTIVE',
+          lastDeliveryAt: new Date(Date.now() - 15 * 60 * 1000).toISOString(),
+          successRate: '99.9%',
+          retryPolicy: 'Exponential backoff (3 retries)'
+        },
+        {
+          name: 'WhatsApp Business Cloud API (Gupshup)',
+          targetUrl: 'https://api.gupshup.io/sm/api/v1/pharmaseven/pos-bills',
+          events: ['PATIENT_BILL_SMS', 'DISPATCH_TRACKING', 'REFILL_REMINDER'],
+          status: 'ACTIVE',
+          lastDeliveryAt: new Date(Date.now() - 4 * 60 * 1000).toISOString(),
+          successRate: '99.4%',
+          retryPolicy: 'Linear 10s'
+        },
+        {
+          name: 'Govt. GST E-Invoicing / NIC Portal',
+          targetUrl: 'https://einvoice.gst.gov.in/api/v2/irn-generation',
+          events: ['B2B_INVOICE_IRN', 'E_WAY_BILL_GENERATE'],
+          status: 'STANDBY',
+          lastDeliveryAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+          successRate: '100%',
+          retryPolicy: 'Immediate fallback'
+        },
+        {
+          name: 'CDSCO National Drug Registry Mirror',
+          targetUrl: 'https://cdsco.gov.in/api/v1/recalls-and-banned',
+          events: ['DRUG_RECALL_SYNC', 'BANNED_BATCH_FLAG'],
+          status: 'ACTIVE',
+          lastDeliveryAt: new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString(),
+          successRate: '99.8%',
+          retryPolicy: 'Daily sync'
+        }
+      ];
+      for (const item of defaults) {
+        await this.prisma.auditLog.create({
+          data: {
+            actorEmail: 'admin@codesseven.com',
+            actorType: 'ROOT_SUPER_ADMIN',
+            action: 'WEBHOOK_CONFIG',
+            module: 'WEBHOOKS',
+            details: item
+          }
+        });
+      }
+      await this.prisma.auditLog.create({
+        data: {
+          actorEmail: 'admin@codesseven.com',
+          actorType: 'ROOT_SUPER_ADMIN',
+          action: 'WEBHOOK_DEFAULTS_SEEDED',
+          module: 'WEBHOOKS',
+          details: { seededAt: new Date().toISOString() }
+        }
+      });
+      const seededRows = await this.prisma.auditLog.findMany({
+        where: { module: 'WEBHOOKS', action: 'WEBHOOK_CONFIG' },
+        orderBy: { createdAt: 'desc' }
+      });
+      return {
+        success: true,
+        integrations: seededRows.map((a: any) => ({
+          ...(typeof a.details === 'object' && a.details ? a.details : {}),
+          id: a.id
+        }))
+      };
+    }
+
+    return { success: true, integrations: [] };
   }
 
   async createWebhook(dto: any) {
+    const events = Array.isArray(dto.events)
+      ? dto.events
+      : String(dto.events || 'INVOICE_GENERATED')
+          .split(',')
+          .map((s: string) => s.trim())
+          .filter(Boolean);
+    const details = {
+      name: dto.name,
+      targetUrl: dto.targetUrl,
+      events: events.length ? events : ['INVOICE_GENERATED'],
+      status: dto.status || 'ACTIVE',
+      lastDeliveryAt: new Date().toISOString(),
+      successRate: dto.successRate || '100%',
+      retryPolicy: dto.retryPolicy || 'Exponential backoff (3 retries)'
+    };
+    const created = await this.prisma.auditLog.create({
+      data: {
+        actorEmail: 'admin@codesseven.com',
+        actorType: 'ROOT_SUPER_ADMIN',
+        action: 'WEBHOOK_CONFIG',
+        module: 'WEBHOOKS',
+        details
+      }
+    });
     return {
       success: true,
       message: 'Integration webhook registered successfully.',
-      webhook: {
-        id: 'WH-' + Math.floor(100 + Math.random() * 900),
-        name: dto.name,
-        targetUrl: dto.targetUrl,
-        events: dto.events || ['INVOICE_GENERATED'],
-        status: 'ACTIVE',
-        createdAt: new Date().toISOString()
-      }
+      webhook: { id: created.id, ...details }
     };
   }
 
@@ -1832,9 +1898,11 @@ export class SuperAdminService {
         const d: any = a.details || {};
         if (!d.version) return null;
         return {
+          id: a.id,
           version: String(d.version).startsWith('v') ? String(d.version) : `v${d.version}`,
           channel: d.channel || 'STABLE',
           isCurrent: idx === 0,
+          mandatory: Boolean(d.mandatory),
           releaseDate: d.releaseDate || a.createdAt.toISOString().split('T')[0],
           title: d.title || 'PHARMA SEVEN Cloud & Desktop Feature Update',
           changelog: Array.isArray(d.changelog) ? d.changelog : [],
@@ -2516,5 +2584,526 @@ export class SuperAdminService {
     });
 
     return { success: true, payment };
+  }
+
+  // =========================================================================
+  // 10. UNIVERSAL ADVANCED EDIT & DELETE SERVICE METHODS
+  // =========================================================================
+
+  private async resolveTenantByIdOrCode(idOrCode: string) {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrCode || '');
+    const tenant = await this.prisma.tenant.findFirst({
+      where: isUuid ? { id: idOrCode } : { tenantCode: idOrCode },
+      include: { branches: true, pharmacyProfile: true, distributorProfile: true }
+    });
+    if (!tenant) throw new NotFoundException('Tenant record not found');
+    return tenant;
+  }
+
+  async updateTenant(idOrCode: string, dto: any) {
+    const tenant = await this.resolveTenantByIdOrCode(idOrCode);
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const tenantData: any = {};
+      if (dto.businessName !== undefined) tenantData.businessName = String(dto.businessName).trim();
+      if (dto.brandName !== undefined) tenantData.brandName = dto.brandName || null;
+      if (dto.tradeName !== undefined) tenantData.tradeName = dto.tradeName || null;
+      if (dto.businessType !== undefined) tenantData.businessType = dto.businessType;
+      if (dto.primaryEmail !== undefined) tenantData.primaryEmail = String(dto.primaryEmail).trim().toLowerCase();
+      if (dto.primaryPhone !== undefined) tenantData.primaryPhone = String(dto.primaryPhone).trim();
+      if (dto.ownerName !== undefined) tenantData.ownerName = String(dto.ownerName).trim();
+      if (dto.gstin !== undefined) tenantData.gstin = dto.gstin ? String(dto.gstin).trim().toUpperCase() : null;
+      if (dto.panNumber !== undefined) tenantData.panNumber = dto.panNumber ? String(dto.panNumber).trim().toUpperCase() : null;
+      if (dto.cinNumber !== undefined) tenantData.cinNumber = dto.cinNumber ? String(dto.cinNumber).trim().toUpperCase() : null;
+      if (dto.status !== undefined) tenantData.status = dto.status;
+      if (dto.subscriptionPlanType !== undefined) tenantData.subscriptionPlanType = dto.subscriptionPlanType;
+
+      const t = await tx.tenant.update({
+        where: { id: tenant.id },
+        data: tenantData
+      });
+
+      const mainBranch = tenant.branches?.[0];
+      if (mainBranch && (dto.address !== undefined || dto.city !== undefined || dto.state !== undefined || dto.pincode !== undefined || dto.primaryPhone !== undefined || dto.businessName !== undefined)) {
+        await tx.branch.update({
+          where: { id: mainBranch.id },
+          data: {
+            ...(dto.businessName ? { name: `${String(dto.businessName).trim()} - Main` } : {}),
+            ...(dto.address !== undefined ? { addressLine1: String(dto.address) } : {}),
+            ...(dto.city !== undefined ? { city: String(dto.city) } : {}),
+            ...(dto.state !== undefined ? { state: String(dto.state) } : {}),
+            ...(dto.pincode !== undefined ? { pincode: String(dto.pincode) } : {}),
+            ...(dto.primaryPhone !== undefined ? { phone: String(dto.primaryPhone) } : {})
+          }
+        });
+      }
+
+      if (tenant.pharmacyProfile && (dto.drugLicence20B !== undefined || dto.drugLicence21B !== undefined || dto.pharmacistInCharge !== undefined)) {
+        await tx.pharmacy.update({
+          where: { id: tenant.pharmacyProfile.id },
+          data: {
+            ...(dto.drugLicence20B !== undefined ? { drugLicence20B: dto.drugLicence20B } : {}),
+            ...(dto.drugLicence21B !== undefined ? { drugLicence21B: dto.drugLicence21B } : {}),
+            ...(dto.pharmacistInCharge !== undefined ? { pharmacistInCharge: dto.pharmacistInCharge } : {})
+          }
+        });
+      }
+
+      if (tenant.distributorProfile && (dto.drugLicence20B !== undefined || dto.drugLicence21B !== undefined || dto.warehouseAddress !== undefined)) {
+        await tx.distributor.update({
+          where: { id: tenant.distributorProfile.id },
+          data: {
+            ...(dto.drugLicence20B !== undefined ? { wholesaleDlNo20B: dto.drugLicence20B } : {}),
+            ...(dto.drugLicence21B !== undefined ? { wholesaleDlNo21B: dto.drugLicence21B } : {}),
+            ...(dto.warehouseAddress !== undefined ? { warehouseAddress: dto.warehouseAddress } : {})
+          }
+        });
+      }
+
+      if (dto.ownerName || dto.primaryPhone || dto.primaryEmail) {
+        const ownerUser = await tx.user.findFirst({
+          where: { tenantId: tenant.id },
+          orderBy: { createdAt: 'asc' }
+        });
+        if (ownerUser) {
+          await tx.user.update({
+            where: { id: ownerUser.id },
+            data: {
+              ...(dto.ownerName ? { name: String(dto.ownerName).trim() } : {}),
+              ...(dto.primaryPhone ? { phone: String(dto.primaryPhone).trim() } : {}),
+              ...(dto.primaryEmail ? { email: String(dto.primaryEmail).trim().toLowerCase() } : {})
+            }
+          }).catch(() => null);
+        }
+      }
+
+      return t;
+    });
+
+    return { success: true, message: `Client "${updated.businessName}" updated successfully.`, tenant: updated };
+  }
+
+  async deleteTenant(idOrCode: string) {
+    const tenant = await this.resolveTenantByIdOrCode(idOrCode);
+    if (tenant.tenantCode === 'TNT-MASTER-FORMULARY') {
+      throw new BadRequestException('System Master Formulary catalog tenant cannot be deleted.');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.trialApplication.updateMany({
+        where: { tenantId: tenant.id },
+        data: { tenantId: null }
+      });
+      await tx.tenant.delete({ where: { id: tenant.id } });
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        actorEmail: 'admin@codesseven.com',
+        actorType: 'ROOT_SUPER_ADMIN',
+        action: 'TENANT_PERMANENTLY_DELETED',
+        module: 'TENANTS',
+        details: { tenantId: tenant.id, tenantCode: tenant.tenantCode, businessName: tenant.businessName }
+      }
+    }).catch(() => null);
+
+    return { success: true, message: `Client "${tenant.businessName}" (${tenant.tenantCode}) permanently deleted.` };
+  }
+
+  async updatePlan(id: string, dto: any) {
+    const existing = await this.prisma.subscriptionPlan.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Subscription plan not found');
+
+    const updated = await this.prisma.subscriptionPlan.update({
+      where: { id },
+      data: {
+        ...(dto.planCode !== undefined ? { planCode: String(dto.planCode).trim().toUpperCase() } : {}),
+        ...(dto.planName !== undefined ? { planName: String(dto.planName).trim() } : {}),
+        ...(dto.targetBusinessType !== undefined ? { targetBusinessType: dto.targetBusinessType } : {}),
+        ...(dto.planCategory !== undefined ? { planCategory: dto.planCategory } : {}),
+        ...(dto.durationDays !== undefined ? { durationDays: Math.max(1, Number(dto.durationDays) || 30) } : {}),
+        ...(dto.priceInr !== undefined ? { priceInr: Number(dto.priceInr) || 0 } : {}),
+        ...(dto.mrpInr !== undefined ? { mrpInr: Number(dto.mrpInr) || 0 } : {}),
+        ...(dto.maxDevices !== undefined ? { maxDevices: Math.max(1, Number(dto.maxDevices) || 1) } : {}),
+        ...(dto.maxBranches !== undefined ? { maxBranches: Math.max(1, Number(dto.maxBranches) || 1) } : {}),
+        ...(dto.maxUsers !== undefined ? { maxUsers: Math.max(1, Number(dto.maxUsers) || 1) } : {}),
+        ...(dto.supportLevel !== undefined ? { supportLevel: dto.supportLevel } : {}),
+        ...(dto.trialEligible !== undefined ? { trialEligible: Boolean(dto.trialEligible) } : {}),
+        ...(dto.isActive !== undefined ? { isActive: Boolean(dto.isActive) } : {}),
+        ...(dto.features !== undefined
+          ? {
+              features: Array.isArray(dto.features)
+                ? dto.features
+                : String(dto.features)
+                    .split(/\r?\n|,/)
+                    .map((f: string) => f.trim())
+                    .filter(Boolean)
+            }
+          : {}),
+        ...(dto.allowedWorkspaces !== undefined ? { allowedWorkspaces: dto.allowedWorkspaces } : {})
+      }
+    });
+
+    return { success: true, message: `Plan "${updated.planName}" updated successfully.`, plan: updated };
+  }
+
+  async deletePlan(id: string, force = false) {
+    const plan = await this.prisma.subscriptionPlan.findUnique({
+      where: { id },
+      include: { _count: { select: { licenses: true, subscriptions: true, payments: true } } }
+    });
+    if (!plan) throw new NotFoundException('Subscription plan not found');
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.payment.updateMany({ where: { planId: id }, data: { planId: null } });
+      if (force) {
+        await tx.license.deleteMany({ where: { planId: id } });
+        await tx.subscription.deleteMany({ where: { planId: id } });
+      }
+      await tx.subscriptionPlan.delete({ where: { id } });
+    });
+
+    return { success: true, message: `Subscription plan "${plan.planName}" deleted successfully.` };
+  }
+
+  async updateLicense(idOrLicId: string, dto: any) {
+    const lic = await this.prisma.license.findFirst({
+      where: { OR: [{ id: idOrLicId }, { licenseId: idOrLicId }] }
+    });
+    if (!lic) throw new NotFoundException('License not found');
+
+    const newExpiry = dto.expiryDate ? new Date(dto.expiryDate) : undefined;
+    const graceDays = dto.gracePeriodDays !== undefined ? Number(dto.gracePeriodDays) : lic.gracePeriodDays;
+    const newGrace = newExpiry ? new Date(newExpiry.getTime() + graceDays * 86400000) : undefined;
+
+    const updated = await this.prisma.license.update({
+      where: { id: lic.id },
+      data: {
+        ...(dto.planId ? { planId: dto.planId } : {}),
+        ...(dto.businessType ? { businessType: dto.businessType } : {}),
+        ...(dto.status ? { status: dto.status } : {}),
+        ...(newExpiry ? { expiryDate: newExpiry } : {}),
+        ...(newGrace ? { graceEndDate: newGrace } : {}),
+        ...(dto.gracePeriodDays !== undefined ? { gracePeriodDays: graceDays } : {}),
+        ...(dto.maxBranches !== undefined ? { maxBranches: Math.max(1, Number(dto.maxBranches) || 1) } : {}),
+        ...(dto.maxDevices !== undefined ? { maxDevices: Math.max(1, Number(dto.maxDevices) || 1) } : {}),
+        ...(dto.maxUsers !== undefined ? { maxUsers: Math.max(1, Number(dto.maxUsers) || 1) } : {})
+      }
+    });
+
+    return { success: true, message: `License ${updated.licenseKey} updated successfully.`, license: updated };
+  }
+
+  async deleteLicense(idOrLicId: string) {
+    const lic = await this.prisma.license.findFirst({
+      where: { OR: [{ id: idOrLicId }, { licenseId: idOrLicId }] }
+    });
+    if (!lic) throw new NotFoundException('License not found');
+
+    await this.prisma.license.delete({ where: { id: lic.id } });
+    return { success: true, message: `License ${lic.licenseKey} deleted permanently.` };
+  }
+
+  async updateDevice(id: string, dto: any) {
+    const dev = await this.prisma.device.findUnique({ where: { id } });
+    if (!dev) throw new NotFoundException('Device not found');
+
+    const updated = await this.prisma.device.update({
+      where: { id },
+      data: {
+        ...(dto.deviceName !== undefined ? { deviceName: String(dto.deviceName).trim() } : {}),
+        ...(dto.deviceType !== undefined ? { deviceType: String(dto.deviceType).trim() } : {}),
+        ...(dto.operatingSystem !== undefined ? { operatingSystem: dto.operatingSystem || null } : {}),
+        ...(dto.browser !== undefined ? { browser: dto.browser || null } : {}),
+        ...(dto.ipAddress !== undefined ? { ipAddress: dto.ipAddress || null } : {}),
+        ...(dto.status !== undefined ? { status: dto.status } : {})
+      }
+    });
+
+    return { success: true, message: `Hardware terminal "${updated.deviceName}" updated.`, device: updated };
+  }
+
+  async deleteDevice(id: string) {
+    const dev = await this.prisma.device.findUnique({ where: { id } });
+    if (!dev) throw new NotFoundException('Device not found');
+
+    await this.prisma.device.delete({ where: { id } });
+    return { success: true, message: `Hardware terminal "${dev.deviceName}" deleted.` };
+  }
+
+  async updatePayment(id: string, dto: any) {
+    const existing = await this.prisma.payment.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Payment record not found');
+
+    const amount = dto.amount !== undefined ? Number(dto.amount) : Number(existing.amount);
+    const gstRate = dto.gstRate !== undefined ? Number(dto.gstRate) : Number(existing.gstRate || 18);
+    const baseAmount = Math.round((amount / (1 + gstRate / 100)) * 100) / 100;
+    const totalGst = Math.round((amount - baseAmount) * 100) / 100;
+
+    const updated = await this.prisma.payment.update({
+      where: { id },
+      data: {
+        ...(dto.amount !== undefined || dto.gstRate !== undefined
+          ? {
+              amount,
+              gstRate,
+              baseAmount,
+              cgst: Math.round((totalGst / 2) * 100) / 100,
+              sgst: Math.round((totalGst / 2) * 100) / 100
+            }
+          : {}),
+        ...(dto.paymentMode !== undefined ? { paymentMode: dto.paymentMode } : {}),
+        ...(dto.paymentStatus !== undefined ? { paymentStatus: dto.paymentStatus } : {}),
+        ...(dto.bankReferenceNumber !== undefined ? { bankReferenceNumber: dto.bankReferenceNumber || null } : {}),
+        ...(dto.invoiceNumber !== undefined ? { invoiceNumber: dto.invoiceNumber || null } : {}),
+        ...(dto.customerGstin !== undefined ? { customerGstin: dto.customerGstin || null } : {}),
+        ...(dto.sacCode !== undefined ? { sacCode: dto.sacCode } : {}),
+        ...(dto.approvalNotes !== undefined ? { approvalNotes: dto.approvalNotes || null } : {})
+      }
+    });
+
+    return { success: true, message: `Payment ${updated.paymentReference} updated successfully.`, payment: updated };
+  }
+
+  async deletePayment(id: string) {
+    const existing = await this.prisma.payment.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Payment record not found');
+
+    await this.prisma.payment.delete({ where: { id } });
+    return { success: true, message: `Payment ${existing.paymentReference} deleted permanently.` };
+  }
+
+  async updateSubAdmin(id: string, dto: any) {
+    const existing = await this.prisma.subAdmin.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Sub-Admin not found');
+
+    const data: any = {};
+    if (dto.fullName !== undefined) data.fullName = String(dto.fullName).trim();
+    if (dto.email !== undefined) data.email = String(dto.email).trim().toLowerCase();
+    if (dto.phone !== undefined) data.phone = dto.phone || null;
+    if (dto.role !== undefined || dto.subAdminRole !== undefined) data.role = dto.role || dto.subAdminRole;
+    if (dto.permissionScopes !== undefined) data.permissionScopes = dto.permissionScopes;
+    if (dto.isActive !== undefined) data.isActive = Boolean(dto.isActive);
+    if (dto.twoFactorEnabled !== undefined) data.twoFactorEnabled = Boolean(dto.twoFactorEnabled);
+    if (dto.password && String(dto.password).trim().length >= 6) {
+      data.passwordHash = await bcrypt.hash(String(dto.password).trim(), 10);
+    }
+
+    const updated = await this.prisma.subAdmin.update({ where: { id }, data });
+    return { success: true, message: `Sub-Admin "${updated.fullName}" updated successfully.`, subAdmin: updated };
+  }
+
+  async updateTrialApplication(id: string, dto: any) {
+    const existing = await this.prisma.trialApplication.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Trial application not found');
+
+    const updated = await this.prisma.trialApplication.update({
+      where: { id },
+      data: {
+        ...(dto.storeName !== undefined ? { storeName: String(dto.storeName).trim() } : {}),
+        ...(dto.ownerName !== undefined ? { ownerName: String(dto.ownerName).trim() } : {}),
+        ...(dto.email !== undefined ? { email: String(dto.email).trim().toLowerCase() } : {}),
+        ...(dto.phone !== undefined ? { phone: String(dto.phone).trim() } : {}),
+        ...(dto.businessType !== undefined ? { businessType: dto.businessType } : {}),
+        ...(dto.city !== undefined ? { city: dto.city || null } : {}),
+        ...(dto.state !== undefined ? { state: dto.state || null } : {}),
+        ...(dto.pincode !== undefined ? { pincode: dto.pincode || null } : {}),
+        ...(dto.drugLicenseNo !== undefined ? { drugLicenseNo: dto.drugLicenseNo || null } : {}),
+        ...(dto.gstin !== undefined ? { gstin: dto.gstin || null } : {}),
+        ...(dto.requestedDays !== undefined ? { requestedDays: Math.max(1, Number(dto.requestedDays) || 7) } : {}),
+        ...(dto.isPaidTrial !== undefined ? { isPaidTrial: Boolean(dto.isPaidTrial) } : {}),
+        ...(dto.trialFee !== undefined ? { trialFee: Number(dto.trialFee) || 0 } : {}),
+        ...(dto.status !== undefined ? { status: dto.status } : {}),
+        ...(dto.adminNotes !== undefined ? { adminNotes: dto.adminNotes || null } : {})
+      }
+    });
+
+    return { success: true, message: `Application ${updated.applicationNumber} updated.`, application: updated };
+  }
+
+  async deleteTrialApplication(id: string) {
+    const existing = await this.prisma.trialApplication.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Trial application not found');
+
+    await this.prisma.trialApplication.delete({ where: { id } });
+    return { success: true, message: `Application ${existing.applicationNumber} deleted.` };
+  }
+
+  async updateSupportTicket(id: string, dto: any) {
+    const existing = await this.prisma.supportTicket.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Support ticket not found');
+
+    const updated = await this.prisma.supportTicket.update({
+      where: { id },
+      data: {
+        ...(dto.subject !== undefined ? { subject: String(dto.subject).trim() } : {}),
+        ...(dto.priority !== undefined ? { priority: dto.priority } : {}),
+        ...(dto.status !== undefined
+          ? {
+              status: dto.status,
+              resolvedAt: dto.status === 'RESOLVED' || dto.status === 'CLOSED' ? new Date() : null
+            }
+          : {}),
+        ...(dto.contactPerson !== undefined ? { contactPerson: dto.contactPerson || null } : {})
+      }
+    });
+
+    return { success: true, message: `Support ticket ${updated.ticketNumber} updated.`, ticket: updated };
+  }
+
+  async deleteSupportTicket(id: string) {
+    const existing = await this.prisma.supportTicket.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Support ticket not found');
+
+    await this.prisma.supportTicket.delete({ where: { id } });
+    return { success: true, message: `Support ticket ${existing.ticketNumber} deleted.` };
+  }
+
+  async updateBroadcast(id: string, dto: any) {
+    const existing = await this.prisma.notification.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Broadcast record not found');
+
+    const updated = await this.prisma.notification.update({
+      where: { id },
+      data: {
+        ...(dto.title !== undefined ? { title: String(dto.title).trim() } : {}),
+        ...(dto.message !== undefined ? { message: String(dto.message).trim() } : {}),
+        ...(dto.type !== undefined ? { type: dto.type } : {})
+      }
+    });
+
+    return { success: true, message: 'Broadcast updated successfully.', broadcast: updated };
+  }
+
+  async deleteBroadcast(id: string) {
+    const existing = await this.prisma.notification.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Broadcast record not found');
+
+    await this.prisma.notification.delete({ where: { id } });
+    return { success: true, message: 'Broadcast removed successfully.' };
+  }
+
+  async updateMasterMedicine(id: string, dto: any) {
+    const existing = await this.prisma.medicine.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Master medicine not found');
+
+    const mrp = dto.mrp !== undefined ? Number(dto.mrp) : Number(existing.mrp);
+    const updated = await this.prisma.medicine.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: String(dto.name).trim() } : {}),
+        ...(dto.genericName !== undefined ? { genericName: dto.genericName || null } : {}),
+        ...(dto.brand !== undefined ? { brand: dto.brand || null } : {}),
+        ...(dto.manufacturer !== undefined ? { manufacturer: dto.manufacturer || null } : {}),
+        ...(dto.composition !== undefined ? { composition: dto.composition || null } : {}),
+        ...(dto.category !== undefined ? { category: dto.category } : {}),
+        ...(dto.salt !== undefined ? { salt: dto.salt || null } : {}),
+        ...(dto.hsnCode !== undefined ? { hsnCode: dto.hsnCode } : {}),
+        ...(dto.gstRate !== undefined ? { gstRate: Number(dto.gstRate) } : {}),
+        ...(dto.mrp !== undefined ? { mrp } : {}),
+        ...(dto.purchasePrice !== undefined ? { purchasePrice: Number(dto.purchasePrice) } : {}),
+        ...(dto.sellingPrice !== undefined ? { sellingPrice: Number(dto.sellingPrice) } : {}),
+        ...(dto.prescriptionCategory !== undefined ? { prescriptionCategory: dto.prescriptionCategory } : {}),
+        ...(dto.unit !== undefined ? { unit: dto.unit } : {}),
+        ...(dto.targetSector !== undefined ? { barcode: `SEC:${dto.targetSector}`, status: `SEC:${dto.targetSector}` } : {})
+      }
+    });
+
+    return { success: true, message: `Master formulation "${updated.name}" updated.`, medicine: updated };
+  }
+
+  async updateSoftwareRelease(id: string, dto: any) {
+    const existing = await this.prisma.auditLog.findUnique({ where: { id } });
+    if (!existing || existing.action !== 'PLATFORM_RELEASE_PUBLISHED') {
+      throw new NotFoundException('Release record not found');
+    }
+
+    const prev: any = typeof existing.details === 'object' && existing.details ? existing.details : {};
+    const changelog = Array.isArray(dto.changelog)
+      ? dto.changelog.filter(Boolean)
+      : dto.features !== undefined || typeof dto.changelog === 'string'
+        ? String(dto.features || dto.changelog || '')
+            .split(/\r?\n/)
+            .map((s: string) => s.trim())
+            .filter(Boolean)
+        : prev.changelog || [];
+
+    const nextDetails = {
+      ...prev,
+      ...(dto.version !== undefined ? { version: String(dto.version).replace(/^v/i, '').trim() } : {}),
+      ...(dto.channel !== undefined ? { channel: dto.channel } : {}),
+      ...(dto.title !== undefined ? { title: String(dto.title).trim() } : {}),
+      ...(dto.releaseDate !== undefined ? { releaseDate: dto.releaseDate } : {}),
+      ...(dto.downloadUrl !== undefined ? { downloadUrl: String(dto.downloadUrl).trim() } : {}),
+      ...(dto.mandatory !== undefined ? { mandatory: Boolean(dto.mandatory) } : {}),
+      changelog
+    };
+
+    const updated = await this.prisma.auditLog.update({
+      where: { id },
+      data: { details: nextDetails }
+    });
+
+    return { success: true, message: `Release v${nextDetails.version} updated.`, release: { id: updated.id, ...nextDetails } };
+  }
+
+  async deleteSoftwareRelease(id: string) {
+    const existing = await this.prisma.auditLog.findUnique({ where: { id } });
+    if (!existing || existing.action !== 'PLATFORM_RELEASE_PUBLISHED') {
+      throw new NotFoundException('Release record not found');
+    }
+    await this.prisma.auditLog.delete({ where: { id } });
+    return { success: true, message: 'Software release entry deleted.' };
+  }
+
+  async updateWebhook(id: string, dto: any) {
+    const existing = await this.prisma.auditLog.findUnique({ where: { id } });
+    if (!existing || existing.module !== 'WEBHOOKS') {
+      throw new NotFoundException('Webhook configuration not found');
+    }
+
+    const prev: any = typeof existing.details === 'object' && existing.details ? existing.details : {};
+    const events =
+      dto.events !== undefined
+        ? Array.isArray(dto.events)
+          ? dto.events
+          : String(dto.events)
+              .split(',')
+              .map((s: string) => s.trim())
+              .filter(Boolean)
+        : prev.events;
+
+    const nextDetails = {
+      ...prev,
+      ...(dto.name !== undefined ? { name: String(dto.name).trim() } : {}),
+      ...(dto.targetUrl !== undefined ? { targetUrl: String(dto.targetUrl).trim() } : {}),
+      ...(dto.status !== undefined ? { status: dto.status } : {}),
+      ...(dto.retryPolicy !== undefined ? { retryPolicy: dto.retryPolicy } : {}),
+      events
+    };
+
+    const updated = await this.prisma.auditLog.update({
+      where: { id },
+      data: { details: nextDetails }
+    });
+
+    return { success: true, message: `Webhook "${nextDetails.name}" updated.`, webhook: { id: updated.id, ...nextDetails } };
+  }
+
+  async deleteWebhook(id: string) {
+    const existing = await this.prisma.auditLog.findUnique({ where: { id } });
+    if (!existing || existing.module !== 'WEBHOOKS') {
+      throw new NotFoundException('Webhook configuration not found');
+    }
+    await this.prisma.auditLog.delete({ where: { id } });
+    return { success: true, message: 'Webhook endpoint removed permanently.' };
+  }
+
+  async deleteAuditLog(id: string) {
+    const existing = await this.prisma.auditLog.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Audit log entry not found');
+
+    await this.prisma.auditLog.delete({ where: { id } });
+    return { success: true, message: 'Audit log entry deleted.' };
   }
 }

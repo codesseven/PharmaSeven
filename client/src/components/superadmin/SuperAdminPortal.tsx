@@ -66,12 +66,416 @@ import {
   ListPlus,
   UploadCloud,
   ClipboardCheck,
-  Landmark
+  Landmark,
+  Pencil
 } from 'lucide-react';
 import type { Tenant, License, SubscriptionPlan, RegisteredDevice, SaaSPayment, AuditLogEntry, MasterMedicine, PrescriptionCategory } from '../../types';
 import { SuperAdminGstReportsModule } from './SuperAdminGstReportsModule';
 import { CommandPalette } from '../common/CommandPalette';
 import { SaaSInvoiceModal } from '../modals/SaaSInvoiceModal';
+
+type AdvEntityKind =
+  | 'tenant'
+  | 'plan'
+  | 'license'
+  | 'device'
+  | 'payment'
+  | 'subadmin'
+  | 'trial'
+  | 'ticket'
+  | 'broadcast'
+  | 'medicine'
+  | 'release'
+  | 'webhook'
+  | 'audit';
+
+interface AdvFieldDef {
+  key: string;
+  label: string;
+  type: 'text' | 'number' | 'date' | 'textarea' | 'select' | 'boolean';
+  options?: Array<{ value: string; label: string }>;
+  placeholder?: string;
+  step?: string;
+}
+
+const ADV_ENTITY_SCHEMAS: Record<AdvEntityKind, { title: string; endpoint: string; fields: AdvFieldDef[] }> = {
+  tenant: {
+    title: 'Edit Client / Tenant Profile',
+    endpoint: '/api/super-admin/tenants',
+    fields: [
+      { key: 'businessName', label: 'Business / Store Name', type: 'text' },
+      { key: 'ownerName', label: 'Owner / Pharmacist Name', type: 'text' },
+      { key: 'primaryEmail', label: 'Primary Email', type: 'text' },
+      { key: 'primaryPhone', label: 'Primary Mobile / Phone', type: 'text' },
+      {
+        key: 'businessType',
+        label: 'Business Sector',
+        type: 'select',
+        options: [
+          { value: 'RETAIL_PHARMACY', label: 'Retail Pharmacy' },
+          { value: 'WHOLESALE_DISTRIBUTOR', label: 'Wholesale Distributor' },
+          { value: 'HOSPITAL_PHARMACY', label: 'Hospital Pharmacy' },
+          { value: 'SUPER_STOCKIST', label: 'Super Stockist & C&F' },
+          { value: 'MANUFACTURING', label: 'Pharma Manufacturing' },
+          { value: 'SURGICAL_STORE', label: 'Surgical Store' },
+          { value: 'GENERIC_PHARMACY', label: 'Generic Pharmacy' },
+          { value: 'DOCTOR', label: 'Doctor / Clinic' }
+        ]
+      },
+      {
+        key: 'status',
+        label: 'Account Status',
+        type: 'select',
+        options: [
+          { value: 'ACTIVE', label: 'ACTIVE' },
+          { value: 'TRIAL', label: 'TRIAL' },
+          { value: 'SUSPENDED', label: 'SUSPENDED' },
+          { value: 'EXPIRED', label: 'EXPIRED' },
+          { value: 'REVOKED', label: 'REVOKED' },
+          { value: 'TERMINATED', label: 'TERMINATED' }
+        ]
+      },
+      { key: 'gstin', label: 'GSTIN Number', type: 'text' },
+      { key: 'panNumber', label: 'PAN Number', type: 'text' },
+      { key: 'drugLicence20B', label: 'Drug Licence 20B', type: 'text' },
+      { key: 'drugLicence21B', label: 'Drug Licence 21B', type: 'text' },
+      { key: 'city', label: 'City', type: 'text' },
+      { key: 'state', label: 'State', type: 'text' },
+      { key: 'pincode', label: 'Pincode', type: 'text' },
+      { key: 'address', label: 'Address Line', type: 'text' }
+    ]
+  },
+  plan: {
+    title: 'Edit Subscription Plan Tier',
+    endpoint: '/api/super-admin/plans',
+    fields: [
+      { key: 'planCode', label: 'Plan Code', type: 'text' },
+      { key: 'planName', label: 'Plan Name', type: 'text' },
+      {
+        key: 'targetBusinessType',
+        label: 'Target Sector',
+        type: 'select',
+        options: [
+          { value: 'RETAIL_PHARMACY', label: 'Retail Pharmacy' },
+          { value: 'WHOLESALE_DISTRIBUTOR', label: 'Wholesale Distributor' },
+          { value: 'HOSPITAL_PHARMACY', label: 'Hospital Pharmacy' },
+          { value: 'SUPER_STOCKIST', label: 'Super Stockist' },
+          { value: 'MANUFACTURING', label: 'Pharma Manufacturing' }
+        ]
+      },
+      { key: 'durationDays', label: 'Duration (Days)', type: 'number' },
+      { key: 'priceInr', label: 'Selling Price (₹ INR)', type: 'number', step: '0.01' },
+      { key: 'mrpInr', label: 'MRP / Strikethrough (₹ INR)', type: 'number', step: '0.01' },
+      { key: 'maxDevices', label: 'Device / Terminal Limit', type: 'number' },
+      { key: 'maxBranches', label: 'Branch / Store Limit', type: 'number' },
+      { key: 'maxUsers', label: 'Staff / User Limit', type: 'number' },
+      { key: 'supportLevel', label: 'Support SLA Tier', type: 'text' },
+      { key: 'featuresText', label: 'Features Granted (one per line)', type: 'textarea' },
+      { key: 'isActive', label: 'Plan Active for Sale', type: 'boolean' },
+      { key: 'trialEligible', label: 'Eligible for 7-Day Trial', type: 'boolean' }
+    ]
+  },
+  license: {
+    title: 'Edit Cryptographic License',
+    endpoint: '/api/super-admin/licenses',
+    fields: [
+      {
+        key: 'status',
+        label: 'License Status',
+        type: 'select',
+        options: [
+          { value: 'ACTIVE', label: 'ACTIVE' },
+          { value: 'SUSPENDED', label: 'SUSPENDED' },
+          { value: 'EXPIRED', label: 'EXPIRED' },
+          { value: 'REVOKED', label: 'REVOKED' }
+        ]
+      },
+      { key: 'expiryDate', label: 'Expiry Date', type: 'date' },
+      { key: 'gracePeriodDays', label: 'Grace Period (Days)', type: 'number' },
+      { key: 'maxDevices', label: 'Max Authorized Devices', type: 'number' },
+      { key: 'maxBranches', label: 'Max Branches', type: 'number' },
+      { key: 'maxUsers', label: 'Max Staff Users', type: 'number' }
+    ]
+  },
+  device: {
+    title: 'Edit Hardware Terminal',
+    endpoint: '/api/super-admin/devices',
+    fields: [
+      { key: 'deviceName', label: 'Terminal / Device Name', type: 'text' },
+      { key: 'deviceType', label: 'Device Type', type: 'text' },
+      { key: 'operatingSystem', label: 'Operating System', type: 'text' },
+      { key: 'browser', label: 'Browser / Client Runtime', type: 'text' },
+      { key: 'ipAddress', label: 'IP Address', type: 'text' },
+      {
+        key: 'status',
+        label: 'Security Status',
+        type: 'select',
+        options: [
+          { value: 'AUTHORIZED', label: 'AUTHORIZED' },
+          { value: 'BLOCKED', label: 'BLOCKED' },
+          { value: 'REVOKED', label: 'REVOKED' }
+        ]
+      }
+    ]
+  },
+  payment: {
+    title: 'Edit SaaS Payment & Tax Ledger',
+    endpoint: '/api/super-admin/payments',
+    fields: [
+      { key: 'amount', label: 'Total Amount Incl. GST (₹ INR)', type: 'number', step: '0.01' },
+      { key: 'gstRate', label: 'GST Rate (%)', type: 'number', step: '0.01' },
+      { key: 'sacCode', label: 'SAC Code', type: 'text' },
+      {
+        key: 'paymentMode',
+        label: 'Payment Mode',
+        type: 'select',
+        options: [
+          { value: 'UPI', label: 'UPI' },
+          { value: 'NEFT / RTGS', label: 'NEFT / RTGS' },
+          { value: 'BANK_TRANSFER', label: 'Bank Transfer' },
+          { value: 'Card', label: 'Card' },
+          { value: 'NetBanking', label: 'NetBanking' },
+          { value: 'Cash', label: 'Cash' }
+        ]
+      },
+      {
+        key: 'paymentStatus',
+        label: 'Settlement Status',
+        type: 'select',
+        options: [
+          { value: 'SUCCESS', label: 'SUCCESS' },
+          { value: 'VERIFIED_OFFLINE', label: 'VERIFIED_OFFLINE' },
+          { value: 'PENDING', label: 'PENDING' },
+          { value: 'FAILED', label: 'FAILED' }
+        ]
+      },
+      { key: 'bankReferenceNumber', label: 'UTR / Bank Reference No.', type: 'text' },
+      { key: 'invoiceNumber', label: 'SaaS Tax Invoice Number', type: 'text' },
+      { key: 'customerGstin', label: 'Customer GSTIN (B2B)', type: 'text' },
+      { key: 'approvalNotes', label: 'Approval / Ledger Notes', type: 'textarea' }
+    ]
+  },
+  subadmin: {
+    title: 'Edit Sub-Admin Officer',
+    endpoint: '/api/super-admin/sub-admins',
+    fields: [
+      { key: 'fullName', label: 'Full Name', type: 'text' },
+      { key: 'email', label: 'Email Address', type: 'text' },
+      { key: 'phone', label: 'Mobile / Phone', type: 'text' },
+      {
+        key: 'role',
+        label: 'Delegated Role',
+        type: 'select',
+        options: [
+          { value: 'CUSTOMER_SUPPORT', label: 'CUSTOMER_SUPPORT' },
+          { value: 'FINANCE_OFFICER', label: 'FINANCE_OFFICER' },
+          { value: 'TECH_OPS', label: 'TECH_OPS' },
+          { value: 'COMPLIANCE_AUDITOR', label: 'COMPLIANCE_AUDITOR' }
+        ]
+      },
+      { key: 'password', label: 'New Password (leave blank to keep existing)', type: 'text', placeholder: 'Min 6 chars (optional)' },
+      { key: 'scopesText', label: 'Permission Scopes (comma-separated)', type: 'text' },
+      { key: 'isActive', label: 'Account Active', type: 'boolean' },
+      { key: 'twoFactorEnabled', label: '2FA Enforced', type: 'boolean' }
+    ]
+  },
+  trial: {
+    title: 'Edit Trial Application',
+    endpoint: '/api/super-admin/trial-applications',
+    fields: [
+      { key: 'storeName', label: 'Store / Enterprise Name', type: 'text' },
+      { key: 'ownerName', label: 'Owner / Applicant Name', type: 'text' },
+      { key: 'email', label: 'Email', type: 'text' },
+      { key: 'phone', label: 'Phone', type: 'text' },
+      {
+        key: 'businessType',
+        label: 'Business Type',
+        type: 'select',
+        options: [
+          { value: 'RETAIL_PHARMACY', label: 'Retail Pharmacy' },
+          { value: 'WHOLESALE_DISTRIBUTOR', label: 'Wholesale Distributor' },
+          { value: 'HOSPITAL_PHARMACY', label: 'Hospital Pharmacy' },
+          { value: 'SUPER_STOCKIST', label: 'Super Stockist' },
+          { value: 'MANUFACTURING', label: 'Manufacturing' }
+        ]
+      },
+      { key: 'city', label: 'City', type: 'text' },
+      { key: 'state', label: 'State', type: 'text' },
+      { key: 'drugLicenseNo', label: 'Drug Licence No.', type: 'text' },
+      { key: 'gstin', label: 'GSTIN', type: 'text' },
+      { key: 'requestedDays', label: 'Requested Trial Days', type: 'number' },
+      { key: 'trialFee', label: 'Trial Fee (₹)', type: 'number' },
+      {
+        key: 'status',
+        label: 'Application Status',
+        type: 'select',
+        options: [
+          { value: 'PENDING_APPROVAL', label: 'PENDING_APPROVAL' },
+          { value: 'APPROVED', label: 'APPROVED' },
+          { value: 'ON_HOLD', label: 'ON_HOLD' },
+          { value: 'REJECTED', label: 'REJECTED' }
+        ]
+      },
+      { key: 'adminNotes', label: 'Reviewer Notes', type: 'textarea' }
+    ]
+  },
+  ticket: {
+    title: 'Edit Support Ticket',
+    endpoint: '/api/super-admin/support-tickets',
+    fields: [
+      { key: 'subject', label: 'Ticket Subject', type: 'text' },
+      { key: 'contactPerson', label: 'Contact Person', type: 'text' },
+      {
+        key: 'priority',
+        label: 'Priority',
+        type: 'select',
+        options: [
+          { value: 'LOW', label: 'LOW' },
+          { value: 'MEDIUM', label: 'MEDIUM' },
+          { value: 'HIGH', label: 'HIGH' },
+          { value: 'CRITICAL', label: 'CRITICAL' }
+        ]
+      },
+      {
+        key: 'status',
+        label: 'Ticket Status',
+        type: 'select',
+        options: [
+          { value: 'OPEN', label: 'OPEN' },
+          { value: 'IN_PROGRESS', label: 'IN_PROGRESS' },
+          { value: 'RESOLVED', label: 'RESOLVED' },
+          { value: 'CLOSED', label: 'CLOSED' }
+        ]
+      }
+    ]
+  },
+  broadcast: {
+    title: 'Edit System Broadcast',
+    endpoint: '/api/super-admin/broadcasts',
+    fields: [
+      { key: 'title', label: 'Broadcast Title', type: 'text' },
+      { key: 'message', label: 'Broadcast Message', type: 'textarea' }
+    ]
+  },
+  medicine: {
+    title: 'Edit Master Formulary Product',
+    endpoint: '/api/super-admin/master-medicines',
+    fields: [
+      { key: 'name', label: 'Medicine / Product Name', type: 'text' },
+      { key: 'genericName', label: 'Generic / Salt Name', type: 'text' },
+      { key: 'brand', label: 'Brand', type: 'text' },
+      { key: 'manufacturer', label: 'Manufacturer', type: 'text' },
+      { key: 'composition', label: 'Composition', type: 'text' },
+      { key: 'category', label: 'Therapeutic Category', type: 'text' },
+      { key: 'hsnCode', label: 'HSN Code', type: 'text' },
+      { key: 'gstRate', label: 'GST %', type: 'number', step: '0.01' },
+      { key: 'mrp', label: 'MRP (₹)', type: 'number', step: '0.01' },
+      { key: 'purchasePrice', label: 'Purchase Rate (₹)', type: 'number', step: '0.01' },
+      { key: 'sellingPrice', label: 'Selling Rate (₹)', type: 'number', step: '0.01' },
+      {
+        key: 'prescriptionCategory',
+        label: 'Schedule Classification',
+        type: 'select',
+        options: [
+          { value: 'OTC', label: 'OTC' },
+          { value: 'Schedule H', label: 'Schedule H' },
+          { value: 'Schedule H1', label: 'Schedule H1' },
+          { value: 'Schedule X / Narcotic', label: 'Schedule X / Narcotic' }
+        ]
+      },
+      { key: 'unit', label: 'Unit / Packaging', type: 'text' },
+      {
+        key: 'targetSector',
+        label: 'Target Sector',
+        type: 'select',
+        options: [
+          { value: 'ALL', label: 'All Sectors' },
+          { value: 'RETAIL_PHARMACY', label: 'Retail Pharmacy' },
+          { value: 'WHOLESALE_DISTRIBUTOR', label: 'Wholesale Distributor' },
+          { value: 'HOSPITAL_PHARMACY', label: 'Hospital Pharmacy' },
+          { value: 'SUPER_STOCKIST', label: 'Super Stockist' },
+          { value: 'MANUFACTURING', label: 'Manufacturing' }
+        ]
+      }
+    ]
+  },
+  release: {
+    title: 'Edit Software Release Manifest',
+    endpoint: '/api/super-admin/releases',
+    fields: [
+      { key: 'version', label: 'Version (e.g. 1.0.2)', type: 'text' },
+      {
+        key: 'channel',
+        label: 'Release Channel',
+        type: 'select',
+        options: [
+          { value: 'STABLE', label: 'STABLE' },
+          { value: 'BETA', label: 'BETA' },
+          { value: 'HOTFIX', label: 'HOTFIX' }
+        ]
+      },
+      { key: 'title', label: 'Release Title', type: 'text' },
+      { key: 'releaseDate', label: 'Release Date (YYYY-MM-DD)', type: 'text' },
+      { key: 'downloadUrl', label: 'Windows .EXE Download URL', type: 'text' },
+      { key: 'featuresText', label: 'Changelog Features (one per line)', type: 'textarea' },
+      { key: 'mandatory', label: 'Force / Mandatory Desktop Update', type: 'boolean' }
+    ]
+  },
+  webhook: {
+    title: 'Edit API / Webhook Connector',
+    endpoint: '/api/super-admin/integrations/webhooks',
+    fields: [
+      { key: 'name', label: 'Connector Name', type: 'text' },
+      { key: 'targetUrl', label: 'Target Endpoint URL', type: 'text' },
+      { key: 'eventsText', label: 'Subscribed Events (comma-separated)', type: 'text' },
+      {
+        key: 'status',
+        label: 'Connector Status',
+        type: 'select',
+        options: [
+          { value: 'ACTIVE', label: 'ACTIVE' },
+          { value: 'STANDBY', label: 'STANDBY' },
+          { value: 'DISABLED', label: 'DISABLED' }
+        ]
+      },
+      { key: 'retryPolicy', label: 'Retry Policy', type: 'text' }
+    ]
+  },
+  audit: {
+    title: 'Audit Stream Record',
+    endpoint: '/api/super-admin/audit-logs',
+    fields: []
+  }
+};
+
+const AdvRowActions: React.FC<{
+  onEdit?: () => void;
+  onDelete: () => void;
+  compact?: boolean;
+}> = ({ onEdit, onDelete, compact }) => (
+  <div className="inline-flex items-center gap-1 shrink-0">
+    {onEdit && (
+      <button
+        type="button"
+        onClick={onEdit}
+        title="Advanced Edit"
+        className={`${compact ? 'p-1.5' : 'px-2 py-1'} bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg font-bold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap`}
+      >
+        <Pencil className="w-3 h-3" />
+        {!compact && <span>Edit</span>}
+      </button>
+    )}
+    <button
+      type="button"
+      onClick={onDelete}
+      title="Delete Permanently"
+      className={`${compact ? 'p-1.5' : 'px-2 py-1'} bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap`}
+    >
+      <Trash2 className="w-3 h-3" />
+      {!compact && <span>Delete</span>}
+    </button>
+  </div>
+);
 
 export const SuperAdminPortal: React.FC = () => {
   const [activeTab, setActiveTab] = useState<
@@ -1601,6 +2005,275 @@ export const SuperAdminPortal: React.FC = () => {
     }
   };
 
+  // Toggle Sub-Admin Active Status
+  const handleToggleSubAdminStatus = async (id: string) => {
+    try {
+      const res = await fetchWithAuth(`/api/super-admin/sub-admins/${id}/toggle-status`, { method: 'POST' });
+      if (res.ok) {
+        setCopyFeedback('Sub-Admin status updated!');
+        setTimeout(() => setCopyFeedback(null), 2500);
+        await loadAllData();
+      }
+    } catch (err) {
+      console.error('Failed to toggle sub-admin status:', err);
+    }
+  };
+
+  // ============================================================================
+  // UNIVERSAL ADVANCED EDIT & DELETE CONTROLLER (ALL PORTAL SECTIONS)
+  // ============================================================================
+  const [advEditState, setAdvEditState] = useState<{
+    kind: AdvEntityKind;
+    id: string;
+    subtitle: string;
+    data: Record<string, any>;
+  } | null>(null);
+  const [advEditSaving, setAdvEditSaving] = useState(false);
+
+  const [advDeleteState, setAdvDeleteState] = useState<{
+    kind: AdvEntityKind;
+    id: string;
+    title: string;
+    warning?: string;
+  } | null>(null);
+  const [advDeleteLoading, setAdvDeleteLoading] = useState(false);
+
+  const openAdvEdit = (kind: AdvEntityKind, item: any) => {
+    let data: Record<string, any> = {};
+    let subtitle = item.id || '';
+
+    if (kind === 'tenant') {
+      subtitle = `${item.tenantCode || item.id} • ${item.businessName || ''}`;
+      data = {
+        businessName: item.businessName || '',
+        ownerName: item.ownerName || '',
+        primaryEmail: item.primaryEmail || '',
+        primaryPhone: item.primaryPhone || '',
+        businessType: item.businessType || 'RETAIL_PHARMACY',
+        status: item.status || 'ACTIVE',
+        gstin: item.gstin && item.gstin !== 'N/A' ? item.gstin : '',
+        panNumber: item.panNumber || '',
+        drugLicence20B: item.pharmacyDetails?.drugLicence20B || item.distributorDetails?.drugLicence20B || '',
+        drugLicence21B: item.pharmacyDetails?.drugLicence21B || item.distributorDetails?.drugLicence21B || '',
+        city: item.city || '',
+        state: item.state || '',
+        pincode: item.pincode || '',
+        address: item.address || ''
+      };
+    } else if (kind === 'plan') {
+      subtitle = `${item.planCode} • ${item.planName}`;
+      data = {
+        planCode: item.planCode || '',
+        planName: item.planName || '',
+        targetBusinessType: item.targetBusinessType || 'RETAIL_PHARMACY',
+        durationDays: Number(item.durationDays) || 30,
+        priceInr: Number(item.priceInr) || 0,
+        mrpInr: Number(item.mrpInr) || Number(item.priceInr) || 0,
+        maxDevices: Number(item.maxDevices) || 2,
+        maxBranches: Number(item.maxBranches) || 1,
+        maxUsers: Number(item.maxUsers) || 5,
+        supportLevel: item.supportLevel || 'Priority Support',
+        featuresText: Array.isArray(item.features) ? item.features.join('\n') : '',
+        isActive: item.isActive !== false,
+        trialEligible: item.trialEligible !== false
+      };
+    } else if (kind === 'license') {
+      subtitle = `${item.licenseKey || item.licenseId} • ${item.tenantName || ''}`;
+      data = {
+        status: item.status || 'ACTIVE',
+        expiryDate: item.expiryDate ? new Date(item.expiryDate).toISOString().slice(0, 10) : '',
+        gracePeriodDays: Number(item.gracePeriodDays) || 7,
+        maxDevices: Number(item.maxDevices) || 2,
+        maxBranches: Number(item.maxBranches) || 1,
+        maxUsers: Number(item.maxUsers) || 5
+      };
+    } else if (kind === 'device') {
+      subtitle = `${item.deviceName} • ${item.tenantName || 'Terminal'}`;
+      data = {
+        deviceName: item.deviceName || '',
+        deviceType: item.deviceType || 'DESKTOP',
+        operatingSystem: item.operatingSystem || '',
+        browser: item.browser || '',
+        ipAddress: item.ipAddress || '',
+        status: item.status || 'AUTHORIZED'
+      };
+    } else if (kind === 'payment') {
+      subtitle = `${item.paymentReference} • ${item.tenantName || 'Client'}`;
+      data = {
+        amount: Number(item.amount) || 0,
+        gstRate: Number(item.gstRate ?? 18),
+        sacCode: item.sacCode || '998314',
+        paymentMode: item.paymentMode || 'UPI',
+        paymentStatus: item.paymentStatus || 'SUCCESS',
+        bankReferenceNumber: item.bankReferenceNumber || '',
+        invoiceNumber: item.invoiceNumber || '',
+        customerGstin: item.customerGstin || '',
+        approvalNotes: item.approvalNotes || ''
+      };
+    } else if (kind === 'subadmin') {
+      subtitle = `${item.email} (${item.subAdminRole || item.role || 'SUB_ADMIN'})`;
+      data = {
+        fullName: item.fullName || '',
+        email: item.email || '',
+        phone: item.phone || '',
+        role: item.subAdminRole || item.role || 'CUSTOMER_SUPPORT',
+        password: '',
+        scopesText: Array.isArray(item.permissionScopes) ? item.permissionScopes.join(', ') : '',
+        isActive: item.isActive !== false,
+        twoFactorEnabled: item.twoFactorEnabled !== false
+      };
+    } else if (kind === 'trial') {
+      subtitle = `${item.applicationNumber} • ${item.storeName}`;
+      data = {
+        storeName: item.storeName || '',
+        ownerName: item.ownerName || '',
+        email: item.email || '',
+        phone: item.phone || '',
+        businessType: item.businessType || 'RETAIL_PHARMACY',
+        city: item.city || '',
+        state: item.state || '',
+        drugLicenseNo: item.drugLicenseNo || '',
+        gstin: item.gstin || '',
+        requestedDays: Number(item.requestedDays) || 7,
+        trialFee: Number(item.trialFee) || 0,
+        status: item.status || 'PENDING_APPROVAL',
+        adminNotes: item.adminNotes || ''
+      };
+    } else if (kind === 'ticket') {
+      subtitle = `${item.ticketNumber || item.id} • ${item.pharmacyName || ''}`;
+      data = {
+        subject: item.subject || '',
+        contactPerson: item.contactPerson || '',
+        priority: item.priority || 'MEDIUM',
+        status: item.status || 'OPEN'
+      };
+    } else if (kind === 'broadcast') {
+      subtitle = item.title || 'System Broadcast';
+      data = {
+        title: item.title || '',
+        message: item.message || ''
+      };
+    } else if (kind === 'medicine') {
+      subtitle = `${item.name} (${item.hsnCode || '30049099'})`;
+      data = {
+        name: item.name || '',
+        genericName: item.genericName || '',
+        brand: item.brand || '',
+        manufacturer: item.manufacturer || '',
+        composition: item.composition || '',
+        category: item.category || 'General Allopathic',
+        hsnCode: item.hsnCode || '30049099',
+        gstRate: Number(item.gstRate ?? 12),
+        mrp: Number(item.mrp) || 0,
+        purchasePrice: Number(item.purchasePrice) || 0,
+        sellingPrice: Number(item.sellingPrice) || 0,
+        prescriptionCategory: item.prescriptionCategory || 'OTC',
+        unit: item.unit || 'Strip of 10',
+        targetSector: item.targetSector || 'ALL'
+      };
+    } else if (kind === 'release') {
+      subtitle = `${item.version} (${item.channel || 'STABLE'})`;
+      data = {
+        version: String(item.version || '').replace(/^v/i, ''),
+        channel: item.channel || 'STABLE',
+        title: item.title || '',
+        releaseDate: item.releaseDate || new Date().toISOString().slice(0, 10),
+        downloadUrl: item.downloads?.windows || '',
+        featuresText: Array.isArray(item.changelog) ? item.changelog.join('\n') : '',
+        mandatory: Boolean(item.mandatory)
+      };
+    } else if (kind === 'webhook') {
+      subtitle = `${item.name} • ${item.id}`;
+      data = {
+        name: item.name || '',
+        targetUrl: item.targetUrl || '',
+        eventsText: Array.isArray(item.events) ? item.events.join(', ') : '',
+        status: item.status || 'ACTIVE',
+        retryPolicy: item.retryPolicy || 'Exponential backoff (3 retries)'
+      };
+    }
+
+    setAdvEditState({ kind, id: item.id, subtitle, data });
+  };
+
+  const handleAdvEditSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!advEditState) return;
+    setAdvEditSaving(true);
+    try {
+      const schema = ADV_ENTITY_SCHEMAS[advEditState.kind];
+      const payload: Record<string, any> = { ...advEditState.data };
+
+      if (advEditState.kind === 'plan') {
+        payload.features = String(payload.featuresText || '')
+          .split(/\r?\n/)
+          .map((s: string) => s.trim())
+          .filter(Boolean);
+        delete payload.featuresText;
+      } else if (advEditState.kind === 'subadmin') {
+        payload.permissionScopes = String(payload.scopesText || '')
+          .split(',')
+          .map((s: string) => s.trim())
+          .filter(Boolean);
+        delete payload.scopesText;
+        if (!payload.password) delete payload.password;
+      } else if (advEditState.kind === 'release') {
+        payload.features = payload.featuresText || '';
+        delete payload.featuresText;
+      } else if (advEditState.kind === 'webhook') {
+        payload.events = String(payload.eventsText || '')
+          .split(',')
+          .map((s: string) => s.trim())
+          .filter(Boolean);
+        delete payload.eventsText;
+      }
+
+      const res = await fetchWithAuth(`${schema.endpoint}/${advEditState.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.message || 'Update failed');
+
+      setAdvEditState(null);
+      setCopyFeedback(json.message || 'Record updated successfully!');
+      setTimeout(() => setCopyFeedback(null), 3000);
+      await loadAllData();
+    } catch (err: any) {
+      alert(err?.message || 'Failed to save changes');
+    } finally {
+      setAdvEditSaving(false);
+    }
+  };
+
+  const openAdvDelete = (kind: AdvEntityKind, id: string, title: string, warning?: string) => {
+    setAdvDeleteState({ kind, id, title, warning });
+  };
+
+  const handleAdvDeleteConfirm = async () => {
+    if (!advDeleteState) return;
+    setAdvDeleteLoading(true);
+    try {
+      const schema = ADV_ENTITY_SCHEMAS[advDeleteState.kind];
+      const suffix = advDeleteState.kind === 'plan' ? '?force=true' : '';
+      const res = await fetchWithAuth(`${schema.endpoint}/${advDeleteState.id}${suffix}`, {
+        method: 'DELETE'
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.message || 'Delete failed');
+
+      setAdvDeleteState(null);
+      setCopyFeedback(json.message || 'Record deleted permanently!');
+      setTimeout(() => setCopyFeedback(null), 3000);
+      await loadAllData();
+    } catch (err: any) {
+      alert(err?.message || 'Failed to delete record');
+    } finally {
+      setAdvDeleteLoading(false);
+    }
+  };
+
   // ============================================================================
   // VIEW: DEDICATED SUPER ADMIN LOGIN (SEPARATE & SECURE)
   // ============================================================================
@@ -2754,6 +3427,12 @@ export const SuperAdminPortal: React.FC = () => {
                               >
                                 {client.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
                               </button>
+
+                              <AdvRowActions
+                                compact
+                                onEdit={() => openAdvEdit('tenant', client)}
+                                onDelete={() => openAdvDelete('tenant', client.id, client.businessName, 'All client users, invoices, licenses, devices, and store records will be permanently deleted.')}
+                              />
                             </div>
                           </td>
                         </tr>
@@ -2958,43 +3637,50 @@ export const SuperAdminPortal: React.FC = () => {
                             </span>
                           </td>
                           <td className="p-3.5 pr-5 text-right">
-                            {app.status === 'PENDING_APPROVAL' || app.status === 'ON_HOLD' ? (
-                              <div className="flex items-center justify-end gap-1.5">
-                                <button
-                                  onClick={() => {
-                                    setSelectedAppForApproval(app);
-                                    setApprovalType(app.isPaidTrial ? 'PAID' : 'FREE');
-                                    setApprovalDays(app.requestedDays || 7);
-                                    setApprovalNotes('');
-                                  }}
-                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer shadow-2xs"
-                                >
-                                  Approve
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    setSelectedAppForHold(app);
-                                    setHoldNotes('');
-                                  }}
-                                  className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer shadow-2xs"
-                                >
-                                  Hold
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    setSelectedAppForReject(app);
-                                    setRejectionReason('');
-                                  }}
-                                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer shadow-2xs"
-                                >
-                                  Reject
-                                </button>
-                              </div>
-                            ) : (
-                              <span className="text-[11px] text-slate-400 italic">
-                                {app.status === 'APPROVED' ? 'Workspace Provisioned' : 'Reviewed'}
-                              </span>
-                            )}
+                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                              {(app.status === 'PENDING_APPROVAL' || app.status === 'ON_HOLD') ? (
+                                <>
+                                  <button
+                                    onClick={() => {
+                                      setSelectedAppForApproval(app);
+                                      setApprovalType(app.isPaidTrial ? 'PAID' : 'FREE');
+                                      setApprovalDays(app.requestedDays || 7);
+                                      setApprovalNotes('');
+                                    }}
+                                    className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer shadow-2xs"
+                                  >
+                                    Approve
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      setSelectedAppForHold(app);
+                                      setHoldNotes('');
+                                    }}
+                                    className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer shadow-2xs"
+                                  >
+                                    Hold
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      setSelectedAppForReject(app);
+                                      setRejectionReason('');
+                                    }}
+                                    className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer shadow-2xs"
+                                  >
+                                    Reject
+                                  </button>
+                                </>
+                              ) : (
+                                <span className="text-[11px] text-slate-400 italic mr-1">
+                                  {app.status === 'APPROVED' ? 'Provisioned' : 'Reviewed'}
+                                </span>
+                              )}
+                              <AdvRowActions
+                                compact
+                                onEdit={() => openAdvEdit('trial', app)}
+                                onDelete={() => openAdvDelete('trial', app.id, `${app.applicationNumber} (${app.storeName})`)}
+                              />
+                            </div>
                           </td>
                         </tr>
                       ))
@@ -3193,6 +3879,11 @@ export const SuperAdminPortal: React.FC = () => {
                             >
                               Details
                             </button>
+                            <AdvRowActions
+                              compact
+                              onEdit={() => openAdvEdit('tenant', tenant)}
+                              onDelete={() => openAdvDelete('tenant', tenant.id, tenant.businessName, 'All pharmacy store records, users, and invoices will be permanently deleted.')}
+                            />
                           </div>
                         </td>
                       </tr>
@@ -3412,6 +4103,11 @@ export const SuperAdminPortal: React.FC = () => {
                               >
                                 Reset Pass
                               </button>
+                              <AdvRowActions
+                                compact
+                                onEdit={() => openAdvEdit('tenant', client)}
+                                onDelete={() => openAdvDelete('tenant', client.id, client.businessName, 'All distributor records, users, and licenses will be permanently deleted.')}
+                              />
                             </div>
                           </td>
                         </tr>
@@ -3665,6 +4361,11 @@ export const SuperAdminPortal: React.FC = () => {
                               >
                                 Reset Pass
                               </button>
+                              <AdvRowActions
+                                compact
+                                onEdit={() => openAdvEdit('tenant', client)}
+                                onDelete={() => openAdvDelete('tenant', client.id, client.businessName, 'All client records, licenses, and users will be permanently deleted.')}
+                              />
                             </div>
                           </td>
                         </tr>
@@ -3925,6 +4626,11 @@ export const SuperAdminPortal: React.FC = () => {
                               >
                                 Reset Pass
                               </button>
+                              <AdvRowActions
+                                compact
+                                onEdit={() => openAdvEdit('tenant', client)}
+                                onDelete={() => openAdvDelete('tenant', client.id, client.businessName, 'All client records, licenses, and users will be permanently deleted.')}
+                              />
                             </div>
                           </td>
                         </tr>
@@ -4185,6 +4891,11 @@ export const SuperAdminPortal: React.FC = () => {
                               >
                                 Reset Pass
                               </button>
+                              <AdvRowActions
+                                compact
+                                onEdit={() => openAdvEdit('tenant', client)}
+                                onDelete={() => openAdvDelete('tenant', client.id, client.businessName, 'All client records, licenses, and users will be permanently deleted.')}
+                              />
                             </div>
                           </td>
                         </tr>
@@ -4288,17 +4999,17 @@ export const SuperAdminPortal: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
+                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
                           <button
                             onClick={() => handleExtendLicense(lic.id, 30)}
-                            className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded font-semibold text-[11px]"
+                            className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded font-semibold text-[11px] cursor-pointer"
                             title="Add 30 Days"
                           >
                             +30 Days
                           </button>
                           <button
                             onClick={() => handleExtendLicense(lic.id, 365)}
-                            className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded font-semibold text-[11px]"
+                            className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded font-semibold text-[11px] cursor-pointer"
                             title="Add 1 Year"
                           >
                             +1 Year
@@ -4306,18 +5017,23 @@ export const SuperAdminPortal: React.FC = () => {
                           {lic.status === 'ACTIVE' ? (
                             <button
                               onClick={() => handleChangeLicenseStatus(lic.id, 'SUSPENDED')}
-                              className="px-2 py-1 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded font-semibold text-[11px]"
+                              className="px-2 py-1 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded font-semibold text-[11px] cursor-pointer"
                             >
                               Suspend
                             </button>
                           ) : (
                             <button
                               onClick={() => handleChangeLicenseStatus(lic.id, 'ACTIVE')}
-                              className="px-2 py-1 text-emerald-600 hover:bg-emerald-50 border border-emerald-200 rounded font-semibold text-[11px]"
+                              className="px-2 py-1 text-emerald-600 hover:bg-emerald-50 border border-emerald-200 rounded font-semibold text-[11px] cursor-pointer"
                             >
                               Activate
                             </button>
                           )}
+                          <AdvRowActions
+                            compact
+                            onEdit={() => openAdvEdit('license', lic)}
+                            onDelete={() => openAdvDelete('license', lic.id, `${lic.licenseKey} (${lic.tenantName || 'Unassigned'})`)}
+                          />
                         </div>
                       </td>
                     </tr>
@@ -4464,20 +5180,27 @@ export const SuperAdminPortal: React.FC = () => {
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setGenPlanId(plan.id);
-                          setGenMaxDevices(plan.maxDevices);
-                          setGenMaxBranches(plan.maxBranches);
-                          setGenDurationDays(plan.durationDays);
-                          setIsGenerateModalOpen(true);
-                        }}
-                        className="w-full py-2 px-3 rounded-xl bg-teal-50 hover:bg-[#008F91] text-[#003F46] hover:text-white border border-teal-200 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                      >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        <span>Issue License for This Plan</span>
-                      </button>
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGenPlanId(plan.id);
+                            setGenMaxDevices(plan.maxDevices);
+                            setGenMaxBranches(plan.maxBranches);
+                            setGenDurationDays(plan.durationDays);
+                            setIsGenerateModalOpen(true);
+                          }}
+                          className="flex-1 py-2 px-3 rounded-xl bg-teal-50 hover:bg-[#008F91] text-[#003F46] hover:text-white border border-teal-200 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>Issue License</span>
+                        </button>
+                        <AdvRowActions
+                          compact
+                          onEdit={() => openAdvEdit('plan', plan)}
+                          onDelete={() => openAdvDelete('plan', plan.id, `${plan.planName} (${plan.planCode})`, 'Linked licenses and subscriptions on this plan will also be deleted cleanly.')}
+                        />
+                      </div>
                     </div>
                   );
                 })}
@@ -4548,16 +5271,23 @@ export const SuperAdminPortal: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right">
-                        {dev.status === 'AUTHORIZED' ? (
+                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
                           <button
                             onClick={() => handleDeactivateDevice(dev.id)}
-                            className="px-2.5 py-1 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded font-semibold text-[11px]"
+                            className={`px-2.5 py-1 border rounded font-semibold text-[11px] cursor-pointer ${
+                              dev.status === 'AUTHORIZED'
+                                ? 'text-rose-600 hover:bg-rose-50 border-rose-200'
+                                : 'text-emerald-600 hover:bg-emerald-50 border-emerald-200'
+                            }`}
                           >
-                            Revoke Device
+                            {dev.status === 'AUTHORIZED' ? 'Revoke' : 'Restore'}
                           </button>
-                        ) : (
-                          <span className="text-[11px] text-slate-400 italic">Revoked</span>
-                        )}
+                          <AdvRowActions
+                            compact
+                            onEdit={() => openAdvEdit('device', dev)}
+                            onDelete={() => openAdvDelete('device', dev.id, `${dev.deviceName} (${dev.tenantName || 'Store'})`)}
+                          />
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -4600,6 +5330,7 @@ export const SuperAdminPortal: React.FC = () => {
                     <th className="py-3 px-4 font-bold">Mode &amp; Bank Ref</th>
                     <th className="py-3 px-4 font-bold">Amount</th>
                     <th className="py-3 px-4 font-bold">Status</th>
+                    <th className="py-3 px-4 font-bold text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -4634,6 +5365,31 @@ export const SuperAdminPortal: React.FC = () => {
                         >
                           {pay.paymentStatus.replace(/_/g, ' ')}
                         </span>
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                          {pay.paymentStatus === 'PENDING' && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await fetchWithAuth(`/api/super-admin/payments/approve/${pay.id}`, {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ notes: 'Approved by Super Admin' })
+                                });
+                                await loadAllData();
+                              }}
+                              className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold cursor-pointer"
+                            >
+                              Approve
+                            </button>
+                          )}
+                          <AdvRowActions
+                            compact
+                            onEdit={() => openAdvEdit('payment', pay)}
+                            onDelete={() => openAdvDelete('payment', pay.id, `${pay.paymentReference} (₹${pay.amount})`)}
+                          />
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -4778,12 +5534,23 @@ export const SuperAdminPortal: React.FC = () => {
                           {isRoot ? (
                             <span className="text-[10px] font-bold text-slate-400 uppercase">Primary Authority</span>
                           ) : (
-                            <button
-                              onClick={() => handleRevokeSubAdmin(admin.id)}
-                              className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[10px] font-bold transition-colors"
-                            >
-                              Revoke
-                            </button>
+                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                              <button
+                                onClick={() => handleToggleSubAdminStatus(admin.id)}
+                                className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                                  admin.isActive
+                                    ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                                    : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                                }`}
+                              >
+                                {admin.isActive ? 'Disable' : 'Enable'}
+                              </button>
+                              <AdvRowActions
+                                compact
+                                onEdit={() => openAdvEdit('subadmin', admin)}
+                                onDelete={() => openAdvDelete('subadmin', admin.id, `${admin.fullName} (${admin.email})`)}
+                              />
+                            </div>
                           )}
                         </td>
                       </tr>
@@ -4965,17 +5732,24 @@ export const SuperAdminPortal: React.FC = () => {
                 <div className="divide-y divide-slate-100">
                   {supportTickets.map(ticket => (
                     <div key={ticket.id} className="py-3 text-xs space-y-1.5">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-slate-900">{ticket.pharmacyName}</span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            ticket.status === 'OPEN'
-                              ? 'bg-amber-50 text-amber-700'
-                              : 'bg-emerald-50 text-emerald-700'
-                          }`}
-                        >
-                          {ticket.status}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              ticket.status === 'OPEN'
+                                ? 'bg-amber-50 text-amber-700'
+                                : 'bg-emerald-50 text-emerald-700'
+                            }`}
+                          >
+                            {ticket.status}
+                          </span>
+                          <AdvRowActions
+                            compact
+                            onEdit={() => openAdvEdit('ticket', ticket)}
+                            onDelete={() => openAdvDelete('ticket', ticket.id, ticket.subject || ticket.ticketNumber)}
+                          />
+                        </div>
                       </div>
                       <p className="font-medium text-slate-800">{ticket.subject}</p>
                       <p className="text-[11px] text-slate-500">{ticket.messages?.[0]?.text}</p>
@@ -4983,7 +5757,7 @@ export const SuperAdminPortal: React.FC = () => {
                         <div className="pt-1 flex justify-end">
                           <button
                             onClick={() => handleResolveTicket(ticket.id)}
-                            className="px-3 py-1 bg-emerald-600 text-white rounded-lg font-semibold text-[11px]"
+                            className="px-3 py-1 bg-emerald-600 text-white rounded-lg font-semibold text-[11px] cursor-pointer"
                           >
                             Mark Resolved
                           </button>
@@ -5003,7 +5777,7 @@ export const SuperAdminPortal: React.FC = () => {
                   </div>
                   <button
                     onClick={() => setIsBroadcastModalOpen(true)}
-                    className="px-3 py-1 bg-amber-500 text-slate-900 font-bold rounded-lg text-xs"
+                    className="px-3 py-1 bg-amber-500 text-slate-900 font-bold rounded-lg text-xs cursor-pointer"
                   >
                     + New Alert
                   </button>
@@ -5012,11 +5786,18 @@ export const SuperAdminPortal: React.FC = () => {
                 <div className="divide-y divide-slate-100">
                   {broadcasts.map(bcast => (
                     <div key={bcast.id} className="py-3 text-xs space-y-1">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-slate-900">{bcast.title}</span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-700">
-                          {bcast.priority}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-700">
+                            {bcast.priority}
+                          </span>
+                          <AdvRowActions
+                            compact
+                            onEdit={() => openAdvEdit('broadcast', bcast)}
+                            onDelete={() => openAdvDelete('broadcast', bcast.id, bcast.title)}
+                          />
+                        </div>
                       </div>
                       <p className="text-[11px] text-slate-600 leading-relaxed">{bcast.message}</p>
                       <p className="text-[10px] text-slate-400">Dispatched: {new Date(bcast.dispatchedAt).toLocaleString()}</p>
@@ -5053,6 +5834,7 @@ export const SuperAdminPortal: React.FC = () => {
                     <th className="py-3 px-4 font-bold">Module</th>
                     <th className="py-3 px-4 font-bold">Payload Details</th>
                     <th className="py-3 px-4 font-bold">IP</th>
+                    <th className="py-3 px-4 font-bold text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
@@ -5076,6 +5858,12 @@ export const SuperAdminPortal: React.FC = () => {
                       </td>
                       <td className="py-3 px-4 text-slate-400">
                         {log.ipAddress || '127.0.0.1'}
+                      </td>
+                      <td className="py-3 px-4 text-right font-sans">
+                        <AdvRowActions
+                          compact
+                          onDelete={() => openAdvDelete('audit', log.id, `${log.action} (${log.module})`)}
+                        />
                       </td>
                     </tr>
                   ))}
@@ -5565,13 +6353,23 @@ export const SuperAdminPortal: React.FC = () => {
                               </span>
                             </td>
                             <td className="px-4 py-3 text-right">
-                              <button
-                                onClick={() => handleDeleteMasterMedicine(med.id)}
-                                title="Delete from Central Master Directory"
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
+                              <div className="inline-flex items-center gap-1 justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => openAdvEdit('medicine', med)}
+                                  title="Edit Master Formulation"
+                                  className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteMasterMedicine(med.id)}
+                                  title="Delete from Central Master Directory"
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -6170,13 +6968,20 @@ export const SuperAdminPortal: React.FC = () => {
                           {new Date(item.lastDeliveryAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
-                            item.status === 'ACTIVE'
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : 'bg-slate-100 text-slate-600 border border-slate-200'
-                          }`}>
-                            {item.status}
-                          </span>
+                          <div className="flex items-center justify-end gap-2">
+                            <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
+                              item.status === 'ACTIVE'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-600 border border-slate-200'
+                            }`}>
+                              {item.status}
+                            </span>
+                            <AdvRowActions
+                              compact
+                              onEdit={() => openAdvEdit('webhook', item)}
+                              onDelete={() => openAdvDelete('webhook', item.id, item.name)}
+                            />
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -6344,8 +7149,8 @@ export const SuperAdminPortal: React.FC = () => {
             <div className="space-y-4">
               <h3 className="font-bold text-sm text-slate-800">Release Changelog & Rollout History</h3>
               {softwareReleases.map((rel: any) => (
-                <div key={rel.version} className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
-                  <div className="flex items-center justify-between">
+                <div key={rel.id || rel.version} className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <span className="font-black text-sm text-slate-900">{rel.version}</span>
                       <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${
@@ -6359,7 +7164,16 @@ export const SuperAdminPortal: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <span className="text-[11px] text-slate-400 font-medium">Released: {rel.releaseDate}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-slate-400 font-medium">Released: {rel.releaseDate}</span>
+                      {rel.id && (
+                        <AdvRowActions
+                          compact
+                          onEdit={() => openAdvEdit('release', rel)}
+                          onDelete={() => openAdvDelete('release', rel.id, `${rel.version} (${rel.title})`)}
+                        />
+                      )}
+                    </div>
                   </div>
                   <h4 className="text-xs font-bold text-teal-800">{rel.title}</h4>
                   <ul className="space-y-1 text-xs text-slate-600 list-disc list-inside">
@@ -8510,6 +9324,186 @@ export const SuperAdminPortal: React.FC = () => {
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span>Support Login to Store →</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================================================================== */}
+      {/* UNIVERSAL ADVANCED EDIT MODAL (ALL SUPER ADMIN MODULES)              */}
+      {/* ==================================================================== */}
+      {advEditState && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl w-full max-w-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="bg-linear-to-r from-[#003F46] to-[#005A64] px-6 py-4 text-white flex items-center justify-between">
+              <div>
+                <h3 className="font-black text-base flex items-center gap-2">
+                  <Pencil className="w-4 h-4 text-[#16B8B0]" />
+                  <span>{ADV_ENTITY_SCHEMAS[advEditState.kind].title}</span>
+                </h3>
+                <p className="text-[11px] text-teal-200 font-mono mt-0.5 truncate max-w-md">
+                  {advEditState.subtitle}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAdvEditState(null)}
+                className="p-1.5 rounded-lg hover:bg-white/10 text-teal-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAdvEditSave} className="p-6 overflow-y-auto space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {ADV_ENTITY_SCHEMAS[advEditState.kind].fields.map((field) => {
+                  const value = advEditState.data[field.key];
+                  const isFullWidth = field.type === 'textarea' || field.type === 'boolean';
+                  return (
+                    <div key={field.key} className={isFullWidth ? 'sm:col-span-2' : ''}>
+                      {field.type === 'boolean' ? (
+                        <label className="flex items-center gap-2.5 p-3 bg-slate-50 rounded-xl border border-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(value)}
+                            onChange={(e) =>
+                              setAdvEditState(prev =>
+                                prev ? { ...prev, data: { ...prev.data, [field.key]: e.target.checked } } : null
+                              )
+                            }
+                            className="w-4 h-4 accent-[#008F91]"
+                          />
+                          <span className="font-bold text-slate-800">{field.label}</span>
+                        </label>
+                      ) : (
+                        <>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            {field.label}
+                          </label>
+                          {field.type === 'textarea' ? (
+                            <textarea
+                              rows={3}
+                              value={value ?? ''}
+                              placeholder={field.placeholder || ''}
+                              onChange={(e) =>
+                                setAdvEditState(prev =>
+                                  prev ? { ...prev, data: { ...prev.data, [field.key]: e.target.value } } : null
+                                )
+                              }
+                              className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#008F91] bg-white"
+                            />
+                          ) : field.type === 'select' ? (
+                            <select
+                              value={value ?? ''}
+                              onChange={(e) =>
+                                setAdvEditState(prev =>
+                                  prev ? { ...prev, data: { ...prev.data, [field.key]: e.target.value } } : null
+                                )
+                              }
+                              className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#008F91] bg-white font-semibold"
+                            >
+                              {(field.options || []).map(opt => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type={field.type}
+                              step={field.step}
+                              value={value ?? ''}
+                              placeholder={field.placeholder || ''}
+                              onChange={(e) =>
+                                setAdvEditState(prev =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        data: {
+                                          ...prev.data,
+                                          [field.key]: field.type === 'number' ? e.target.value : e.target.value
+                                        }
+                                      }
+                                    : null
+                                )
+                              }
+                              className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#008F91] bg-white"
+                            />
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAdvEditState(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={advEditSaving}
+                  className="px-5 py-2 rounded-xl bg-[#008F91] hover:bg-[#007476] text-white font-bold shadow-md disabled:opacity-50 cursor-pointer"
+                >
+                  {advEditSaving ? 'Saving Changes...' : 'Save Updated Record'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ==================================================================== */}
+      {/* UNIVERSAL PERMANENT DELETE CONFIRMATION MODAL                        */}
+      {/* ==================================================================== */}
+      {advDeleteState && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-rose-200 overflow-hidden">
+            <div className="bg-rose-600 px-6 py-4 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2 font-black text-sm">
+                <Trash2 className="w-4 h-4" />
+                <span>Confirm Permanent Delete</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAdvDeleteState(null)}
+                className="p-1 rounded-lg hover:bg-white/10 text-rose-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-xs">
+              <p className="text-slate-700 leading-relaxed">
+                Are you sure you want to permanently delete{' '}
+                <strong className="text-slate-900">{advDeleteState.title}</strong>?
+              </p>
+              {advDeleteState.warning && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 font-medium">
+                  {advDeleteState.warning}
+                </div>
+              )}
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAdvDeleteState(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={advDeleteLoading}
+                  onClick={handleAdvDeleteConfirm}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold shadow-md disabled:opacity-50 cursor-pointer"
+                >
+                  {advDeleteLoading ? 'Deleting...' : 'Delete Permanently'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
