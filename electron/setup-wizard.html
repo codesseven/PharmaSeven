@@ -1,0 +1,1099 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PHARMA SEVEN – Enterprise Setup</title>
+  <style>
+    :root {
+      --teal-deep: #003F46;
+      --teal-dark: #00292E;
+      --teal-mid: #00666F;
+      --teal-accent: #008F91;
+      --cyan-glow: #16B8B0;
+      --slate-900: #0F172A;
+      --slate-700: #334155;
+      --slate-500: #64748B;
+      --slate-200: #E2E8F0;
+      --slate-100: #F1F5F9;
+      --white: #FFFFFF;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      color: var(--slate-900);
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .shell {
+      width: calc(100% - 20px);
+      height: calc(100% - 20px);
+      margin: 10px;
+      border-radius: 20px;
+      overflow: hidden;
+      display: flex;
+      background: var(--white);
+      box-shadow: 0 22px 55px rgba(0, 35, 40, 0.34), 0 0 0 1px rgba(0, 63, 70, 0.14);
+      animation: shellReveal 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+    .shell.launching {
+      opacity: 0;
+      transform: scale(0.975);
+    }
+
+    @keyframes shellReveal {
+      from { opacity: 0; transform: translateY(10px) scale(0.985); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    /* LEFT BRANDING PANEL */
+    .brand-panel {
+      width: 310px;
+      flex-shrink: 0;
+      background: linear-gradient(160deg, var(--teal-deep) 0%, var(--teal-dark) 100%);
+      color: var(--white);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 28px 24px 22px;
+      overflow: hidden;
+      -webkit-app-region: drag;
+    }
+
+    .waves {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.16;
+    }
+    .wave-1 {
+      animation: waveDrift 14s ease-in-out infinite alternate;
+      transform-origin: center;
+    }
+    .wave-2 {
+      animation: waveDrift 19s ease-in-out infinite alternate-reverse;
+      transform-origin: center;
+    }
+    @keyframes waveDrift {
+      from { transform: translateX(-16px) translateY(0px); }
+      to { transform: translateX(16px) translateY(-8px); }
+    }
+
+    .brand-top { position: relative; z-index: 2; }
+    .logo-wrap {
+      min-height: 54px;
+      display: flex;
+      align-items: center;
+      margin-bottom: 10px;
+      animation: logoFade 0.65s ease-out both;
+    }
+    .logo-wrap img {
+      max-width: 215px;
+      max-height: 54px;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+    }
+    @keyframes logoFade {
+      from { opacity: 0; transform: translateY(-6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .tagline {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.4px;
+      color: #99F6E4;
+      margin-bottom: 26px;
+    }
+
+    /* STEPPER */
+    .stepper {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+      position: relative;
+      z-index: 2;
+      -webkit-app-region: no-drag;
+    }
+    .step-item {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      opacity: 0.48;
+      transition: opacity 0.28s ease, transform 0.28s ease;
+    }
+    .step-item.active { opacity: 1; transform: translateX(3px); }
+    .step-item.done { opacity: 0.88; }
+
+    .step-dot {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      border: 1.5px solid rgba(255,255,255,0.4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 700;
+      transition: all 0.25s ease;
+      flex-shrink: 0;
+    }
+    .step-item.active .step-dot {
+      background: var(--cyan-glow);
+      border-color: var(--cyan-glow);
+      color: var(--teal-dark);
+      box-shadow: 0 0 14px rgba(22, 184, 176, 0.55);
+    }
+    .step-item.done .step-dot {
+      background: rgba(22, 184, 176, 0.24);
+      border-color: var(--cyan-glow);
+      color: #A7F3D0;
+    }
+    .step-title { font-size: 12.5px; font-weight: 600; }
+    .step-sub { font-size: 10px; color: rgba(255,255,255,0.68); }
+
+    .brand-footer {
+      position: relative;
+      z-index: 2;
+      font-size: 10.5px;
+      color: rgba(255,255,255,0.62);
+      border-top: 1px solid rgba(255,255,255,0.12);
+      padding-top: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* RIGHT WORKSPACE */
+    .workspace {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: rgba(255, 255, 255, 0.96);
+      position: relative;
+    }
+
+    .titlebar {
+      height: 44px;
+      padding: 0 18px 0 26px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--slate-100);
+      -webkit-app-region: drag;
+    }
+    .badge-row { display: flex; align-items: center; gap: 8px; }
+    .pill {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: #CCFBF1;
+      color: var(--teal-deep);
+      letter-spacing: 0.3px;
+    }
+    .pill.upgrade { background: #FEF3C7; color: #92400E; }
+
+    .win-controls {
+      display: flex;
+      gap: 6px;
+      -webkit-app-region: no-drag;
+    }
+    .win-btn {
+      width: 28px;
+      height: 28px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--slate-500);
+      font-size: 14px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .win-btn:hover { background: var(--slate-100); color: var(--slate-900); }
+    .win-btn.close:hover { background: #FEE2E2; color: #B91C1C; }
+
+    .content {
+      flex: 1;
+      padding: 24px 30px 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .step-view {
+      display: none;
+      flex-direction: column;
+      height: 100%;
+      animation: pageSlide 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .step-view.active { display: flex; }
+
+    @keyframes pageSlide {
+      from { opacity: 0; transform: translateX(10px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+
+    h1 {
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--teal-deep);
+      margin-bottom: 6px;
+    }
+    .lead {
+      font-size: 12.5px;
+      color: var(--slate-500);
+      line-height: 1.5;
+      margin-bottom: 18px;
+    }
+
+    .card-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .info-card {
+      padding: 14px;
+      border-radius: 14px;
+      border: 1px solid var(--slate-200);
+      background: #F8FAFC;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+    .info-card:hover { transform: translateY(-1px); border-color: #99F6E4; }
+    .info-card .ic-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--teal-deep);
+      margin-bottom: 5px;
+    }
+    .info-card p { font-size: 11.5px; color: var(--slate-500); line-height: 1.45; }
+
+    .field-group { margin-bottom: 14px; }
+    label {
+      display: block;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--slate-700);
+      margin-bottom: 6px;
+    }
+    .input-row { display: flex; gap: 8px; align-items: center; }
+    input[type="text"], input[type="password"] {
+      flex: 1;
+      height: 38px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1.5px solid var(--slate-200);
+      font-size: 12.5px;
+      font-family: inherit;
+      color: var(--slate-900);
+      background: var(--white);
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+      outline: none;
+    }
+    input:focus {
+      border-color: var(--teal-accent);
+      box-shadow: 0 0 0 3px rgba(0, 143, 145, 0.14);
+    }
+
+    .alert {
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 11.5px;
+      line-height: 1.4;
+      margin-top: 8px;
+      display: none;
+      align-items: center;
+      gap: 8px;
+    }
+    .alert.show { display: flex; }
+    .alert.error { background: #FEF2F2; border: 1px solid #FECACA; color: #991B1B; }
+    .alert.success { background: #ECFDF5; border: 1px solid #A7F3D0; color: #065F46; }
+    .alert.info { background: #F0FDFA; border: 1px solid #99F6E4; color: #115E59; }
+
+    .btn {
+      height: 36px;
+      padding: 0 16px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      font-size: 12.5px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: transform 0.12s ease, background 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+    }
+    .btn:active:not(:disabled) { transform: scale(0.97); }
+    .btn:disabled { opacity: 0.48; cursor: not-allowed; }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--teal-accent), var(--teal-deep));
+      color: var(--white);
+      box-shadow: 0 6px 16px rgba(0, 63, 70, 0.22);
+    }
+    .btn-primary:hover:not(:disabled) {
+      box-shadow: 0 8px 20px rgba(0, 143, 145, 0.32);
+    }
+    .btn-secondary {
+      background: var(--slate-100);
+      color: var(--slate-700);
+      border-color: var(--slate-200);
+    }
+    .btn-secondary:hover:not(:disabled) { background: #E2E8F0; }
+    .btn-danger {
+      background: #FEF2F2;
+      color: #B91C1C;
+      border-color: #FECACA;
+    }
+    .btn-danger:hover:not(:disabled) { background: #FEE2E2; }
+
+    .footer {
+      padding: 14px 30px 18px;
+      border-top: 1px solid var(--slate-100);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--white);
+    }
+    .footer-right { display: flex; gap: 10px; }
+
+    /* PROGRESS BAR */
+    .progress-box {
+      padding: 18px;
+      border-radius: 16px;
+      background: #F8FAFC;
+      border: 1px solid var(--slate-200);
+      margin-top: 8px;
+    }
+    .progress-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--teal-deep);
+    }
+    .progress-track {
+      height: 10px;
+      border-radius: 999px;
+      background: #E2E8F0;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--teal-deep), var(--cyan-glow));
+      transition: width 0.26s ease;
+    }
+    .progress-detail {
+      margin-top: 9px;
+      font-size: 11px;
+      color: var(--slate-500);
+      font-family: 'Consolas', monospace;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .task-list {
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px 14px;
+      font-size: 11.5px;
+      color: var(--slate-500);
+    }
+    .task-item { display: flex; align-items: center; gap: 7px; }
+    .task-item.done { color: #065F46; font-weight: 600; }
+    .task-item.active { color: var(--teal-deep); font-weight: 700; }
+
+    /* CHECKMARK ANIMATION */
+    .success-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      margin-bottom: 14px;
+    }
+    .check-circle {
+      width: 62px;
+      height: 62px;
+      margin-bottom: 10px;
+    }
+    .check-circle circle {
+      stroke: var(--cyan-glow);
+      stroke-width: 3;
+      fill: #ECFDF5;
+      stroke-dasharray: 180;
+      stroke-dashoffset: 180;
+      animation: drawStroke 0.6s ease forwards;
+    }
+    .check-circle path {
+      stroke: var(--teal-deep);
+      stroke-width: 3.5;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-dasharray: 48;
+      stroke-dashoffset: 48;
+      animation: drawStroke 0.45s 0.35s ease forwards;
+    }
+    @keyframes drawStroke {
+      to { stroke-dashoffset: 0; }
+    }
+
+    .summary-box {
+      border-radius: 14px;
+      border: 1px solid var(--slate-200);
+      background: #F8FAFC;
+      padding: 12px 16px;
+      font-size: 11.5px;
+      display: grid;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    .summary-row { display: flex; justify-content: space-between; gap: 10px; }
+    .summary-row span:first-child { color: var(--slate-500); font-weight: 600; }
+    .summary-row span:last-child { color: var(--slate-900); font-weight: 700; text-align: right; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--teal-deep);
+      cursor: pointer;
+    }
+
+    .mode-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 4px;
+      flex-wrap: wrap;
+    }
+
+    .pulse-icon {
+      animation: gentlePulse 2.4s ease-in-out infinite;
+    }
+    @keyframes gentlePulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.06); }
+    }
+  </style>
+</head>
+<body>
+  <div id="shell" class="shell">
+    <!-- LEFT BRANDING PANEL -->
+    <aside class="brand-panel">
+      <svg class="waves" viewBox="0 0 320 560" preserveAspectRatio="none">
+        <path class="wave-1" d="M0,360 C75,320 140,400 220,350 C275,315 305,345 340,335 L340,560 L0,560 Z" fill="#16B8B0" />
+        <path class="wave-2" d="M-20,425 C65,385 155,465 245,415 C290,390 315,410 340,400 L340,560 L-20,560 Z" fill="#5EEAD4" />
+      </svg>
+
+      <div class="brand-top">
+        <div class="logo-wrap">
+          <img id="whiteLogo" alt="PHARMA SEVEN" />
+        </div>
+        <p class="tagline">Smart Pharmacy. Smarter Business.</p>
+
+        <div class="stepper" id="stepper">
+          <div class="step-item active" data-step="1">
+            <div class="step-dot">1</div>
+            <div>
+              <div class="step-title">Welcome</div>
+              <div class="step-sub">Enterprise Cloud &amp; POS</div>
+            </div>
+          </div>
+          <div class="step-item" data-step="2">
+            <div class="step-dot">2</div>
+            <div>
+              <div class="step-title">Authorization</div>
+              <div class="step-sub">CODESSEVEN Secret Key</div>
+            </div>
+          </div>
+          <div class="step-item" data-step="3">
+            <div class="step-dot">3</div>
+            <div>
+              <div class="step-title">Install Location</div>
+              <div class="step-sub">Program Folder &amp; Disk</div>
+            </div>
+          </div>
+          <div class="step-item" data-step="4">
+            <div class="step-dot">4</div>
+            <div>
+              <div class="step-title">Database &amp; Vault</div>
+              <div class="step-sub">Cloud Link &amp; 24h POS</div>
+            </div>
+          </div>
+          <div class="step-item" data-step="5">
+            <div class="step-dot">5</div>
+            <div>
+              <div class="step-title">Installation</div>
+              <div class="step-sub">Files, Services &amp; Shortcuts</div>
+            </div>
+          </div>
+          <div class="step-item" data-step="6">
+            <div class="step-dot">6</div>
+            <div>
+              <div class="step-title">Completed</div>
+              <div class="step-sub">Launch PHARMA SEVEN</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="brand-footer">
+        <span>CODESSEVEN Systems</span>
+        <span id="versionLabel">v1.0.0</span>
+      </div>
+    </aside>
+
+    <!-- RIGHT WORKSPACE -->
+    <main class="workspace">
+      <div class="titlebar">
+        <div class="badge-row">
+          <span class="pill" id="modeBadge">Enterprise Windows Setup</span>
+          <span class="pill upgrade" id="existingBadge" style="display:none;">Existing Install Detected</span>
+        </div>
+        <div class="win-controls">
+          <button class="win-btn" id="btnMin" title="Minimize">—</button>
+          <button class="win-btn close" id="btnClose" title="Close">✕</button>
+        </div>
+      </div>
+
+      <div class="content">
+        <!-- STEP 1: WELCOME -->
+        <section class="step-view active" id="step-1">
+          <div style="margin-bottom:10px;">
+            <img id="colorLogo" alt="PHARMA SEVEN" style="max-height:36px;max-width:190px;object-fit:contain;" />
+          </div>
+          <h1>Welcome to PHARMA SEVEN Setup</h1>
+          <p class="lead">
+            Enterprise multi-tenant Pharmacy ERP installer by <strong>CODESSEVEN</strong>. Configures your Cloud-First terminal and encrypted 24-hour Emergency Offline POS resilience.
+          </p>
+
+          <div class="card-grid">
+            <div class="info-card">
+              <div class="ic-head">
+                <span class="pulse-icon">☁️</span>
+                <span>Cloud-First ERP Core</span>
+              </div>
+              <p>Live inventory, multi-branch accounting, GST compliance, and centralized cloud synchronization across Retail, Wholesale &amp; Hospital desks.</p>
+            </div>
+            <div class="info-card">
+              <div class="ic-head">
+                <span class="pulse-icon">🛡️</span>
+                <span>24-Hour Emergency POS</span>
+              </div>
+              <p>AES-256 encrypted local emergency billing vault keeps counter checkout &amp; invoice printing running up to 24h during internet outages.</p>
+            </div>
+          </div>
+
+          <div class="alert info" id="upgradeBanner">
+            <div>
+              <strong id="upgradeBannerTitle">Existing installation found</strong>
+              <div id="upgradeBannerSub" style="font-size:11px;margin-top:2px;"></div>
+              <div class="mode-actions" id="existingActions">
+                <button class="btn btn-primary" style="height:30px;font-size:11.5px;" id="btnModeUpgrade">Upgrade &amp; Preserve Data</button>
+                <button class="btn btn-secondary" style="height:30px;font-size:11.5px;" id="btnModeRepair">Repair Installation</button>
+                <button class="btn btn-danger" style="height:30px;font-size:11.5px;" id="btnModeUninstall">Safe Uninstall</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- STEP 2: INSTALLER AUTHORIZATION -->
+        <section class="step-view" id="step-2">
+          <h1>Installer Authorization</h1>
+          <p class="lead">
+            Enter your authorized <strong>CODESSEVEN Installer Secret Key</strong> to permit setup on this pharmacy workstation. Keys are verified securely via SHA-256 and never written to logs.
+          </p>
+
+          <div class="field-group">
+            <label for="secretKeyInput">CODESSEVEN Installer Secret Key</label>
+            <div class="input-row">
+              <input type="password" id="secretKeyInput" placeholder="Enter your authorized Installer Secret Key..." autocomplete="off" />
+              <button type="button" class="btn btn-secondary" id="btnToggleKey">Show</button>
+            </div>
+          </div>
+
+          <div class="alert success" id="authAlreadyBanner">
+            <span>✓ Authorized workstation detected. Existing installation authorization preserved.</span>
+          </div>
+          <div class="alert error" id="authErrorBanner"></div>
+        </section>
+
+        <!-- STEP 3: INSTALLATION LOCATION -->
+        <section class="step-view" id="step-3">
+          <h1>Installation Location</h1>
+          <p class="lead">
+            Choose where PHARMA SEVEN program binaries will be installed. Customer data vaults remain strictly separated outside this folder.
+          </p>
+
+          <div class="field-group">
+            <label for="installDirInput">Application Installation Folder</label>
+            <div class="input-row">
+              <input type="text" id="installDirInput" />
+              <button type="button" class="btn btn-secondary" id="btnBrowseInstall">Browse...</button>
+            </div>
+          </div>
+
+          <div class="alert info show" id="diskStatusBanner">
+            <span id="diskStatusText">Checking available disk space...</span>
+          </div>
+          <div class="alert error" id="installDirError"></div>
+        </section>
+
+        <!-- STEP 4: DATABASE & VAULT CONFIGURATION -->
+        <section class="step-view" id="step-4">
+          <h1>Database &amp; Emergency Vault</h1>
+          <p class="lead">
+            Verify Cloud ERP database connectivity and select the separate storage drive for the encrypted 24-hour Emergency Offline POS vault.
+          </p>
+
+          <div class="field-group">
+            <label for="cloudUrlInput">Central Cloud API Endpoint</label>
+            <div class="input-row">
+              <input type="text" id="cloudUrlInput" />
+              <button type="button" class="btn btn-secondary" id="btnTestCloud">Verify Connection</button>
+            </div>
+            <div class="alert" id="cloudStatusBanner"></div>
+          </div>
+
+          <div class="field-group">
+            <label for="dataDirInput">Encrypted Emergency POS Storage Folder (Preserved on Upgrades)</label>
+            <div class="input-row">
+              <input type="text" id="dataDirInput" />
+              <button type="button" class="btn btn-secondary" id="btnBrowseData">Browse...</button>
+            </div>
+            <div class="alert error" id="dataDirError"></div>
+          </div>
+        </section>
+
+        <!-- STEP 5: REAL INSTALLATION PROGRESS -->
+        <section class="step-view" id="step-5">
+          <h1 id="progressHeading">Installing PHARMA SEVEN</h1>
+          <p class="lead">Please wait while the installer deploys application files, configures the encrypted storage vault, and registers Windows shortcuts.</p>
+
+          <div class="progress-box">
+            <div class="progress-top">
+              <span id="progressStepText">Preparing installation...</span>
+              <span id="progressPercentText">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="progressFill"></div>
+            </div>
+            <div class="progress-detail" id="progressDetail">Initializing installer engine...</div>
+          </div>
+
+          <div class="task-list" id="taskList">
+            <div class="task-item" data-pct="8">● Preparing installation</div>
+            <div class="task-item" data-pct="15">● Copying application files</div>
+            <div class="task-item" data-pct="65">● Installing dependencies</div>
+            <div class="task-item" data-pct="75">● Configuring database vault</div>
+            <div class="task-item" data-pct="86">● Desktop &amp; Start shortcuts</div>
+            <div class="task-item" data-pct="94">● Application services</div>
+            <div class="task-item" data-pct="100">● Final verification</div>
+          </div>
+
+          <div class="alert error" id="installFailBanner"></div>
+        </section>
+
+        <!-- STEP 6: COMPLETED -->
+        <section class="step-view" id="step-6">
+          <div class="success-hero">
+            <svg class="check-circle" viewBox="0 0 64 64">
+              <circle cx="32" cy="32" r="28" />
+              <path d="M20 33 L28 41 L45 24" />
+            </svg>
+            <h1 id="completeTitle" style="margin-bottom:2px;">Installation Completed</h1>
+            <p class="lead" style="margin-bottom:8px;" id="completeSub">PHARMA SEVEN has been securely installed and verified.</p>
+          </div>
+
+          <div class="summary-box">
+            <div class="summary-row"><span>Mode</span><span id="sumMode">Fresh Installation</span></div>
+            <div class="summary-row"><span>Installed Location</span><span id="sumInstallDir">—</span></div>
+            <div class="summary-row"><span>Encrypted Vault</span><span id="sumDataDir">—</span></div>
+            <div class="summary-row"><span>Cloud Server</span><span id="sumCloudUrl">—</span></div>
+            <div class="summary-row"><span>Sanitized Install Log</span><span><a href="#" id="linkOpenLog" style="color:#008F91;">Open Install Log</a></span></div>
+          </div>
+
+          <label class="checkbox-row" id="launchCheckWrap">
+            <input type="checkbox" id="chkLaunchApp" checked />
+            <span>Launch PHARMA SEVEN now</span>
+          </label>
+        </section>
+
+        <!-- UNINSTALL VIEW -->
+        <section class="step-view" id="step-uninstall">
+          <h1>Safe Uninstall PHARMA SEVEN</h1>
+          <p class="lead">
+            Removes application binaries and shortcuts while <strong>100% preserving</strong> your customer Emergency Vault, pending offline bills, and backups.
+          </p>
+          <div class="summary-box">
+            <div class="summary-row"><span>Removing App Folder</span><span id="unInstallDir">—</span></div>
+            <div class="summary-row"><span>Preserved Data Vault</span><span id="unDataDir">—</span></div>
+          </div>
+          <div class="alert error" id="uninstallError"></div>
+        </section>
+      </div>
+
+      <div class="footer">
+        <button class="btn btn-secondary" id="btnCancel">Cancel</button>
+        <div class="footer-right">
+          <button class="btn btn-secondary" id="btnBack" style="display:none;">← Back</button>
+          <button class="btn btn-primary" id="btnNext">Next →</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const api = window.pharmaSetup;
+      let currentStep = 1;
+      let installMode = 'FRESH'; // FRESH | UPGRADE | REPAIR
+      let isInstalling = false;
+      let secretAuthorized = false;
+      let existingState = null;
+      let installedExeResult = '';
+
+      const el = (id) => document.getElementById(id);
+
+      function showStep(stepId) {
+        currentStep = stepId;
+        document.querySelectorAll('.step-view').forEach((s) => s.classList.remove('active'));
+        const target = el(stepId === 'uninstall' ? 'step-uninstall' : `step-${stepId}`);
+        if (target) target.classList.add('active');
+
+        document.querySelectorAll('#stepper .step-item').forEach((item) => {
+          const n = Number(item.dataset.step);
+          item.classList.remove('active', 'done');
+          if (typeof stepId === 'number') {
+            if (n < stepId) item.classList.add('done');
+            else if (n === stepId) item.classList.add('active');
+          }
+        });
+
+        const btnBack = el('btnBack');
+        const btnNext = el('btnNext');
+        const btnCancel = el('btnCancel');
+
+        btnBack.style.display = typeof stepId === 'number' && stepId > 1 && stepId < 5 ? 'inline-flex' : 'none';
+        btnCancel.style.display = stepId === 6 ? 'none' : 'inline-flex';
+        btnNext.disabled = false;
+
+        if (stepId === 'uninstall') {
+          btnBack.style.display = 'inline-flex';
+          btnNext.textContent = 'Uninstall Safely';
+          btnNext.className = 'btn btn-danger';
+        } else {
+          btnNext.className = 'btn btn-primary';
+          if (stepId === 4) btnNext.textContent = installMode === 'REPAIR' ? 'Repair Now' : installMode === 'UPGRADE' ? 'Upgrade Now' : 'Install Now';
+          else if (stepId === 5) {
+            btnNext.textContent = 'Installing...';
+            btnNext.disabled = true;
+          } else if (stepId === 6) {
+            btnNext.textContent = 'Finish';
+          } else {
+            btnNext.textContent = 'Next →';
+          }
+        }
+      }
+
+      async function refreshDiskCheck() {
+        const dir = el('installDirInput').value.trim();
+        const banner = el('diskStatusBanner');
+        const txt = el('diskStatusText');
+        const res = await api.checkDiskSpace(dir);
+        if (res.ok) {
+          banner.className = 'alert info show';
+          txt.textContent = `✓ Drive ${res.driveRoot || ''} has ${res.freeGb} GB free (Required: ${res.requiredMb} MB).`;
+          el('installDirError').classList.remove('show');
+          return true;
+        } else {
+          banner.className = 'alert error show';
+          txt.textContent = res.error || `Insufficient disk space (${res.freeGb || 0} GB free, requires ${res.requiredMb} MB).`;
+          return false;
+        }
+      }
+
+      async function runCloudCheck() {
+        const banner = el('cloudStatusBanner');
+        banner.className = 'alert info show';
+        banner.textContent = 'Verifying Cloud ERP connectivity...';
+        const res = await api.testCloudDb(el('cloudUrlInput').value.trim());
+        if (res.reachable) {
+          banner.className = 'alert success show';
+          banner.textContent = `✓ Connected to ${res.engineLabel} (${res.latencyMs}ms). Cloud-First ERP verified.`;
+        } else {
+          banner.className = 'alert error show';
+          banner.textContent = `⚠ ${res.error} (You can still continue and connect later — Emergency POS vault will initialize).`;
+        }
+        return res;
+      }
+
+      api.onProgress((p) => {
+        const pct = Math.max(0, Math.min(100, Number(p.percent || 0)));
+        el('progressFill').style.width = `${pct}%`;
+        el('progressPercentText').textContent = `${pct}%`;
+        if (p.step) el('progressStepText').textContent = p.step;
+        if (p.detail) el('progressDetail').textContent = p.detail;
+
+        document.querySelectorAll('#taskList .task-item').forEach((item) => {
+          const thr = Number(item.dataset.pct);
+          item.classList.remove('done', 'active');
+          if (pct >= thr) item.classList.add('done');
+          else if (pct >= thr - 12) item.classList.add('active');
+        });
+      });
+
+      async function executeInstallation() {
+        isInstalling = true;
+        el('installFailBanner').classList.remove('show');
+        showStep(5);
+        el('progressHeading').textContent =
+          installMode === 'REPAIR' ? 'Repairing PHARMA SEVEN' : installMode === 'UPGRADE' ? 'Upgrading PHARMA SEVEN' : 'Installing PHARMA SEVEN';
+
+        try {
+          const res = await api.startInstall({
+            installDir: el('installDirInput').value.trim(),
+            dataDir: el('dataDirInput').value.trim(),
+            cloudUrl: el('cloudUrlInput').value.trim(),
+            mode: installMode
+          });
+          isInstalling = false;
+          if (res?.rolledBack) {
+            showStep(3);
+            return;
+          }
+          installedExeResult = res.installedExe;
+          el('sumMode').textContent = installMode === 'UPGRADE' ? 'Upgrade (Data Preserved)' : installMode === 'REPAIR' ? 'Repair Verification' : 'Fresh Installation';
+          el('sumInstallDir').textContent = res.installDir;
+          el('sumDataDir').textContent = res.dataDir;
+          el('sumCloudUrl').textContent = res.cloudUrl;
+          el('completeTitle').textContent = installMode === 'UPGRADE' ? 'Upgrade Completed' : installMode === 'REPAIR' ? 'Repair Completed' : 'Installation Completed';
+          el('launchCheckWrap').style.display = 'flex';
+          showStep(6);
+        } catch (err) {
+          isInstalling = false;
+          const b = el('installFailBanner');
+          b.textContent = err?.message || 'Installation failed and rolled back cleanly.';
+          b.classList.add('show');
+          el('btnNext').textContent = 'Retry';
+          el('btnNext').disabled = false;
+          el('btnBack').style.display = 'inline-flex';
+        }
+      }
+
+      el('btnToggleKey').onclick = () => {
+        const inp = el('secretKeyInput');
+        const show = inp.type === 'password';
+        inp.type = show ? 'text' : 'password';
+        el('btnToggleKey').textContent = show ? 'Hide' : 'Show';
+      };
+
+      el('btnBrowseInstall').onclick = async () => {
+        const res = await api.selectFolder('Select Application Installation Directory', el('installDirInput').value);
+        if (!res.canceled && res.path) {
+          el('installDirInput').value = res.path;
+          await refreshDiskCheck();
+        }
+      };
+
+      el('btnBrowseData').onclick = async () => {
+        const res = await api.selectFolder('Select Encrypted Emergency Data Folder', el('dataDirInput').value);
+        if (!res.canceled && res.path) {
+          el('dataDirInput').value = res.path;
+          el('dataDirError').classList.remove('show');
+        }
+      };
+
+      el('btnTestCloud').onclick = () => runCloudCheck();
+
+      el('btnModeUpgrade').onclick = () => {
+        installMode = 'UPGRADE';
+        el('modeBadge').textContent = 'Upgrade Mode (Data Preserved)';
+        showStep(3);
+        refreshDiskCheck();
+      };
+      el('btnModeRepair').onclick = () => {
+        installMode = 'REPAIR';
+        el('modeBadge').textContent = 'Repair Installation';
+        showStep(3);
+        refreshDiskCheck();
+      };
+      el('btnModeUninstall').onclick = () => showStep('uninstall');
+
+      el('btnBack').onclick = () => {
+        if (currentStep === 'uninstall') showStep(1);
+        else if (currentStep === 5) showStep(4);
+        else if (currentStep === 3 && secretAuthorized && installMode !== 'FRESH') showStep(1);
+        else if (currentStep > 1) showStep(currentStep - 1);
+      };
+
+      el('btnCancel').onclick = async () => {
+        if (isInstalling) {
+          await api.cancelInstall();
+          isInstalling = false;
+          return;
+        }
+        await api.closeWindow();
+      };
+
+      el('btnMin').onclick = () => api.minimizeWindow();
+      el('btnClose').onclick = () => el('btnCancel').click();
+      el('linkOpenLog').onclick = (e) => {
+        e.preventDefault();
+        api.openLogFile();
+      };
+
+      el('btnNext').onclick = async () => {
+        if (currentStep === 1) {
+          if (secretAuthorized && installMode !== 'FRESH') {
+            showStep(3);
+            await refreshDiskCheck();
+          } else {
+            showStep(2);
+          }
+          return;
+        }
+
+        if (currentStep === 2) {
+          if (secretAuthorized && !el('secretKeyInput').value.trim()) {
+            showStep(3);
+            await refreshDiskCheck();
+            return;
+          }
+          const res = await api.verifySecretKey(el('secretKeyInput').value);
+          if (!res.valid) {
+            const err = el('authErrorBanner');
+            err.textContent = res.error;
+            err.classList.add('show');
+            return;
+          }
+          el('authErrorBanner').classList.remove('show');
+          secretAuthorized = true;
+          showStep(3);
+          await refreshDiskCheck();
+          return;
+        }
+
+        if (currentStep === 3) {
+          const ok = await refreshDiskCheck();
+          if (!ok) return;
+          showStep(4);
+          await runCloudCheck();
+          return;
+        }
+
+        if (currentStep === 4) {
+          const v = await api.validatePaths(el('installDirInput').value.trim(), el('dataDirInput').value.trim());
+          if (!v.valid) {
+            const err = el('dataDirError');
+            err.textContent = v.error;
+            err.classList.add('show');
+            return;
+          }
+          el('dataDirError').classList.remove('show');
+          await executeInstallation();
+          return;
+        }
+
+        if (currentStep === 5) {
+          await executeInstallation();
+          return;
+        }
+
+        if (currentStep === 6) {
+          if (el('chkLaunchApp').checked && installedExeResult) {
+            el('shell').classList.add('launching');
+            setTimeout(() => api.launchAndExit(installedExeResult), 320);
+          } else {
+            await api.closeWindow();
+          }
+          return;
+        }
+
+        if (currentStep === 'uninstall') {
+          el('btnNext').disabled = true;
+          el('btnNext').textContent = 'Removing...';
+          try {
+            const res = await api.uninstallApp();
+            el('sumMode').textContent = 'Safe Uninstall';
+            el('sumInstallDir').textContent = 'Removed cleanly';
+            el('sumDataDir').textContent = res.preservedDataDir + ' (Preserved)';
+            el('sumCloudUrl').textContent = 'Unlinked from terminal';
+            el('completeTitle').textContent = 'Uninstall Completed';
+            el('completeSub').textContent = 'Application removed safely. Your customer data vault has been preserved.';
+            el('launchCheckWrap').style.display = 'none';
+            installedExeResult = '';
+            showStep(6);
+          } catch (err) {
+            const ue = el('uninstallError');
+            ue.textContent = err?.message || 'Uninstall failed.';
+            ue.classList.add('show');
+            el('btnNext').disabled = false;
+            el('btnNext').textContent = 'Uninstall Safely';
+          }
+        }
+      };
+
+      (async function init() {
+        const [assets, state] = await Promise.all([api.getAssets(), api.getInitialState()]);
+        if (assets.whiteLogo) el('whiteLogo').src = assets.whiteLogo;
+        if (assets.colorLogo) el('colorLogo').src = assets.colorLogo;
+
+        existingState = state;
+        el('versionLabel').textContent = `v${state.targetVersion || '1.0.0'}`;
+        el('installDirInput').value = state.installDir;
+        el('dataDirInput').value = state.dataDir;
+        el('cloudUrlInput').value = state.cloudApiUrl;
+        el('unInstallDir').textContent = state.installDir;
+        el('unDataDir').textContent = state.dataDir;
+
+        if (state.isInstalled) {
+          installMode = state.requestedMode === 'REPAIR' ? 'REPAIR' : 'UPGRADE';
+          secretAuthorized = Boolean(state.installerActivated);
+          el('existingBadge').style.display = 'inline-block';
+          el('upgradeBanner').classList.add('show');
+          el('upgradeBannerTitle').textContent = `Existing v${state.installedVersion || '1.0.0'} detected at ${state.installDir}`;
+          el('upgradeBannerSub').textContent = `Customer vault (${state.dataDir}) and pending offline bills will remain preserved.`;
+          if (secretAuthorized) el('authAlreadyBanner').classList.add('show');
+        }
+
+        if (state.requestedMode === 'UNINSTALL') {
+          showStep('uninstall');
+        } else if (state.requestedMode === 'REPAIR') {
+          installMode = 'REPAIR';
+          el('modeBadge').textContent = 'Repair Installation';
+          showStep(3);
+          refreshDiskCheck();
+        } else {
+          showStep(1);
+        }
+      })();
+    })();
+  </script>
+</body>
+</html>

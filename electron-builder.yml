@@ -9,6 +9,9 @@ files:
   - electron/main.cjs
   - electron/preload.cjs
   - electron/emergency-offline.cjs
+  - electron/setup-engine.cjs
+  - electron/setup-preload.cjs
+  - electron/setup-wizard.html
   - electron/build-assets/**/*
   - package.json
   - "!backend/**"
@@ -25,27 +28,13 @@ extraResources:
     to: icon.png
 win:
   target:
-    - target: nsis
+    - target: portable
       arch:
         - x64
   icon: electron/build-assets/icon.ico
   artifactName: PharmaSeven_Setup_v${version}.${ext}
   requestedExecutionLevel: asInvoker
-nsis:
-  oneClick: false
-  perMachine: true
-  allowElevation: true
-  allowToChangeInstallationDirectory: true
-  include: installer/installer.nsh
-  createDesktopShortcut: true
-  createStartMenuShortcut: true
-  shortcutName: Pharma Seven
-  menuCategory: Pharma Seven
-  runAfterFinish: true
-  installerIcon: electron/build-assets/icon.ico
-  uninstallerIcon: electron/build-assets/icon.ico
-  installerHeader: electron/build-assets/installer-header.bmp
-  installerHeaderIcon: electron/build-assets/icon.ico
-  installerSidebar: electron/build-assets/installer-sidebar.bmp
-  uninstallerSidebar: electron/build-assets/installer-sidebar.bmp
-  uninstallDisplayName: PHARMA SEVEN Cloud-First Pharmacy ERP
+portable:
+  artifactName: PharmaSeven_Setup_v${version}.${ext}
+  unicode: true
+  requestExecutionLevel: user

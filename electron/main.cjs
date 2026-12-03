@@ -9,9 +9,12 @@ const net = require('net');
 const os = require('os');
 const { execSync, spawn } = require('child_process');
 const { EmergencyOfflineVault } = require('./emergency-offline.cjs');
+const setupEngine = require('./setup-engine.cjs');
 
 let mainWindow = null;
+let setupWindow = null;
 let splashWindow = null;
+let activeSetupRunner = null;
 let tray = null;
 let localShellServer = null;
 let activeUiPort = 5177;
@@ -119,10 +122,23 @@ if (process.argv.includes('--init-db-only')) {
   }
 }
 
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
-  app.quit();
-  process.exit(0);
+const isSetupFlag =
+  process.argv.includes('--setup') ||
+  process.argv.includes('--repair') ||
+  process.argv.includes('--uninstall');
+const isPortableInstallerLaunch = Boolean(process.env.PORTABLE_EXECUTABLE_DIR);
+const hasInstalledMarker = fs.existsSync(path.join(path.dirname(process.execPath), 'resources', 'installed.json'));
+const isSetupMode =
+  isSetupFlag ||
+  isPortableInstallerLaunch ||
+  (app.isPackaged && !hasInstalledMarker && !process.argv.includes('--launch-app'));
+
+if (!isSetupMode) {
+  const gotLock = app.requestSingleInstanceLock();
+  if (!gotLock) {
+    app.quit();
+    process.exit(0);
+  }
 }
 
 function resolveClientDistDir() {
@@ -743,6 +759,143 @@ app.on('second-instance', () => {
   }
 });
 
+function loadAssetDataUri(fileName) {
+  const candidates = [
+    path.join(__dirname, 'build-assets', fileName),
+    path.join(process.resourcesPath || '', fileName)
+  ];
+  const found = candidates.find((p) => fs.existsSync(p));
+  if (!found) return '';
+  try {
+    return `data:image/png;base64,${fs.readFileSync(found).toString('base64')}`;
+  } catch {
+    return '';
+  }
+}
+
+function registerSetupIpcHandlers() {
+  ipcMain.handle('setup:get-initial-state', async () => {
+    const state = setupEngine.detectExistingInstallation();
+    const requestedMode = process.argv.includes('--uninstall')
+      ? 'UNINSTALL'
+      : process.argv.includes('--repair')
+        ? 'REPAIR'
+        : 'NORMAL';
+    return { ...state, requestedMode };
+  });
+
+  ipcMain.handle('setup:get-assets', async () => ({
+    whiteLogo: loadAssetDataUri('logo-white.png') || loadAssetDataUri('welcome-logo.png'),
+    colorLogo: loadAssetDataUri('logo-color.png') || loadAssetDataUri('icon.png')
+  }));
+
+  ipcMain.handle('setup:verify-secret-key', async (_evt, key) => setupEngine.verifySecretKey(key));
+
+  ipcMain.handle('setup:select-folder', async (_evt, { title, defaultPath }) => {
+    const res = await dialog.showOpenDialog(setupWindow, {
+      title: title || 'Select Directory',
+      defaultPath: defaultPath || undefined,
+      properties: ['openDirectory', 'createDirectory']
+    });
+    if (res.canceled || !res.filePaths?.length) return { canceled: true };
+    return { canceled: false, path: res.filePaths[0] };
+  });
+
+  ipcMain.handle('setup:check-disk-space', async (_evt, targetDir) => setupEngine.checkDiskSpace(targetDir));
+
+  ipcMain.handle('setup:validate-paths', async (_evt, { installDir, dataDir }) => {
+    if (!installDir || !dataDir) {
+      return { valid: false, error: 'Both Application Folder and Encrypted Storage Folder are required.' };
+    }
+    if (setupEngine.isInsideFolder(dataDir, installDir)) {
+      return {
+        valid: false,
+        error: 'Customer Encrypted Data Storage CANNOT be placed inside the Application Installation directory.'
+      };
+    }
+    return { valid: true };
+  });
+
+  ipcMain.handle('setup:test-cloud-db', async (_evt, cloudUrl) => setupEngine.testCloudConnectivity(cloudUrl));
+
+  ipcMain.handle('setup:start-install', async (_evt, options) => {
+    activeSetupRunner = new setupEngine.SetupRunner();
+    return activeSetupRunner.install(
+      options,
+      (progress) => {
+        if (setupWindow && !setupWindow.isDestroyed()) {
+          setupWindow.webContents.send('setup:progress', progress);
+        }
+      },
+      (dataDir) => {
+        try {
+          vault.init(dataDir, safeStorage);
+        } catch {
+          // ignore if elevated already created directories
+        }
+      }
+    );
+  });
+
+  ipcMain.handle('setup:cancel-install', async () => {
+    if (activeSetupRunner) activeSetupRunner.cancel();
+    return { canceled: true };
+  });
+
+  ipcMain.handle('setup:uninstall-app', async () => {
+    const st = setupEngine.detectExistingInstallation();
+    return setupEngine.performSafeUninstall(st.installDir, st.dataDir);
+  });
+
+  ipcMain.handle('setup:launch-and-exit', async (_evt, exePath) => {
+    if (exePath && fs.existsSync(exePath)) {
+      setupEngine.launchInstalledApp(exePath);
+    }
+    isQuitting = true;
+    app.quit();
+  });
+
+  ipcMain.handle('setup:open-log-file', async () => {
+    if (fs.existsSync(setupEngine.LOG_FILE_PATH)) {
+      await shell.openPath(setupEngine.LOG_FILE_PATH);
+    }
+  });
+
+  ipcMain.handle('setup:minimize', async () => {
+    setupWindow?.minimize();
+  });
+
+  ipcMain.handle('setup:close', async () => {
+    if (activeSetupRunner) activeSetupRunner.cancel();
+    isQuitting = true;
+    app.quit();
+  });
+}
+
+async function createSetupWizardWindow() {
+  registerSetupIpcHandlers();
+  const icon = resolveIconPath();
+  setupWindow = new BrowserWindow({
+    width: 900,
+    height: 600,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    center: true,
+    icon,
+    title: 'PHARMA SEVEN – Enterprise Setup',
+    webPreferences: {
+      preload: path.join(__dirname, 'setup-preload.cjs'),
+      nodeIntegration: false,
+      contextIsolation: true
+    }
+  });
+  await setupWindow.loadFile(path.join(__dirname, 'setup-wizard.html'));
+  setupWindow.on('closed', () => {
+    setupWindow = null;
+  });
+}
+
 app.whenReady().then(async () => {
   // Allow camera/media permissions for POS optical barcode scanner inside Electron shell
   if (session && session.defaultSession) {
@@ -753,6 +906,10 @@ app.whenReady().then(async () => {
     session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
       return permission === 'media' || permission === 'clipboard-read' || permission === 'notifications';
     });
+  }
+  if (isSetupMode) {
+    await createSetupWizardWindow();
+    return;
   }
   setupTray();
   await createMainWindow();
