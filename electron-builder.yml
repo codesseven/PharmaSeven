@@ -1,0 +1,47 @@
+appId: com.codesseven.pharmaseven
+productName: Pharma Seven
+copyright: Copyright (c) 2026 CODESSEVEN. All rights reserved.
+asar: true
+directories:
+  output: release
+  buildResources: electron/build-assets
+files:
+  - electron/main.cjs
+  - electron/preload.cjs
+  - electron/emergency-offline.cjs
+  - electron/build-assets/**/*
+  - package.json
+  - "!backend/**"
+  - "!client/**"
+  - "!node_modules/**"
+  - "!server/**"
+  - "!docs/**"
+  - "!backups/**"
+  - "!release/**"
+extraResources:
+  - from: client/dist
+    to: client/dist
+  - from: electron/build-assets/icon.png
+    to: icon.png
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: electron/build-assets/icon.ico
+  artifactName: PharmaSeven_Setup_v1.0.0.${ext}
+  requestedExecutionLevel: asInvoker
+nsis:
+  oneClick: false
+  perMachine: true
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  include: installer/installer.nsh
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Pharma Seven
+  menuCategory: Pharma Seven
+  runAfterFinish: true
+  installerIcon: electron/build-assets/icon.ico
+  uninstallerIcon: electron/build-assets/icon.ico
+  uninstallDisplayName: PHARMA SEVEN Cloud-First Pharmacy ERP

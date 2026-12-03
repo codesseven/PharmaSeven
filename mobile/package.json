@@ -1,0 +1,29 @@
+{
+  "name": "pharmaseven-mobile",
+  "version": "1.0.0",
+  "main": "index.ts",
+  "private": true,
+  "scripts": {
+    "start": "expo start",
+    "ios": "expo run:ios",
+    "android": "expo run:android",
+    "export:ios": "expo export --platform ios",
+    "build:testflight": "npx eas-cli build --platform ios --profile production --auto-submit",
+    "submit:ios": "npx eas-cli submit --platform ios --latest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@expo/vector-icons": "^15.0.2",
+    "@types/react": "~19.3.0",
+    "expo": "^58.1.1",
+    "expo-network": "~58.0.6",
+    "expo-secure-store": "~58.0.3",
+    "expo-status-bar": "~58.0.5",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-safe-area-context": "~5.11.1"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3"
+  }
+}

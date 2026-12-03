@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "name": "Pharma Seven",
+    "slug": "pharmaseven-erp",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "scheme": "pharmaseven",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#003F46"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.codesseven.pharmaseven",
+      "buildNumber": "1",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "Used to scan medicine barcodes during Cloud POS billing.",
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        }
+      }
+    },
+    "android": {
+      "package": "com.codesseven.pharmaseven",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#003F46"
+      }
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-status-bar"
+    ],
+    "extra": {
+      "defaultCloudUrl": "http://127.0.0.1:5000",
+      "cloudOnlyMobile": true
+    }
+  }
+}

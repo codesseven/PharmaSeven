@@ -1,0 +1,1429 @@
+// ============================================================================
+// PHARMA SEVEN - ENTERPRISE MULTI-TENANT PRISMA SCHEMA (POSTGRESQL)
+// Master Platform Authority: CODESSEVEN | Smart Pharmacy. Smarter Business.
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// -------------------------------------------------------------
+// 1. ROOT SUPER ADMIN & SUB ADMIN PLATFORM AUTHORITY
+// -------------------------------------------------------------
+enum AdminLevel {
+  ROOT_SUPER_ADMIN
+  SUB_ADMIN
+}
+
+enum SubAdminRole {
+  ROOT
+  CUSTOMER_SUPPORT
+  LICENSE_OFFICER
+  FINANCE_OFFICER
+  TECH_OPS
+  CUSTOM
+}
+
+model SuperAdmin {
+  id               String       @id @default(uuid()) @db.Uuid
+  email            String       @unique @db.VarChar(255)
+  passwordHash     String       @db.VarChar(255)
+  fullName         String       @db.VarChar(150)
+  phone            String?      @db.VarChar(20)
+  adminLevel       AdminLevel   @default(ROOT_SUPER_ADMIN)
+  subAdminRole     SubAdminRole @default(ROOT)
+  isActive         Boolean      @default(true)
+  twoFactorEnabled Boolean      @default(true)
+  twoFactorSecret  String?      @db.VarChar(100)
+  lastLoginAt      DateTime?    @db.Timestamptz
+  lastLoginIp      String?      @db.VarChar(45)
+  createdAt        DateTime     @default(now()) @db.Timestamptz
+  updatedAt        DateTime     @updatedAt @db.Timestamptz
+
+  subAdminsCreated SubAdmin[]     @relation("CreatedSubAdmins")
+  approvedPayments Payment[]
+  notifications    Notification[]
+  auditLogs        AuditLog[]
+  reviewedApplications TrialApplication[] @relation("ReviewedApplications")
+
+  @@index([email, isActive])
+}
+
+model SubAdmin {
+  id               String       @id @default(uuid()) @db.Uuid
+  email            String       @unique @db.VarChar(255)
+  passwordHash     String       @db.VarChar(255)
+  fullName         String       @db.VarChar(150)
+  phone            String?      @db.VarChar(20)
+  role             SubAdminRole @default(CUSTOMER_SUPPORT)
+  permissionScopes Json         @default("[\"SUPPORT_TICKETS_VIEW\", \"SUPPORT_TICKETS_RESOLVE\"]")
+  isActive         Boolean      @default(true)
+  twoFactorEnabled Boolean      @default(true)
+  lastLoginAt      DateTime?    @db.Timestamptz
+  createdById      String?      @db.Uuid
+  createdAt        DateTime     @default(now()) @db.Timestamptz
+  updatedAt        DateTime     @updatedAt @db.Timestamptz
+
+  createdBy       SuperAdmin?     @relation("CreatedSubAdmins", fields: [createdById], references: [id])
+  assignedTickets SupportTicket[]
+
+  @@index([email, isActive])
+}
+
+// -------------------------------------------------------------
+// 2. TENANTS & SECTOR-SPECIFIC ENTITIES
+// -------------------------------------------------------------
+enum BusinessType {
+  RETAIL_PHARMACY // Medical / Retail Pharmacy (Chemist & Druggist)
+  WHOLESALE_DISTRIBUTOR // Distributor / Wholesale
+  HOSPITAL_PHARMACY // Hospital Pharmacy (IPD/OPD)
+  SUPER_STOCKIST // Super Stockist
+  MANUFACTURING // Pharma Manufacturer
+  SURGICAL_STORE // Surgical & General Medical Store
+  GENERIC_PHARMACY // Generic Medicine Store
+  DOCTOR // Registered Medical Practitioner / Consultant
+}
+
+enum TenantStatus {
+  TRIAL
+  ACTIVE
+  EXPIRED
+  SUSPENDED
+  REVOKED
+  TERMINATED
+}
+
+model Organization {
+  id         String   @id @default(uuid()) @db.Uuid
+  orgCode    String   @unique @db.VarChar(30)
+  name       String   @db.VarChar(200)
+  ownerEmail String   @db.VarChar(255)
+  ownerName  String   @db.VarChar(150)
+  phone      String?  @db.VarChar(20)
+  createdAt  DateTime @default(now()) @db.Timestamptz
+  updatedAt  DateTime @updatedAt @db.Timestamptz
+
+  tenants Tenant[]
+  users   User[]
+
+  @@index([ownerEmail])
+}
+
+model Tenant {
+  id               String       @id @default(uuid()) @db.Uuid
+  organizationId   String?      @db.Uuid
+  tenantCode       String       @unique @db.VarChar(30)
+  businessName     String       @db.VarChar(200)
+  brandName        String?      @db.VarChar(200)
+  tradeName        String?      @db.VarChar(200)
+  businessType     BusinessType @default(RETAIL_PHARMACY)
+  primaryEmail     String       @unique @db.VarChar(255)
+  primaryPhone     String       @db.VarChar(20)
+  ownerName        String       @db.VarChar(150)
+  panNumber        String?      @db.VarChar(10)
+  cinNumber        String?      @db.VarChar(25)
+  gstin            String?      @db.VarChar(15)
+  status           TenantStatus @default(TRIAL)
+  subscriptionPlanType String?  @default("RETAIL_ONLY") @db.VarChar(40)
+  ownerUserCode    String?      @db.VarChar(50)
+  suspensionReason String?      @db.Text
+  timezone         String       @default("Asia/Kolkata") @db.VarChar(50)
+  currency         String       @default("INR") @db.VarChar(10)
+  createdAt        DateTime     @default(now()) @db.Timestamptz
+  updatedAt        DateTime     @updatedAt @db.Timestamptz
+
+  organization Organization? @relation(fields: [organizationId], references: [id])
+
+  // Specific Business Sector Profiles
+  pharmacyProfile    Pharmacy?
+  distributorProfile Distributor?
+  hospitalProfile    Hospital?
+  genericProfile     GenericPharmacy?
+  doctorProfile      DoctorProfile?
+
+  // Relations
+  branches         Branch[]
+  users            User[]
+  businessMembers  BusinessMember[]
+  roles            Role[]
+  licenses         License[]
+  subscriptions    Subscription[]
+  payments         Payment[]
+  expenses         Expense[]
+  stockTransfers   StockTransfer[]
+  devices          Device[]
+  customers        Customer[]
+  suppliers        Supplier[]
+  medicines        Medicine[]
+  batches          Batch[]
+  invoices         Invoice[]
+  purchases        Purchase[]
+  scheduleHRecords ScheduleHRegister[]
+  auditLogs        AuditLog[]
+  notifications    Notification[]
+  supportTickets   SupportTicket[]
+  doctors          Doctor[]
+  prescriptions    Prescription[]
+  salesReturns     SalesReturn[]
+  customerPayments CustomerPayment[]
+  b2bDistributorConnections B2BConnection[] @relation("DistributorConnections")
+  b2bRetailerConnections    B2BConnection[] @relation("RetailerConnections")
+  b2bDistributorOrders      B2BOrder[]      @relation("DistributorOrders")
+  b2bRetailerOrders         B2BOrder[]      @relation("RetailerOrders")
+  b2bDistributorGRNs        B2BGRN[]        @relation("DistributorGRNs")
+  b2bRetailerGRNs           B2BGRN[]        @relation("RetailerGRNs")
+  wholesaleSchemes          WholesaleScheme[]
+  warehouses                Warehouse[]
+  salesmen                  Salesman[]
+  trialApplications         TrialApplication[]
+  hospitalWards             HospitalWard[]
+  wardStocks                WardStock[]
+  wardRequisitions          WardRequisition[]
+  stockLedgers              StockLedger[]
+  accountGroups             AccountGroup[]
+  ledgerAccounts            LedgerAccount[]
+  accountingVouchers        AccountingVoucher[]
+  ledgerEntries             LedgerEntry[]
+  bankAccounts              BankAccount[]
+  costCentreBudgets         CostCentreBudget[]
+  financialYears            FinancialYearConfig[]
+  gstConfigs                GstProfileConfig[]
+  gstFilings                GstFilingRecord[]
+
+  @@index([businessType, status])
+  @@index([organizationId])
+}
+
+// Dedicated Profile: Retail / Medical Pharmacy
+model Pharmacy {
+  id                   String    @id @default(uuid()) @db.Uuid
+  tenantId             String    @unique @db.Uuid
+  businessId           String?   @db.VarChar(50)
+  drugLicence20B       String?   @db.VarChar(100)
+  drugLicence21B       String?   @db.VarChar(100)
+  drugLicenceValidUpto DateTime? @db.Date
+  fssaiNumber          String?   @db.VarChar(30)
+  pharmacistInCharge   String?   @db.VarChar(150)
+  pharmacistCouncilReg String?   @db.VarChar(100)
+  logoUrl              String?   @db.Text
+  upiId                String?   @db.VarChar(100)
+  thermalHeader        String?   @db.VarChar(255)
+  thermalFooter        String?   @db.Text
+  returnPolicyTerms    String?   @db.Text
+  createdAt            DateTime  @default(now()) @db.Timestamptz
+  updatedAt            DateTime  @updatedAt @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// Dedicated Profile: Distributor / Wholesale / Super Stockist
+model Distributor {
+  id                    String    @id @default(uuid()) @db.Uuid
+  tenantId              String    @unique @db.Uuid
+  businessId            String?   @db.VarChar(50)
+  wholesaleDlNo         String?   @db.VarChar(100)
+  wholesaleDlNo20B       String?   @db.VarChar(100)
+  wholesaleDlNo21B       String?   @db.VarChar(100)
+  fssaiNumber           String?   @db.VarChar(50)
+  panNumber             String?   @db.VarChar(20)
+  bankName              String?   @db.VarChar(150)
+  bankAccountNumber     String?   @db.VarChar(50)
+  bankIfsc              String?   @db.VarChar(20)
+  bankBranch            String?   @db.VarChar(100)
+  warehouseAddress      String?   @db.Text
+  warehouseCity         String?   @db.VarChar(100)
+  warehouseState        String?   @db.VarChar(100)
+  warehousePincode      String?   @db.VarChar(10)
+  warehouseCapacitySqFt Int?      @default(5000)
+  verificationStatus    String    @default("APPROVED") @db.VarChar(30)
+  verifiedAt            DateTime? @db.Timestamptz
+  verifiedBy            String?   @db.VarChar(100)
+  rejectionReason       String?   @db.Text
+  defaultCreditDays     Int       @default(30)
+  defaultRoute          String?   @db.VarChar(100)
+  ewayUsername          String?   @db.VarChar(100)
+  transporterId         String?   @db.VarChar(100)
+  createdAt             DateTime  @default(now()) @db.Timestamptz
+  updatedAt             DateTime  @updatedAt @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model B2BConnection {
+  id                  String   @id @default(uuid()) @db.Uuid
+  distributorTenantId String   @db.Uuid
+  retailerTenantId    String   @db.Uuid
+  status              String   @default("ACTIVE") @db.VarChar(30)
+  requestedBy         String   @default("DISTRIBUTOR") @db.VarChar(30)
+  creditLimit         Decimal  @default(100000.00) @db.Decimal(12, 2)
+  creditDays          Int      @default(30)
+  pricingCategory     String   @default("Standard B2B") @db.VarChar(50)
+  outstandingBalance  Decimal  @default(0.00) @db.Decimal(12, 2)
+  createdAt           DateTime @default(now()) @db.Timestamptz
+  updatedAt           DateTime @updatedAt @db.Timestamptz
+
+  distributor Tenant @relation("DistributorConnections", fields: [distributorTenantId], references: [id], onDelete: Cascade)
+  retailer    Tenant @relation("RetailerConnections", fields: [retailerTenantId], references: [id], onDelete: Cascade)
+
+  @@unique([distributorTenantId, retailerTenantId])
+  @@index([distributorTenantId])
+  @@index([retailerTenantId])
+}
+
+model B2BOrder {
+  id                  String    @id @default(uuid()) @db.Uuid
+  orderNumber         String    @unique @db.VarChar(50)
+  distributorTenantId String    @db.Uuid
+  retailerTenantId    String    @db.Uuid
+  retailerName        String    @db.VarChar(200)
+  retailerGstin       String?   @db.VarChar(20)
+  retailerAddress     String?   @db.Text
+  retailerPhone       String?   @db.VarChar(25)
+  orderDate           DateTime  @default(now()) @db.Timestamptz
+  status              String    @default("PLACED") @db.VarChar(40)
+  subTotal            Decimal   @default(0.00) @db.Decimal(12, 2)
+  taxAmount           Decimal   @default(0.00) @db.Decimal(12, 2)
+  discountAmount      Decimal   @default(0.00) @db.Decimal(12, 2)
+  totalAmount         Decimal   @default(0.00) @db.Decimal(12, 2)
+  rejectionReason     String?   @db.Text
+  transporterName     String?   @db.VarChar(150)
+  vehicleNumber       String?   @db.VarChar(50)
+  lrNumber            String?   @db.VarChar(50)
+  dispatchedAt        DateTime? @db.Timestamptz
+  deliveredAt         DateTime? @db.Timestamptz
+  itemsJson           Json      @default("[]")
+  invoiceNumber       String?   @db.VarChar(50)
+  grnNumber           String?   @db.VarChar(50)
+  salesmanName        String?   @db.VarChar(100)
+  notes               String?   @db.Text
+  createdAt           DateTime  @default(now()) @db.Timestamptz
+  updatedAt           DateTime  @updatedAt @db.Timestamptz
+
+  distributor Tenant @relation("DistributorOrders", fields: [distributorTenantId], references: [id], onDelete: Cascade)
+  retailer    Tenant @relation("RetailerOrders", fields: [retailerTenantId], references: [id], onDelete: Cascade)
+
+  @@index([distributorTenantId, status])
+  @@index([retailerTenantId, status])
+  @@index([orderNumber])
+}
+
+model B2BGRN {
+  id                     String   @id @default(uuid()) @db.Uuid
+  grnNumber              String   @unique @db.VarChar(50)
+  orderId                String?  @db.Uuid
+  orderNumber            String   @db.VarChar(50)
+  invoiceNumber          String?  @db.VarChar(50)
+  distributorTenantId    String   @db.Uuid
+  retailerTenantId       String   @db.Uuid
+  distributorName        String   @db.VarChar(200)
+  receivedDate           DateTime @default(now()) @db.Timestamptz
+  verifiedBy             String   @default("Store Pharmacist") @db.VarChar(100)
+  status                 String   @default("APPROVED") @db.VarChar(30)
+  itemsJson              Json     @default("[]")
+  totalAcceptedAmount    Decimal  @default(0.00) @db.Decimal(12, 2)
+  totalDiscrepancyAmount Decimal  @default(0.00) @db.Decimal(12, 2)
+  discrepancyReason      String?  @db.Text
+  retailerNotes          String?  @db.Text
+  inwardedToStock        Boolean  @default(true)
+  createdAt              DateTime @default(now()) @db.Timestamptz
+  updatedAt              DateTime @updatedAt @db.Timestamptz
+
+  distributor Tenant @relation("DistributorGRNs", fields: [distributorTenantId], references: [id], onDelete: Cascade)
+  retailer    Tenant @relation("RetailerGRNs", fields: [retailerTenantId], references: [id], onDelete: Cascade)
+
+  @@index([retailerTenantId])
+  @@index([distributorTenantId])
+}
+
+model WholesaleScheme {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @db.Uuid
+  schemeName      String   @db.VarChar(150)
+  medicineName    String   @db.VarChar(150)
+  schemeType      String   @default("BUY_X_GET_Y_FREE") @db.VarChar(40)
+  buyQuantity     Int      @default(10)
+  freeQuantity    Int      @default(1)
+  discountPercent Decimal  @default(0.00) @db.Decimal(5, 2)
+  minOrderValue   Decimal  @default(0.00) @db.Decimal(12, 2)
+  startDate       DateTime @default(now()) @db.Timestamptz
+  endDate         DateTime @db.Timestamptz
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now()) @db.Timestamptz
+  updatedAt       DateTime @updatedAt @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, isActive])
+}
+
+model Warehouse {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  warehouseCode String   @db.VarChar(30)
+  name          String   @db.VarChar(150)
+  address       String   @db.Text
+  city          String   @db.VarChar(100)
+  state         String   @db.VarChar(100)
+  pincode       String   @db.VarChar(10)
+  capacitySqFt  Int      @default(5000)
+  managerName   String   @db.VarChar(100)
+  managerPhone  String   @db.VarChar(20)
+  isMain        Boolean  @default(false)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now()) @db.Timestamptz
+  updatedAt     DateTime @updatedAt @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, warehouseCode])
+}
+
+model Salesman {
+  id                 String   @id @default(uuid()) @db.Uuid
+  tenantId           String   @db.Uuid
+  name               String   @db.VarChar(150)
+  phone              String   @db.VarChar(20)
+  email              String?  @db.VarChar(150)
+  routeArea          String?  @db.VarChar(100)
+  targetMonthlySales Decimal  @default(500000.00) @db.Decimal(12, 2)
+  commissionPercent  Decimal  @default(2.50) @db.Decimal(5, 2)
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now()) @db.Timestamptz
+  updatedAt          DateTime @updatedAt @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// Dedicated Profile: Hospital Pharmacy
+model Hospital {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @unique @db.Uuid
+  hospitalRegNo    String?  @db.VarChar(100)
+  totalBeds        Int      @default(50)
+  nabhAccredited   Boolean  @default(false)
+  hasIcuDispensary Boolean  @default(true)
+  hasOtsDispensary Boolean  @default(true)
+  createdAt        DateTime @default(now()) @db.Timestamptz
+  updatedAt        DateTime @updatedAt @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// Dedicated Profile: Generic Pharmacy
+model GenericPharmacy {
+  id                          String   @id @default(uuid()) @db.Uuid
+  tenantId                    String   @unique @db.Uuid
+  drugLicence20B              String?  @db.VarChar(100)
+  drugLicence21B              String?  @db.VarChar(100)
+  pharmacistInCharge          String?  @db.VarChar(150)
+  genericSubstitutionsEnabled Boolean  @default(true)
+  defaultDiscountPct          Decimal  @default(20.0) @db.Decimal(5, 2)
+  createdAt                   DateTime @default(now()) @db.Timestamptz
+  updatedAt                   DateTime @updatedAt @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model Branch {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  branchCode   String   @db.VarChar(30)
+  name         String   @db.VarChar(200)
+  addressLine1 String   @db.VarChar(255)
+  city         String   @db.VarChar(100)
+  state        String   @db.VarChar(100)
+  pincode      String   @db.VarChar(10)
+  phone        String   @db.VarChar(20)
+  isMainBranch Boolean  @default(false)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now()) @db.Timestamptz
+
+  tenant               Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  users                User[]
+  businessMembers      BusinessMember[]
+  batches              Batch[]
+  invoices             Invoice[]
+  expenses             Expense[]
+  salesReturns         SalesReturn[]
+  transfersOrigin      StockTransfer[]  @relation("OriginTransfers")
+  transfersDestination StockTransfer[]  @relation("DestinationTransfers")
+
+  @@unique([tenantId, branchCode])
+}
+
+// -------------------------------------------------------------
+// 3. USERS, ROLES & PERMISSIONS
+// -------------------------------------------------------------
+model User {
+  id             String    @id @default(uuid()) @db.Uuid
+  userCode       String?   @db.VarChar(50)
+  organizationId String?   @db.Uuid
+  tenantId       String    @db.Uuid
+  branchId       String?   @db.Uuid
+  roleId         String?   @db.Uuid
+  name           String    @db.VarChar(150)
+  email          String    @db.VarChar(255)
+  passwordHash   String    @db.VarChar(255)
+  roleName       String    @default("Billing Staff") @db.VarChar(50)
+  phone          String?   @db.VarChar(20)
+  isActive       Boolean   @default(true)
+  lastLoginAt    DateTime? @db.Timestamptz
+  createdAt      DateTime  @default(now()) @db.Timestamptz
+  updatedAt      DateTime  @updatedAt @db.Timestamptz
+
+  organization        Organization?    @relation(fields: [organizationId], references: [id])
+  tenant              Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch              Branch?          @relation(fields: [branchId], references: [id])
+  role                Role?            @relation(fields: [roleId], references: [id])
+  businessMemberships BusinessMember[]
+
+  @@unique([tenantId, email])
+  @@index([tenantId, isActive])
+  @@index([organizationId])
+}
+
+model BusinessMember {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  tenantId    String   @db.Uuid
+  branchId    String?  @db.Uuid
+  roleName           String   @default("Billing Staff") @db.VarChar(50)
+  permissions        Json     @default("[]")
+  assignedWorkspaces Json?    @default("[\"RETAIL\"]")
+  isActive           Boolean  @default(true)
+  createdAt   DateTime @default(now()) @db.Timestamptz
+  updatedAt   DateTime @updatedAt @db.Timestamptz
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch? @relation(fields: [branchId], references: [id])
+
+  @@unique([userId, tenantId])
+  @@index([userId, isActive])
+  @@index([tenantId, isActive])
+}
+
+model Expense {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  branchId    String?  @db.Uuid
+  expenseCode String   @db.VarChar(30)
+  category    String   @db.VarChar(100)
+  amount      Decimal  @db.Decimal(12, 2)
+  date        DateTime @default(now()) @db.Date
+  paymentMode String   @default("Cash") @db.VarChar(50)
+  remarks     String?  @db.Text
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch? @relation(fields: [branchId], references: [id])
+
+  @@index([tenantId, date])
+}
+
+model StockTransfer {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  transferNumber String    @db.VarChar(50)
+  sourceBranchId String    @db.Uuid
+  targetBranchId String    @db.Uuid
+  status         String    @default("PENDING") @db.VarChar(30)
+  dispatchDate   DateTime  @default(now()) @db.Timestamptz
+  receiveDate    DateTime? @db.Timestamptz
+  notes          String?   @db.Text
+  itemsJson      Json
+  createdAt      DateTime  @default(now()) @db.Timestamptz
+
+  tenant       Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sourceBranch Branch @relation("OriginTransfers", fields: [sourceBranchId], references: [id])
+  targetBranch Branch @relation("DestinationTransfers", fields: [targetBranchId], references: [id])
+
+  @@unique([tenantId, transferNumber])
+  @@index([tenantId, status])
+}
+
+
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  name        String   @db.VarChar(100) // Owner, Pharmacist, Cashier, Inventory Manager
+  description String?  @db.VarChar(255)
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now()) @db.Timestamptz
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  users       User[]
+  permissions RolePermission[]
+
+  @@unique([tenantId, name])
+}
+
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique @db.VarChar(100) // POS_BILLING, INVENTORY_MANAGE, DISCOUNTS_APPLY
+  module      String   @db.VarChar(50) // POS, Inventory, Accounts, Settings
+  description String?  @db.VarChar(255)
+  createdAt   DateTime @default(now()) @db.Timestamptz
+
+  roles RolePermission[]
+}
+
+model RolePermission {
+  id           String @id @default(uuid()) @db.Uuid
+  roleId       String @db.Uuid
+  permissionId String @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+}
+
+// -------------------------------------------------------------
+// 4. SUBSCRIPTION PLANS, LICENSES & PAYMENTS
+// -------------------------------------------------------------
+model SubscriptionPlan {
+  id                 String       @id @default(uuid()) @db.Uuid
+  planCode           String       @unique @db.VarChar(50)
+  planName           String       @db.VarChar(100)
+  targetBusinessType BusinessType @default(RETAIL_PHARMACY)
+  planCategory       String       @default("RETAIL_ONLY") @db.VarChar(40)
+  durationDays       Int          @default(365)
+  priceInr           Decimal      @db.Decimal(12, 2)
+  mrpInr             Decimal      @db.Decimal(12, 2)
+  maxBranches        Int          @default(1)
+  maxDevices         Int          @default(2)
+  maxUsers           Int          @default(5)
+  supportLevel       String       @default("Standard Email") @db.VarChar(50)
+  trialEligible      Boolean      @default(true)
+  isActive           Boolean      @default(true)
+  features           Json         @default("[]")
+  allowedModules     Json         @default("[]")
+  allowedWorkspaces  Json         @default("[\"RETAIL\"]")
+  createdAt          DateTime     @default(now()) @db.Timestamptz
+
+  licenses      License[]
+  subscriptions Subscription[]
+  payments      Payment[]
+}
+
+model License {
+  id                 String       @id @default(uuid()) @db.Uuid
+  licenseId          String       @unique @db.VarChar(50)
+  licenseKey         String       @unique @db.VarChar(100) // PH7-XXXX-XXXX-XXXX-XXXX
+  keySignature       String       @db.VarChar(255) // HMAC-SHA256 signature
+  tenantId           String       @db.Uuid
+  planId             String       @db.Uuid
+  businessType       BusinessType
+  status             String       @default("ACTIVE") @db.VarChar(30)
+  activationDate     DateTime?    @db.Timestamptz
+  expiryDate         DateTime     @db.Timestamptz
+  graceEndDate       DateTime     @db.Timestamptz
+  gracePeriodDays    Int          @default(7)
+  maxBranches        Int          @default(1)
+  maxDevices         Int          @default(2)
+  maxUsers           Int          @default(5)
+  issuedBy           String       @default("CODESSEVEN_ROOT") @db.VarChar(100)
+  customEntitlements Json         @default("{}")
+  createdAt          DateTime     @default(now()) @db.Timestamptz
+  updatedAt          DateTime     @updatedAt @db.Timestamptz
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan   SubscriptionPlan @relation(fields: [planId], references: [id])
+
+  @@index([licenseKey])
+  @@index([tenantId, status])
+}
+
+
+
+model Subscription {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @db.Uuid
+  planId          String   @db.Uuid
+  startDate       DateTime @db.Timestamptz
+  endDate         DateTime @db.Timestamptz
+  status          String   @default("ACTIVE") @db.VarChar(30)
+  planCategory    String   @default("RETAIL_ONLY") @db.VarChar(40)
+  activeWorkspace String   @default("RETAIL") @db.VarChar(40)
+  createdAt       DateTime @default(now()) @db.Timestamptz
+  updatedAt       DateTime @updatedAt @db.Timestamptz
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan   SubscriptionPlan @relation(fields: [planId], references: [id])
+
+  @@index([tenantId, status])
+}
+
+
+
+model Payment {
+  id                  String    @id @default(uuid()) @db.Uuid
+  paymentReference    String    @unique @db.VarChar(100)
+  tenantId            String    @db.Uuid
+  planId              String?   @db.Uuid
+  amount              Decimal   @db.Decimal(12, 2)
+  currency            String    @default("INR") @db.VarChar(10)
+  paymentMode         String    @db.VarChar(50) // UPI, Card, NetBanking, BankTransfer
+  paymentStatus       String    @default("PENDING") @db.VarChar(30) // PENDING, SUCCESS, FAILED
+  bankReferenceNumber String?   @db.VarChar(100)
+  invoiceNumber       String?   @db.VarChar(50)
+  sacCode             String?   @default("998314") @db.VarChar(20)
+  baseAmount          Decimal?  @db.Decimal(12, 2)
+  cgst                Decimal?  @db.Decimal(12, 2)
+  sgst                Decimal?  @db.Decimal(12, 2)
+  igst                Decimal?  @db.Decimal(12, 2)
+  gstRate             Decimal?  @default(18.00) @db.Decimal(5, 2)
+  customerGstin       String?   @db.VarChar(20)
+  invoiceDate         DateTime? @db.Timestamptz
+  receiptData         Json?
+  approvedById        String?   @db.Uuid
+  approvalNotes       String?   @db.Text
+  createdAt           DateTime  @default(now()) @db.Timestamptz
+  verifiedAt          DateTime? @db.Timestamptz
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan       SubscriptionPlan? @relation(fields: [planId], references: [id])
+  approvedBy SuperAdmin?       @relation(fields: [approvedById], references: [id])
+
+  @@index([tenantId, paymentStatus])
+}
+
+model Device {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @db.Uuid
+  deviceFingerprint String   @db.VarChar(128)
+  deviceName        String   @db.VarChar(150)
+  deviceType        String   @default("DESKTOP") @db.VarChar(50)
+  operatingSystem   String?  @db.VarChar(100)
+  browser           String?  @db.VarChar(100)
+  ipAddress         String?  @db.VarChar(45)
+  status            String   @default("AUTHORIZED") @db.VarChar(30) // AUTHORIZED, BLOCKED, REVOKED
+  registeredAt      DateTime @default(now()) @db.Timestamptz
+  lastActiveAt      DateTime @default(now()) @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, deviceFingerprint])
+  @@index([tenantId, status])
+}
+
+
+
+// -------------------------------------------------------------
+// 5. MEDICINES, BATCHES & INVENTORY
+// -------------------------------------------------------------
+model Medicine {
+  id                   String   @id @default(uuid()) @db.Uuid
+  tenantId             String   @db.Uuid
+  name                 String   @db.VarChar(200)
+  genericName          String?  @db.VarChar(200)
+  brand                String?  @db.VarChar(100)
+  manufacturer         String?  @db.VarChar(150)
+  composition          String?  @db.VarChar(255)
+  category             String   @db.VarChar(100)
+  salt                 String?  @db.VarChar(150)
+  hsnCode              String   @db.VarChar(20)
+  gstRate              Decimal  @default(12.0) @db.Decimal(5, 2)
+  mrp                  Decimal  @db.Decimal(10, 2)
+  purchasePrice        Decimal  @db.Decimal(10, 2)
+  sellingPrice         Decimal  @db.Decimal(10, 2)
+  barcode              String?  @db.VarChar(100)
+  rackNumber           String?  @db.VarChar(50)
+  prescriptionCategory String   @default("OTC") @db.VarChar(50) // OTC, Schedule H, Schedule H1, Narcotic
+  status               String   @default("Active") @db.VarChar(30)
+  minStockLevel        Int      @default(10)
+  unit                 String   @default("Strip of 10") @db.VarChar(50)
+  createdAt            DateTime @default(now()) @db.Timestamptz
+  updatedAt            DateTime @updatedAt @db.Timestamptz
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  batches Batch[]
+
+  @@index([tenantId, barcode])
+  @@index([tenantId, name])
+}
+
+model Batch {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  medicineId    String   @db.Uuid
+  branchId      String?  @db.Uuid
+  batchNumber   String   @db.VarChar(100)
+  mfgDate       DateTime @db.Date
+  expiryDate    DateTime @db.Date
+  quantity      Int      @default(0)
+  purchasePrice Decimal  @db.Decimal(10, 2)
+  mrp           Decimal  @db.Decimal(10, 2)
+  status        String   @default("Safe") @db.VarChar(30) // Safe, Near Expiry, Expired, Quarantined
+  isQuarantined Boolean  @default(false)
+  createdAt     DateTime @default(now()) @db.Timestamptz
+  updatedAt     DateTime @updatedAt @db.Timestamptz
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  medicine Medicine @relation(fields: [medicineId], references: [id], onDelete: Cascade)
+  branch   Branch?  @relation(fields: [branchId], references: [id])
+
+  @@unique([tenantId, medicineId, batchNumber])
+  @@index([tenantId, expiryDate])
+}
+
+// -------------------------------------------------------------
+// 6. CUSTOMERS, SUPPLIERS, SALES & PURCHASES
+// -------------------------------------------------------------
+model Customer {
+  id                 String   @id @default(uuid()) @db.Uuid
+  tenantId           String   @db.Uuid
+  name               String   @db.VarChar(150)
+  phone              String   @db.VarChar(20)
+  alternatePhone     String?  @db.VarChar(20)
+  email              String?  @db.VarChar(150)
+  address            String?  @db.Text
+  dob                DateTime? @db.Date
+  gender             String?  @db.VarChar(15)
+  customerType       String   @default("Regular") @db.VarChar(50)
+  creditLimit        Decimal  @default(5000.00) @db.Decimal(12, 2)
+  outstandingBalance Decimal  @default(0.00) @db.Decimal(12, 2)
+  allergies          String?  @db.Text
+  gstin              String?  @db.VarChar(15)
+  notes              String?  @db.Text
+  doctorName         String?  @db.VarChar(150)
+  doctorRegNo        String?  @db.VarChar(50)
+  discountPercent    Decimal  @default(0.00) @db.Decimal(5, 2)
+  isWalkinConverted  Boolean  @default(false)
+  createdAt          DateTime @default(now()) @db.Timestamptz
+  updatedAt          DateTime @updatedAt @db.Timestamptz
+
+  tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoices      Invoice[]
+  prescriptions Prescription[]
+  returns       SalesReturn[]
+  payments      CustomerPayment[]
+
+  @@unique([tenantId, phone])
+  @@index([tenantId, name])
+  @@index([tenantId, phone])
+}
+
+model Supplier {
+  id                  String   @id @default(uuid()) @db.Uuid
+  tenantId            String   @db.Uuid
+  name                String   @db.VarChar(150)
+  contactPerson       String?  @db.VarChar(100)
+  phone               String   @db.VarChar(20)
+  email               String?  @db.VarChar(150)
+  gstin               String?  @db.VarChar(15)
+  drugLicenceNo       String?  @db.VarChar(100)
+  outstandingPayables Decimal  @default(0.00) @db.Decimal(12, 2)
+  createdAt           DateTime @default(now()) @db.Timestamptz
+  updatedAt           DateTime @updatedAt @db.Timestamptz
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  purchases Purchase[]
+
+  @@index([tenantId, name])
+}
+
+model Invoice {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  branchId       String?  @db.Uuid
+  customerId     String?  @db.Uuid
+  customerName   String?  @db.VarChar(150)
+  customerPhone  String?  @db.VarChar(20)
+  invoiceNumber  String   @db.VarChar(50)
+  idempotencyKey String?  @unique @db.VarChar(100)
+  date           DateTime @default(now()) @db.Timestamptz
+  doctorName     String?  @db.VarChar(150)
+  doctorRegNo    String?  @db.VarChar(50)
+  subTotal       Decimal  @db.Decimal(12, 2)
+  discountTotal  Decimal  @default(0.00) @db.Decimal(12, 2)
+  taxableAmount  Decimal  @db.Decimal(12, 2)
+  cgst           Decimal  @db.Decimal(12, 2)
+  sgst           Decimal  @db.Decimal(12, 2)
+  igst           Decimal  @default(0.00) @db.Decimal(12, 2)
+  roundOff       Decimal  @default(0.00) @db.Decimal(6, 2)
+  grandTotal     Decimal  @db.Decimal(12, 2)
+  paymentMethod  String   @db.VarChar(30)
+  paymentStatus  String   @default("Paid") @db.VarChar(30)
+  cashierName    String?  @db.VarChar(100)
+  pharmacistName String?  @db.VarChar(100)
+  itemsJson      Json
+  createdAt      DateTime @default(now()) @db.Timestamptz
+
+  tenant   Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch   Branch?       @relation(fields: [branchId], references: [id])
+  customer Customer?     @relation(fields: [customerId], references: [id])
+  returns  SalesReturn[]
+
+  @@unique([tenantId, invoiceNumber])
+  @@index([tenantId, date])
+}
+
+model Doctor {
+  id                String         @id @default(uuid()) @db.Uuid
+  tenantId          String         @db.Uuid
+  name              String         @db.VarChar(150)
+  phone             String?        @db.VarChar(20)
+  email             String?        @db.VarChar(150)
+  regNo             String?        @db.VarChar(50)
+  specialization    String?        @db.VarChar(100)
+  clinicAddress     String?        @db.Text
+  commissionPercent Decimal        @default(0.00) @db.Decimal(5, 2)
+  createdAt         DateTime       @default(now()) @db.Timestamptz
+  updatedAt         DateTime       @updatedAt @db.Timestamptz
+
+  tenant            Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  prescriptions     Prescription[]
+
+  @@index([tenantId, name])
+  @@index([tenantId, regNo])
+}
+
+model Prescription {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @db.Uuid
+  customerId       String?   @db.Uuid
+  doctorId         String?   @db.Uuid
+  doctorName       String?   @db.VarChar(150)
+  doctorRegNo      String?   @db.VarChar(50)
+  patientName      String    @db.VarChar(150)
+  patientAge       Int?
+  diagnosis        String?   @db.Text
+  medicinesJson    Json
+  prescriptionDate DateTime  @default(now()) @db.Date
+  imageUrl         String?   @db.Text
+  notes            String?   @db.Text
+  createdAt        DateTime  @default(now()) @db.Timestamptz
+
+  tenant           Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer         Customer? @relation(fields: [customerId], references: [id])
+  doctor           Doctor?   @relation(fields: [doctorId], references: [id])
+
+  @@index([tenantId, patientName])
+}
+
+model SalesReturn {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @db.Uuid
+  branchId      String?   @db.Uuid
+  invoiceId     String?   @db.Uuid
+  invoiceNumber String    @db.VarChar(50)
+  returnNumber  String    @db.VarChar(50)
+  customerId    String?   @db.Uuid
+  customerName  String?   @db.VarChar(150)
+  returnDate    DateTime  @default(now()) @db.Timestamptz
+  reason        String    @db.Text
+  condition     String    @default("Saleable") @db.VarChar(30)
+  refundMode    String    @default("Cash") @db.VarChar(30)
+  itemsJson     Json
+  refundAmount  Decimal   @db.Decimal(12, 2)
+  restocked     Boolean   @default(true)
+  processedBy   String?   @db.VarChar(100)
+  createdAt     DateTime  @default(now()) @db.Timestamptz
+
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch        Branch?   @relation(fields: [branchId], references: [id])
+  customer      Customer? @relation(fields: [customerId], references: [id])
+  invoice       Invoice?  @relation(fields: [invoiceId], references: [id])
+
+  @@index([tenantId, returnNumber])
+  @@index([tenantId, invoiceNumber])
+}
+
+model CustomerPayment {
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @db.Uuid
+  customerId      String    @db.Uuid
+  paymentNumber   String    @db.VarChar(50)
+  amount          Decimal   @db.Decimal(12, 2)
+  paymentMethod   String    @db.VarChar(30)
+  referenceNo     String?   @db.VarChar(100)
+  date            DateTime  @default(now()) @db.Timestamptz
+  previousBalance Decimal   @db.Decimal(12, 2)
+  newBalance      Decimal   @db.Decimal(12, 2)
+  notes           String?   @db.Text
+  receivedBy      String?   @db.VarChar(100)
+  createdAt       DateTime  @default(now()) @db.Timestamptz
+
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer        Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, customerId])
+}
+
+model Purchase {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  supplierId    String?  @db.Uuid
+  grnNumber     String   @db.VarChar(50)
+  invoiceNumber String   @db.VarChar(50)
+  invoiceDate   DateTime @db.Date
+  taxableAmount Decimal  @db.Decimal(12, 2)
+  gstAmount     Decimal  @db.Decimal(12, 2)
+  totalAmount   Decimal  @db.Decimal(12, 2)
+  paymentStatus String   @default("Pending") @db.VarChar(30)
+  receivedBy    String?  @db.VarChar(100)
+  itemsJson     Json
+  createdAt     DateTime @default(now()) @db.Timestamptz
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  supplier Supplier? @relation(fields: [supplierId], references: [id])
+
+  @@unique([tenantId, grnNumber])
+  @@index([tenantId, invoiceDate])
+}
+
+// -------------------------------------------------------------
+// 7. COMPLIANCE, AUDIT LOGS, NOTIFICATIONS & TICKETS
+// -------------------------------------------------------------
+model ScheduleHRegister {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  invoiceNumber  String   @db.VarChar(50)
+  date           DateTime @default(now()) @db.Timestamptz
+  patientName    String   @db.VarChar(150)
+  patientAddress String?  @db.Text
+  doctorName     String   @db.VarChar(150)
+  doctorRegNo    String   @db.VarChar(50)
+  drugName       String   @db.VarChar(200)
+  batchNumber    String   @db.VarChar(100)
+  quantity       Int
+  pharmacistSign String?  @db.VarChar(100)
+  createdAt      DateTime @default(now()) @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, date])
+}
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String?  @db.Uuid
+  superAdminId String?  @db.Uuid
+  actorEmail   String   @db.VarChar(255)
+  actorType    String   @db.VarChar(50) // ROOT_SUPER_ADMIN, SUB_ADMIN, OWNER, STAFF, SYSTEM
+  action       String   @db.VarChar(100)
+  module       String   @db.VarChar(50)
+  details      Json?
+  ipAddress    String?  @db.VarChar(45)
+  createdAt    DateTime @default(now()) @db.Timestamptz
+
+  tenant     Tenant?     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  superAdmin SuperAdmin? @relation(fields: [superAdminId], references: [id])
+
+  @@index([actorEmail, createdAt])
+  @@index([tenantId, module])
+}
+
+model Notification {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String?  @db.Uuid
+  superAdminId String?  @db.Uuid
+  title        String   @db.VarChar(200)
+  message      String   @db.Text
+  type         String   @default("INFO") @db.VarChar(30) // INFO, WARNING, ALERT, BROADCAST
+  isRead       Boolean  @default(false)
+  createdAt    DateTime @default(now()) @db.Timestamptz
+
+  tenant     Tenant?     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  superAdmin SuperAdmin? @relation(fields: [superAdminId], references: [id])
+
+  @@index([tenantId, isRead])
+}
+
+model SupportTicket {
+  id              String       @id @default(uuid()) @db.Uuid
+  ticketNumber    String       @unique @db.VarChar(30)
+  tenantId        String       @db.Uuid
+  businessType    BusinessType
+  contactPerson   String?      @db.VarChar(150)
+  subject         String       @db.VarChar(255)
+  priority        String       @default("MEDIUM") @db.VarChar(20)
+  status          String       @default("OPEN") @db.VarChar(30) // OPEN, IN_PROGRESS, RESOLVED, CLOSED
+  assignedAdminId String?      @db.Uuid
+  messages        Json         @default("[]")
+  createdAt       DateTime     @default(now()) @db.Timestamptz
+  resolvedAt      DateTime?    @db.Timestamptz
+
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assignedAdmin SubAdmin? @relation(fields: [assignedAdminId], references: [id])
+
+  @@index([tenantId, status])
+}
+
+// -------------------------------------------------------------
+// 12. CLIENT TRIAL APPLICATIONS & ONBOARDING DESK
+// -------------------------------------------------------------
+enum TrialApplicationStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  ON_HOLD
+}
+
+model TrialApplication {
+  id                String                 @id @default(uuid()) @db.Uuid
+  applicationNumber String                 @unique @db.VarChar(50) // APP-2026-XXXX
+  storeName         String                 @db.VarChar(200)
+  ownerName         String                 @db.VarChar(150)
+  email             String                 @db.VarChar(255)
+  phone             String                 @db.VarChar(20)
+  businessType      BusinessType           @default(RETAIL_PHARMACY)
+  city              String?                @db.VarChar(100)
+  state             String?                @db.VarChar(100)
+  pincode           String?                @db.VarChar(10)
+  drugLicenseNo     String?                @db.VarChar(100)
+  gstin             String?                @db.VarChar(20)
+  requestedDays     Int                    @default(7)
+  isPaidTrial       Boolean                @default(false)
+  trialFee          Decimal                @default(0.00) @db.Decimal(12, 2)
+  status            TrialApplicationStatus @default(PENDING_APPROVAL)
+  adminNotes        String?                @db.Text
+  rejectionReason   String?                @db.Text
+  reviewedById      String?                @db.Uuid
+  reviewedAt        DateTime?              @db.Timestamptz
+  tenantId          String?                @db.Uuid
+  createdAt         DateTime               @default(now()) @db.Timestamptz
+  updatedAt         DateTime               @updatedAt @db.Timestamptz
+
+  tenant     Tenant?     @relation(fields: [tenantId], references: [id])
+  reviewedBy SuperAdmin? @relation("ReviewedApplications", fields: [reviewedById], references: [id])
+
+  @@index([status, businessType])
+  @@index([email])
+}
+
+// -------------------------------------------------------------
+// 13. REGISTERED DOCTOR & CLINICAL PORTAL DOMAIN
+// -------------------------------------------------------------
+model DoctorProfile {
+  id                  String    @id @default(uuid()) @db.Uuid
+  tenantId            String    @unique @db.Uuid
+  businessId          String?   @db.VarChar(50) // PS-DOC-000001
+  fullName            String    @db.VarChar(150)
+  regNo               String    @db.VarChar(100) // Medical Council Reg No
+  councilName         String?   @default("State Medical Council") @db.VarChar(150)
+  specialization      String    @default("General Physician") @db.VarChar(150)
+  degrees             String    @default("MBBS, MD") @db.VarChar(150)
+  clinicName          String?   @db.VarChar(200)
+  clinicAddress       String?   @db.Text
+  phone               String    @db.VarChar(20)
+  email               String?   @db.VarChar(150)
+  verificationStatus  String    @default("APPROVED") @db.VarChar(30)
+  digitalSignatureUrl String?   @db.Text
+  consultationFee     Decimal   @default(500.00) @db.Decimal(10, 2)
+  createdAt           DateTime  @default(now()) @db.Timestamptz
+  updatedAt           DateTime  @updatedAt @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// -------------------------------------------------------------
+// 14. HOSPITAL MULTI-WARD INVENTORY & BEDSIDE DISPENSARY
+// -------------------------------------------------------------
+model HospitalWard {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  wardCode      String   @db.VarChar(30)
+  name          String   @db.VarChar(150) // ICU, Emergency Trauma, Cardiac OT 2, General Ward A, Pediatric Ward
+  wardType      String   @default("GENERAL") @db.VarChar(50) // ICU, EMERGENCY, OT, GENERAL, PEDIATRIC, MATERNITY
+  totalBeds     Int      @default(20)
+  occupiedBeds  Int      @default(0)
+  inChargeName  String   @db.VarChar(150)
+  inChargePhone String?  @db.VarChar(20)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now()) @db.Timestamptz
+  updatedAt     DateTime @updatedAt @db.Timestamptz
+
+  tenant       Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  wardStocks   WardStock[]
+  requisitions WardRequisition[]
+
+  @@unique([tenantId, wardCode])
+  @@index([tenantId, wardType])
+}
+
+model WardStock {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  wardId        String   @db.Uuid
+  medicineId    String   @db.Uuid
+  medicineName  String   @db.VarChar(200)
+  batchNumber   String   @db.VarChar(100)
+  expiryDate    DateTime @db.Date
+  quantity      Int      @default(0)
+  minStockLevel Int      @default(5)
+  isLasa        Boolean  @default(false)
+  isEmergency   Boolean  @default(false)
+  shelf         String?  @db.VarChar(50)
+  createdAt     DateTime @default(now()) @db.Timestamptz
+  updatedAt     DateTime @updatedAt @db.Timestamptz
+
+  tenant Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  ward   HospitalWard @relation(fields: [wardId], references: [id], onDelete: Cascade)
+
+  @@unique([wardId, medicineId, batchNumber])
+  @@index([tenantId, wardId])
+}
+
+model WardRequisition {
+  id                String    @id @default(uuid()) @db.Uuid
+  requisitionNumber String    @unique @db.VarChar(50) // REQ-2026-XXXX
+  tenantId          String    @db.Uuid
+  wardId            String?   @db.Uuid
+  wardName          String    @db.VarChar(150)
+  patientBedNumber  String    @db.VarChar(50)
+  patientUhid       String?   @db.VarChar(50)
+  patientName       String?   @db.VarChar(150)
+  doctorInCharge    String    @db.VarChar(150)
+  requestedBy       String    @db.VarChar(150) // Indenting nurse
+  priority          String    @default("ROUTINE") @db.VarChar(30) // STAT_EMERGENCY, ROUTINE, DISCHARGE
+  status            String    @default("DISPENSED") @db.VarChar(30) // PENDING, APPROVED, DISPENSED, REJECTED
+  itemsCount        Int       @default(1)
+  itemsJson         Json      @default("[]")
+  dispensedAt       DateTime? @db.Timestamptz
+  dispensedBy       String?   @db.VarChar(150)
+  createdAt         DateTime  @default(now()) @db.Timestamptz
+  updatedAt         DateTime  @updatedAt @db.Timestamptz
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  ward   HospitalWard? @relation(fields: [wardId], references: [id])
+
+  @@index([tenantId, status])
+  @@index([tenantId, priority])
+}
+
+// -------------------------------------------------------------
+// 15. AUDITABLE STOCK LEDGER (REAL-TIME TRANSACTION HISTORY)
+// -------------------------------------------------------------
+model StockLedger {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @db.Uuid
+  movementType    String   @db.VarChar(50) // SALE, PURCHASE_INWARD, TRANSFER_IN, TRANSFER_OUT, DAMAGE, EXPIRED_QUARANTINE, RETURN
+  warehouseId     String?  @db.Uuid
+  wardId          String?  @db.Uuid
+  medicineId      String?  @db.Uuid
+  medicineName    String   @db.VarChar(200)
+  batchNumber     String   @db.VarChar(100)
+  quantity        Int      // positive for inward, negative for outward
+  balanceAfter    Int
+  referenceType   String?  @db.VarChar(50) // INVOICE, GRN, TRANSFER, ADJUSTMENT, B2B_ORDER
+  referenceNumber String?  @db.VarChar(100)
+  performedBy     String?  @db.VarChar(150)
+  notes           String?  @db.Text
+  createdAt       DateTime @default(now()) @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, medicineId])
+  @@index([tenantId, movementType])
+}
+
+// -------------------------------------------------------------
+// 16. ADVANCED DOUBLE-ENTRY ACCOUNTING & GST COMPLIANCE ENGINE
+// -------------------------------------------------------------
+model AccountGroup {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  code         String   @db.VarChar(20)
+  name         String   @db.VarChar(120)
+  nature       String   @db.VarChar(30) // ASSET, LIABILITY, EQUITY, INCOME, EXPENSE
+  parentGroup  String?  @db.VarChar(120)
+  isSystem     Boolean  @default(true)
+  createdAt    DateTime @default(now()) @db.Timestamptz
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  accounts LedgerAccount[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, nature])
+}
+
+model LedgerAccount {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  groupId        String   @db.Uuid
+  code           String   @db.VarChar(30)
+  name           String   @db.VarChar(180)
+  nature         String   @db.VarChar(30) // ASSET, LIABILITY, EQUITY, INCOME, EXPENSE
+  subCategory    String?  @db.VarChar(80) // CASH, BANK, RECEIVABLE, PAYABLE, GST_INPUT, GST_OUTPUT, TDS, SALES, PURCHASE, EXPENSE, STOCK, CAPITAL
+  partyType      String?  @db.VarChar(30) // CUSTOMER, SUPPLIER, DISTRIBUTOR, BANK, TAX
+  partyId        String?  @db.VarChar(100)
+  openingBalance Decimal  @default(0.00) @db.Decimal(14, 2)
+  openingType    String   @default("DR") @db.VarChar(5) // DR | CR
+  isSystem       Boolean  @default(false)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now()) @db.Timestamptz
+  updatedAt      DateTime @updatedAt @db.Timestamptz
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  group         AccountGroup  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  entries       LedgerEntry[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, nature])
+  @@index([tenantId, subCategory])
+}
+
+model AccountingVoucher {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @db.Uuid
+  voucherNumber     String   @db.VarChar(60)
+  voucherType       String   @db.VarChar(30) // SALES, PURCHASE, JOURNAL, PAYMENT, RECEIPT, CONTRA, DEBIT_NOTE, CREDIT_NOTE, EXPENSE, B2B_SALES, REVERSAL
+  voucherDate       DateTime @default(now()) @db.Timestamptz
+  financialYear     String   @default("FY 2026-27") @db.VarChar(20)
+  branchId          String?  @db.VarChar(80)
+  costCentre        String?  @db.VarChar(80)
+  narration         String   @db.Text
+  referenceType     String?  @db.VarChar(50) // INVOICE, PURCHASE, EXPENSE, CUSTOMER_PAYMENT, SUPPLIER_PAYMENT, SALES_RETURN, B2B_ORDER, MANUAL
+  referenceId       String?  @db.VarChar(100)
+  sourceKey         String?  @db.VarChar(140)
+  totalDebit        Decimal  @db.Decimal(14, 2)
+  totalCredit       Decimal  @db.Decimal(14, 2)
+  status            String   @default("POSTED") @db.VarChar(20) // POSTED, REVERSED, DRAFT
+  reversedVoucherId String?  @db.VarChar(100)
+  tdsAmount         Decimal  @default(0.00) @db.Decimal(12, 2)
+  tdsSection        String?  @db.VarChar(30)
+  createdBy         String   @default("System Auto-Post") @db.VarChar(150)
+  approvedBy        String?  @db.VarChar(150)
+  createdAt         DateTime @default(now()) @db.Timestamptz
+
+  tenant  Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  entries LedgerEntry[]
+
+  @@unique([tenantId, sourceKey])
+  @@index([tenantId, voucherType, voucherDate])
+  @@index([tenantId, financialYear])
+}
+
+model LedgerEntry {
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @db.Uuid
+  voucherId       String    @db.Uuid
+  accountId       String    @db.Uuid
+  entryDate       DateTime  @default(now()) @db.Timestamptz
+  financialYear   String    @default("FY 2026-27") @db.VarChar(20)
+  branchId        String?   @db.VarChar(80)
+  debitAmount     Decimal   @default(0.00) @db.Decimal(14, 2)
+  creditAmount    Decimal   @default(0.00) @db.Decimal(14, 2)
+  partyName       String?   @db.VarChar(180)
+  narration       String?   @db.Text
+  isReconciled    Boolean   @default(false)
+  reconciledDate  DateTime? @db.Timestamptz
+  bankRefNumber   String?   @db.VarChar(100)
+  createdAt       DateTime  @default(now()) @db.Timestamptz
+
+  tenant  Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  voucher AccountingVoucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  account LedgerAccount     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, accountId, entryDate])
+  @@index([tenantId, financialYear])
+}
+
+model BankAccount {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @db.Uuid
+  bankName        String   @db.VarChar(150)
+  accountName     String   @db.VarChar(150)
+  accountNumber   String   @db.VarChar(50)
+  ifscCode        String   @db.VarChar(20)
+  branchName      String?  @db.VarChar(120)
+  accountType     String   @default("CURRENT") @db.VarChar(30) // CURRENT, SAVINGS, OD
+  openingBalance  Decimal  @default(0.00) @db.Decimal(14, 2)
+  upiId           String?  @db.VarChar(100)
+  ledgerAccountId String?  @db.Uuid
+  isPrimary       Boolean  @default(false)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now()) @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, isActive])
+}
+
+model CostCentreBudget {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  code          String   @db.VarChar(30)
+  name          String   @db.VarChar(150)
+  recordType    String   @default("COST_CENTRE") @db.VarChar(30) // COST_CENTRE | BUDGET
+  financialYear String   @default("FY 2026-27") @db.VarChar(20)
+  branchId      String?  @db.VarChar(80)
+  allocatedAmt  Decimal  @default(0.00) @db.Decimal(14, 2)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now()) @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, code, financialYear])
+}
+
+model FinancialYearConfig {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @db.Uuid
+  fyCode       String    @db.VarChar(20) // e.g. FY 2026-27
+  startDate    DateTime  @db.Date
+  endDate      DateTime  @db.Date
+  status       String    @default("OPEN") @db.VarChar(20) // OPEN | CLOSED
+  isCurrent    Boolean   @default(false)
+  closedBy     String?   @db.VarChar(150)
+  closedAt     DateTime? @db.Timestamptz
+  closingNotes String?   @db.Text
+  createdAt    DateTime  @default(now()) @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, fyCode])
+}
+
+model GstProfileConfig {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @db.Uuid
+  gstin             String   @db.VarChar(15)
+  legalName         String   @db.VarChar(200)
+  tradeName         String?  @db.VarChar(200)
+  stateCode         String   @default("27") @db.VarChar(5)
+  stateName         String   @default("Maharashtra") @db.VarChar(80)
+  registrationType  String   @default("REGULAR") @db.VarChar(30) // REGULAR | COMPOSITION
+  filingFrequency   String   @default("MONTHLY") @db.VarChar(30) // MONTHLY | QRMP
+  eInvoiceEnabled   Boolean  @default(false)
+  eWayThreshold     Decimal  @default(50000.00) @db.Decimal(12, 2)
+  isPrimary         Boolean  @default(false)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now()) @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, gstin])
+}
+
+model GstFilingRecord {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @db.Uuid
+  returnType    String    @db.VarChar(30) // GSTR1, GSTR3B, GSTR2B, GSTR9, E_INVOICE, E_WAY
+  period        String    @db.VarChar(30) // e.g. 2026-12, Q3-FY27, INV-1001
+  financialYear String    @default("FY 2026-27") @db.VarChar(20)
+  gstin         String    @db.VarChar(15)
+  status        String    @default("GENERATED") @db.VarChar(30) // GENERATED, FILED, RECONCILED
+  arnOrIrn      String?   @db.VarChar(100)
+  taxableTotal  Decimal   @default(0.00) @db.Decimal(14, 2)
+  taxTotal      Decimal   @default(0.00) @db.Decimal(14, 2)
+  itcClaimed    Decimal   @default(0.00) @db.Decimal(14, 2)
+  netPaid       Decimal   @default(0.00) @db.Decimal(14, 2)
+  payloadJson   Json?
+  filedBy       String?   @db.VarChar(150)
+  filedAt       DateTime  @default(now()) @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, returnType, period])
+}

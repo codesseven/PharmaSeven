@@ -1,0 +1,585 @@
+// PHARMA SEVEN - Complete Pharmacy ERP Software
+// A Product by CODESSEVEN | Smart Pharmacy. Smarter Business.
+
+import React, { useState, useEffect } from 'react';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { BranchProvider } from './context/BranchContext';
+import { SyncProvider, useSync } from './context/SyncContext';
+import { LicenseProvider, useLicense } from './context/LicenseContext';
+import { AlertProvider } from './context/AlertContext';
+import { Sidebar } from './components/layout/Sidebar';
+import { Header } from './components/layout/Header';
+import { MobileBottomNav } from './components/layout/MobileBottomNav';
+import { ThermalReceiptModal } from './components/modals/ThermalReceiptModal';
+import { StandardInvoiceModal } from './components/modals/StandardInvoiceModal';
+import { LicenseActivationModal } from './components/modals/LicenseActivationModal';
+import { TrialExpiredModal } from './components/modals/TrialExpiredModal';
+import { TrialApplicationModal } from './components/modals/TrialApplicationModal';
+import { SuperAdminPortal } from './components/superadmin/SuperAdminPortal';
+import { SubAdminPortal } from './components/superadmin/SubAdminPortal';
+import { CommandPalette } from './components/common/CommandPalette';
+import { GlobalDialogHost } from './components/common/GlobalDialogHost';
+import type { Invoice } from './types';
+import { AlertTriangle, KeyRound, ShieldAlert, WifiOff, RefreshCw, Clock, Lock } from 'lucide-react';
+
+// Pages
+import { DashboardPage } from './pages/DashboardPage';
+import { POSBillingPage } from './pages/POSBillingPage';
+import { SalesPage } from './pages/SalesPage';
+import { PurchasePage } from './pages/PurchasePage';
+import { InventoryPage } from './pages/InventoryPage';
+import { MedicineMasterPage } from './pages/MedicineMasterPage';
+import { BatchExpiryPage } from './pages/BatchExpiryPage';
+import { CustomersPage } from './pages/CustomersPage';
+import { SuppliersPage } from './pages/SuppliersPage';
+import { AccountsGstPage } from './pages/AccountsGstPage';
+import { ReportsAnalyticsPage } from './pages/ReportsAnalyticsPage';
+import { CompliancePage } from './pages/CompliancePage';
+import { SyncCenterPage } from './pages/SyncCenterPage';
+import { AdminManagementPage } from './pages/AdminManagementPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { AuthLoginPage } from './pages/AuthLoginPage';
+import { PublicShowcasePage } from './pages/PublicShowcasePage';
+import { SubscriptionLicenseCenter } from './pages/SubscriptionLicenseCenter';
+import { PublicLicenseVerificationPage } from './pages/PublicLicenseVerificationPage';
+import { DistributorDashboard } from './components/business-dashboards/DistributorDashboard';
+import { DoctorPortal } from './components/business-dashboards/DoctorPortal';
+
+const MainApp: React.FC = () => {
+  const { isAuthenticated, user, tenantId, activeRole, hasPermission } = useAuth();
+  const {
+    isOnline,
+    isDesktopElectron,
+    isMobileClient,
+    requiresCloudLockScreen,
+    requiresRecoveryLock,
+    graceTimeRemainingFormatted,
+    isGraceExpired,
+    warningLevel,
+    clockTamperDetected,
+    snapshotTimeUtc,
+    pendingRecords,
+    failedRecords,
+    triggerManualSync
+  } = useSync();
+  const {
+    license,
+    licenseStatus,
+    daysRemaining,
+    isGracePeriod,
+    graceDaysRemaining,
+    isUpgradeModalOpen,
+    setIsUpgradeModalOpen,
+    canOperateBilling
+  } = useLicense();
+
+  const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
+
+  const [isTrialExpiredModalOpen, setIsTrialExpiredModalOpen] = useState<boolean>(false);
+
+  // Dedicated Route Detection: Isolates Super Admin, Sub Admin, Public Showcase/Plans, License Verification, and Store ERP
+  const [routePath, setRoutePath] = useState<string>(() => {
+    if (window.location.pathname.startsWith('/super-admin') || window.location.hash.startsWith('#/super-admin')) {
+      return 'super-admin';
+    }
+    if (window.location.pathname.startsWith('/sub-admin') || window.location.hash.startsWith('#/sub-admin')) {
+      return 'sub-admin';
+    }
+    if (window.location.pathname.startsWith('/verify-license') || window.location.hash.startsWith('#/verify-license')) {
+      return 'verify-license';
+    }
+    if (
+      window.location.pathname.startsWith('/plans') ||
+      window.location.hash.startsWith('#/plans') ||
+      window.location.pathname.startsWith('/pricing') ||
+      window.location.hash.startsWith('#/pricing') ||
+      window.location.pathname.startsWith('/features') ||
+      window.location.hash.startsWith('#/features')
+    ) {
+      return 'plans';
+    }
+    if (window.location.pathname.startsWith('/login') || window.location.hash.startsWith('#/login')) {
+      return 'login';
+    }
+    return 'pharmacy';
+  });
+
+  useEffect(() => {
+    const handleRouteChange = () => {
+      const isSA = window.location.pathname.startsWith('/super-admin') || window.location.hash.startsWith('#/super-admin');
+      const isSub = window.location.pathname.startsWith('/sub-admin') || window.location.hash.startsWith('#/sub-admin');
+      const isVerify = window.location.pathname.startsWith('/verify-license') || window.location.hash.startsWith('#/verify-license');
+      const isPlans =
+        window.location.pathname.startsWith('/plans') ||
+        window.location.hash.startsWith('#/plans') ||
+        window.location.pathname.startsWith('/pricing') ||
+        window.location.hash.startsWith('#/pricing') ||
+        window.location.pathname.startsWith('/features') ||
+        window.location.hash.startsWith('#/features');
+      const isLogin = window.location.pathname.startsWith('/login') || window.location.hash.startsWith('#/login');
+      if (isSA) setRoutePath('super-admin');
+      else if (isSub) setRoutePath('sub-admin');
+      else if (isVerify) setRoutePath('verify-license');
+      else if (isPlans) setRoutePath('plans');
+      else if (isLogin) setRoutePath('login');
+      else setRoutePath('pharmacy');
+    };
+    window.addEventListener('hashchange', handleRouteChange);
+    window.addEventListener('popstate', handleRouteChange);
+    return () => {
+      window.removeEventListener('hashchange', handleRouteChange);
+      window.removeEventListener('popstate', handleRouteChange);
+    };
+  }, []);
+
+  // Global fetch interceptor to catch Server-Side 403 SUBSCRIPTION_EXPIRED_READ_ONLY
+  useEffect(() => {
+    const originalFetch = window.fetch;
+    window.fetch = async (...args) => {
+      const res = await originalFetch(...args);
+      if (res.status === 403) {
+        try {
+          const clone = res.clone();
+          const data = await clone.json();
+          if (data?.error === 'SUBSCRIPTION_EXPIRED_READ_ONLY') {
+            setIsTrialExpiredModalOpen(true);
+          }
+        } catch {}
+      }
+      return res;
+    };
+    return () => {
+      window.fetch = originalFetch;
+    };
+  }, []);
+
+  // Global Invoices Store initialized with live backend data
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+
+  // Load real store invoices from server whenever tenant changes
+  useEffect(() => {
+    fetch('/api/invoices')
+      .then(res => res.ok ? res.json() : [])
+      .then(data => {
+        if (Array.isArray(data)) {
+          setInvoices(data);
+        }
+      })
+      .catch(() => setInvoices([]));
+  }, [tenantId]);
+
+  // Invoice Print Modals State
+  const [activeReceiptModalInvoice, setActiveReceiptModalInvoice] = useState<Invoice | null>(null);
+  const [activeStandardInvoiceModal, setActiveStandardInvoiceModal] = useState<Invoice | null>(null);
+
+  // Keyboard shortcut listener (F2 for POS, Ctrl+K / Cmd+K for Command Palette)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'F2') {
+        e.preventDefault();
+        setCurrentTab('pos');
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandPaletteOpen(prev => !prev);
+      }
+    };
+    const handleOpenPalette = () => setIsCommandPaletteOpen(true);
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('open-command-palette', handleOpenPalette);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('open-command-palette', handleOpenPalette);
+    };
+  }, []);
+
+  // Strict Tenant Role Isolation & Live RBAC Redirect
+  const activeBusinessType = localStorage.getItem('tenant_business_type');
+  useEffect(() => {
+    if (activeBusinessType === 'WHOLESALE_DISTRIBUTOR') {
+      const forbiddenRetailTabs = ['pos', 'customers', 'compliance', 'batches', 'medicines'];
+      if (forbiddenRetailTabs.includes(currentTab)) {
+        setCurrentTab('dashboard');
+        return;
+      }
+    }
+
+    const permissionMap: Record<string, string> = {
+      pos: 'pos',
+      sales: 'sales',
+      purchase: 'purchases',
+      inventory: 'inventory',
+      medicines: 'medicines',
+      batches: 'batches',
+      customers: 'customers',
+      suppliers: 'suppliers',
+      accounts: 'accounts',
+      reports: 'reports',
+      compliance: 'compliance',
+      admin: 'admin',
+      settings: 'settings',
+      subscription: 'subscription'
+    };
+
+    const reqPerm = permissionMap[currentTab];
+    if (reqPerm && !hasPermission(reqPerm)) {
+      setCurrentTab('dashboard');
+    }
+  }, [currentTab, activeBusinessType, activeRole, hasPermission]);
+
+  const handleBillCompleted = (newInvoice: Invoice) => {
+    setInvoices(prev => [newInvoice, ...prev]);
+    setActiveReceiptModalInvoice(newInvoice);
+  };
+
+  // Dedicated CODESSEVEN Super Admin Route (/super-admin or #/super-admin)
+  // Accessible ONLY via dedicated URL
+  if (routePath === 'super-admin') {
+    return <SuperAdminPortal />;
+  }
+
+  // Dedicated CODESSEVEN Sub Admin Route (/sub-admin or #/sub-admin)
+  // Accessible ONLY via dedicated URL
+  if (routePath === 'sub-admin') {
+    return <SubAdminPortal />;
+  }
+
+  // Dedicated Public License Verification Route (/verify-license or #/verify-license)
+  if (routePath === 'verify-license') {
+    return <PublicLicenseVerificationPage />;
+  }
+
+  // Dedicated Public Showcase, Features & Plans Portal (/plans, #/plans, /pricing, #/features)
+  // Accessible to prospective clients, new customers, chemists, and distributors
+  if (routePath === 'plans') {
+    return (
+      <PublicShowcasePage
+        onBackToLogin={() => {
+          window.location.hash = '#/login';
+        }}
+        onSelectPlan={(planId) => {
+          window.location.hash = '#/login?register=true';
+        }}
+      />
+    );
+  }
+
+  // Enforce Desktop-ONLY Emergency Offline POS module lock & Post-Recovery Sync Lock
+  useEffect(() => {
+    if (isDesktopElectron && !isOnline) {
+      if (currentTab !== 'pos' && currentTab !== 'sync') {
+        setCurrentTab('pos');
+      }
+    } else if (requiresRecoveryLock && currentTab !== 'sync') {
+      setCurrentTab('sync');
+    }
+  }, [isDesktopElectron, isOnline, requiresRecoveryLock, currentTab]);
+
+  // Regular Client Medical Store Application:
+  // If not authenticated or routed to /login, display the Client Medical Store Login Screen
+  if (!isAuthenticated || routePath === 'login') {
+    if (requiresCloudLockScreen) {
+      return (
+        <div className="min-h-screen bg-[#003F46] text-white flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white text-slate-900 rounded-2xl p-6 shadow-2xl space-y-4 text-center">
+            <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+              <WifiOff className="w-7 h-7" />
+            </div>
+            <h2 className="text-lg font-black text-[#003F46]">Cloud Connectivity Required</h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {isMobileClient
+                ? 'PHARMA SEVEN Android & iOS applications are 100% cloud-dependent. Emergency offline POS billing is only supported on authorized Windows Desktop terminals.'
+                : 'PHARMA SEVEN Web ERP requires an active connection to the Central Cloud Server. Connect to internet or use the Windows Desktop Terminal for 24-hour Emergency Offline POS.'}
+            </p>
+            <button
+              onClick={() => window.location.reload()}
+              className="w-full py-2.5 bg-[#008F91] hover:bg-[#007476] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Retry Cloud Connection</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return <AuthLoginPage />;
+  }
+
+  // Mobile (Android/iOS) & Web Non-Desktop strictly blocked whenever internet/cloud is lost
+  if (requiresCloudLockScreen) {
+    return (
+      <div className="min-h-screen bg-[#003F46] text-white flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white text-slate-900 rounded-2xl p-7 shadow-2xl space-y-4 text-center">
+          <div className="w-16 h-16 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+            <WifiOff className="w-8 h-8" />
+          </div>
+          <span className="px-3 py-1 rounded-full bg-rose-100 text-rose-800 text-[10px] font-extrabold uppercase tracking-wider inline-block">
+            {isMobileClient ? 'Mobile Cloud-Only Policy' : 'Cloud Connectivity Lost'}
+          </span>
+          <h1 className="text-xl font-black text-[#003F46]">Internet Connection Unavailable</h1>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            PHARMA SEVEN ERP operations require an active Cloud server connection. Offline ERP and Mobile offline billing are disabled by security policy. Please restore internet connectivity to continue.
+          </p>
+          <button
+            onClick={() => triggerManualSync()}
+            className="w-full py-2.5 bg-[#008F91] hover:bg-[#007476] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>Check Cloud Connection</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F5FAFA] flex flex-col font-sans">
+      {/* Sidebar Navigation */}
+      <Sidebar
+        currentTab={currentTab}
+        setCurrentTab={setCurrentTab}
+        collapsed={sidebarCollapsed}
+        setCollapsed={setSidebarCollapsed}
+        mobileOpen={mobileNavOpen}
+        setMobileOpen={setMobileNavOpen}
+      />
+
+      {/* Main Content Area */}
+      <div
+        className={`flex-1 flex flex-col transition-all duration-300 pl-0 ${
+          sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-64'
+        }`}
+      >
+        {/* Top Control Header */}
+        <Header
+          onSearch={(q) => {
+            if (q.trim()) {
+              setCurrentTab('medicines');
+            }
+          }}
+          onNavigate={(tab) => setCurrentTab(tab)}
+          onOpenMobileMenu={() => setMobileNavOpen(true)}
+        />
+
+        {/* Persistent 24-Hour Desktop Emergency Offline Banner OR Recovery Sync Gate */}
+        {isDesktopElectron && !isOnline && (
+          <div className={`${isGraceExpired || warningLevel === 'CRITICAL' ? 'bg-rose-700 text-white' : 'bg-amber-400 text-slate-950'} px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold shadow-xs`}>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Clock className="w-4 h-4 shrink-0" />
+              <span>
+                {isGraceExpired
+                  ? '24-HOUR OFFLINE LIMIT REACHED: New billing locked. Existing committed offline bills remain safely encrypted.'
+                  : `DESKTOP 24H EMERGENCY OFFLINE POS ONLY • Remaining: ${graceTimeRemainingFormatted}`}
+              </span>
+              <span className="opacity-80 font-semibold">
+                • Cached Stock Snapshot{snapshotTimeUtc ? ` (${new Date(snapshotTimeUtc).toLocaleTimeString('en-IN')})` : ''} — Verify physical shelf stock!
+              </span>
+              {clockTamperDetected && (
+                <span className="px-2 py-0.5 bg-black/20 rounded text-[10px] uppercase">Clock Tamper Guard Triggered</span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded bg-black/15 font-mono">
+                {pendingRecords.length} Encrypted Bills
+              </span>
+              <button
+                onClick={() => setCurrentTab('sync')}
+                className="px-3 py-1 bg-slate-900 text-white rounded-lg text-xs font-bold cursor-pointer"
+              >
+                Inspect Offline Bills
+              </button>
+            </div>
+          </div>
+        )}
+
+        {requiresRecoveryLock && (
+          <div className="bg-indigo-700 text-white px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold shadow-xs">
+            <div className="flex items-center gap-2">
+              <Lock className="w-4 h-4 shrink-0" />
+              <span>
+                CLOUD RECOVERY REQUIRED: {pendingRecords.length} pending &amp; {failedRecords.length} conflicted emergency bills must finish server validation before unlocking full ERP modules.
+              </span>
+            </div>
+            <button
+              onClick={() => triggerManualSync(false)}
+              className="px-3 py-1 bg-white text-indigo-800 rounded-lg text-xs font-extrabold cursor-pointer"
+            >
+              Synchronize &amp; Verify Now
+            </button>
+          </div>
+        )}
+
+        {/* Persistent License Grace / Expiry Warning Banners */}
+        {isGracePeriod && (
+          <div className="bg-amber-500 text-slate-900 px-6 py-2 flex items-center justify-between text-xs font-semibold shadow-xs">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-slate-900" />
+              <span>
+                Offline Grace Active: Your license expired. Active POS billing will continue without interruption for {graceDaysRemaining} more days.
+              </span>
+            </div>
+            <button
+              onClick={() => setIsUpgradeModalOpen(true)}
+              className="px-3 py-1 bg-slate-900 text-white rounded-lg text-xs font-bold hover:bg-black transition-colors"
+            >
+              Renew Online Now
+            </button>
+          </div>
+        )}
+
+        {licenseStatus === 'EXPIRED' && (
+          <div className="bg-rose-600 text-white px-6 py-2 flex items-center justify-between text-xs font-semibold shadow-xs">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4 text-white" />
+              <span>
+                Subscription Grace Period Ended: Operating in restricted data-viewing mode. Historical data &amp; exports remain 100% safe.
+              </span>
+            </div>
+            <button
+              onClick={() => setIsUpgradeModalOpen(true)}
+              className="px-3 py-1 bg-white text-rose-700 rounded-lg text-xs font-bold hover:bg-slate-100 transition-colors"
+            >
+              Enter License Key / Renew
+            </button>
+          </div>
+        )}
+
+        {/* Viewport Content Router */}
+        <main className="flex-1 p-3 sm:p-4 lg:p-6 pb-24 md:pb-8 max-w-7xl w-full mx-auto">
+          {currentTab === 'dashboard' && (
+            <DashboardPage
+              onNavigate={(tab) => setCurrentTab(tab)}
+              onOpenReceipt={(inv) => setActiveReceiptModalInvoice(inv)}
+              onOpenStandardInvoice={(inv) => setActiveStandardInvoiceModal(inv)}
+            />
+          )}
+
+          {currentTab === 'b2b_orders' && (
+            <DistributorDashboard initialTab="orders" onNavigate={(tab) => setCurrentTab(tab)} />
+          )}
+
+          {currentTab === 'wholesale_pos' && (
+            <DistributorDashboard initialTab="wholesale_pos" onNavigate={(tab) => setCurrentTab(tab)} />
+          )}
+
+          {(currentTab === 'new_rx' || currentTab === 'patients' || currentTab === 'prescriptions') && (
+            <DoctorPortal
+              initialTab={currentTab === 'new_rx' ? 'new_rx' : currentTab === 'patients' ? 'patients' : 'rx_history'}
+              onNavigate={(tab) => setCurrentTab(tab)}
+            />
+          )}
+
+          {currentTab === 'retailers' && (
+            <DistributorDashboard initialTab="retailers" onNavigate={(tab) => setCurrentTab(tab)} />
+          )}
+
+          {currentTab === 'catalog' && (
+            <DistributorDashboard initialTab="catalog" onNavigate={(tab) => setCurrentTab(tab)} />
+          )}
+
+          {currentTab === 'warehouses' && (
+            <DistributorDashboard initialTab="warehouses" onNavigate={(tab) => setCurrentTab(tab)} />
+          )}
+
+          {currentTab === 'pos' && (
+            <POSBillingPage
+              onBillCompleted={handleBillCompleted}
+              onOpenReceipt={(inv) => setActiveReceiptModalInvoice(inv)}
+              onOpenA4={(inv) => setActiveStandardInvoiceModal(inv)}
+            />
+          )}
+
+          {currentTab === 'sales' && (
+            <SalesPage
+              invoices={invoices}
+              onOpenReceipt={(inv) => setActiveReceiptModalInvoice(inv)}
+              onOpenA4={(inv) => setActiveStandardInvoiceModal(inv)}
+            />
+          )}
+
+          {currentTab === 'purchase' && <PurchasePage />}
+          {currentTab === 'inventory' && <InventoryPage />}
+          {currentTab === 'medicines' && <MedicineMasterPage />}
+          {currentTab === 'batches' && <BatchExpiryPage />}
+          {currentTab === 'customers' && <CustomersPage />}
+          {currentTab === 'suppliers' && <SuppliersPage onNavigate={(tab) => setCurrentTab(tab)} />}
+          {currentTab === 'accounts' && <AccountsGstPage />}
+          {currentTab === 'reports' && <ReportsAnalyticsPage />}
+          {currentTab === 'compliance' && <CompliancePage />}
+          {currentTab === 'sync' && <SyncCenterPage />}
+          {currentTab === 'admin' && hasPermission('admin') && <AdminManagementPage />}
+          {currentTab === 'settings' && hasPermission('settings') && <SettingsPage />}
+          {currentTab === 'subscription' && hasPermission('subscription') && <SubscriptionLicenseCenter />}
+        </main>
+      </div>
+
+      {/* Modals */}
+      <TrialExpiredModal
+        isOpen={isTrialExpiredModalOpen}
+        onClose={() => setIsTrialExpiredModalOpen(false)}
+        onBuySubscription={() => {
+          setIsTrialExpiredModalOpen(false);
+          setCurrentTab('subscription');
+        }}
+        onViewPlans={() => {
+          setIsTrialExpiredModalOpen(false);
+          setCurrentTab('subscription');
+        }}
+        daysRemaining={daysRemaining}
+      />
+      <ThermalReceiptModal
+        invoice={activeReceiptModalInvoice}
+        isOpen={Boolean(activeReceiptModalInvoice)}
+        onClose={() => setActiveReceiptModalInvoice(null)}
+      />
+
+      <StandardInvoiceModal
+        invoice={activeStandardInvoiceModal}
+        isOpen={Boolean(activeStandardInvoiceModal)}
+        onClose={() => setActiveStandardInvoiceModal(null)}
+      />
+
+      <LicenseActivationModal
+        isOpen={isUpgradeModalOpen}
+        onClose={() => setIsUpgradeModalOpen(false)}
+      />
+
+      {/* Universal Command Palette (Ctrl + K) */}
+      <CommandPalette
+        isOpen={isCommandPaletteOpen}
+        onClose={() => setIsCommandPaletteOpen(false)}
+        onNavigateTab={(tab) => setCurrentTab(tab)}
+      />
+
+      {/* Mobile Bottom Navigation Bar (< 768px) */}
+      <MobileBottomNav
+        currentTab={currentTab}
+        setCurrentTab={setCurrentTab}
+        onOpenMobileMenu={() => setMobileNavOpen(true)}
+        isDistributor={activeBusinessType === 'WHOLESALE_DISTRIBUTOR'}
+      />
+    </div>
+  );
+};
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <BranchProvider>
+        <SyncProvider>
+          <LicenseProvider>
+            <AlertProvider>
+              <GlobalDialogHost />
+              <MainApp />
+            </AlertProvider>
+          </LicenseProvider>
+        </SyncProvider>
+      </BranchProvider>
+    </AuthProvider>
+  );
+}

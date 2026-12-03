@@ -1,0 +1,17 @@
+**/node_modules
+**/dist
+release
+backups
+mobile
+electron
+installer
+launcher
+server
+.git
+.env
+**/.env
+*.exe
+*.ipa
+*.apk
+*.db
+*.log

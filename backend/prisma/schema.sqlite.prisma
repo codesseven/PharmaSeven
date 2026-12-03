@@ -1,0 +1,1403 @@
+// AUTO-GENERATED FILE — DO NOT EDIT DIRECTLY
+// Generated from backend/prisma/schema.prisma via scripts/generate-sqlite-schema.mjs
+
+// ============================================================================
+// PHARMA SEVEN - ENTERPRISE MULTI-TENANT PRISMA SCHEMA (POSTGRESQL)
+// Master Platform Authority: CODESSEVEN | Smart Pharmacy. Smarter Business.
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../node_modules/@prisma/sqlite-client"
+  binaryTargets = ["native", "windows"]
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("SQLITE_DATABASE_URL")
+}
+
+// -------------------------------------------------------------
+// 1. ROOT SUPER ADMIN & SUB ADMIN PLATFORM AUTHORITY
+// -------------------------------------------------------------
+// Enum String mapped to String in SQLite
+
+// Enum String mapped to String in SQLite
+
+model SuperAdmin {
+  id               String       @id @default(uuid())
+  email            String       @unique
+  passwordHash     String
+  fullName         String
+  phone            String?
+  adminLevel       String   @default("ROOT_SUPER_ADMIN")
+  subAdminRole     String @default("ROOT")
+  isActive         Boolean      @default(true)
+  twoFactorEnabled Boolean      @default(true)
+  twoFactorSecret  String?
+  lastLoginAt      DateTime?
+  lastLoginIp      String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  subAdminsCreated SubAdmin[]     @relation("CreatedSubAdmins")
+  approvedPayments Payment[]
+  notifications    Notification[]
+  auditLogs        AuditLog[]
+  reviewedApplications TrialApplication[] @relation("ReviewedApplications")
+
+  @@index([email, isActive])
+}
+
+model SubAdmin {
+  id               String       @id @default(uuid())
+  email            String       @unique
+  passwordHash     String
+  fullName         String
+  phone            String?
+  role             String @default("CUSTOMER_SUPPORT")
+  permissionScopes Json         @default("[\"SUPPORT_TICKETS_VIEW\", \"SUPPORT_TICKETS_RESOLVE\"]")
+  isActive         Boolean      @default(true)
+  twoFactorEnabled Boolean      @default(true)
+  lastLoginAt      DateTime?
+  createdById      String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  createdBy       SuperAdmin?     @relation("CreatedSubAdmins", fields: [createdById], references: [id])
+  assignedTickets SupportTicket[]
+
+  @@index([email, isActive])
+}
+
+// -------------------------------------------------------------
+// 2. TENANTS & SECTOR-SPECIFIC ENTITIES
+// -------------------------------------------------------------
+// Enum String mapped to String in SQLite
+
+// Enum String mapped to String in SQLite
+
+model Organization {
+  id         String   @id @default(uuid())
+  orgCode    String   @unique
+  name       String
+  ownerEmail String
+  ownerName  String
+  phone      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenants Tenant[]
+  users   User[]
+
+  @@index([ownerEmail])
+}
+
+model Tenant {
+  id               String       @id @default(uuid())
+  organizationId   String?
+  tenantCode       String       @unique
+  businessName     String
+  brandName        String?
+  tradeName        String?
+  businessType     String @default("RETAIL_PHARMACY")
+  primaryEmail     String       @unique
+  primaryPhone     String
+  ownerName        String
+  panNumber        String?
+  cinNumber        String?
+  gstin            String?
+  status           String @default("TRIAL")
+  subscriptionPlanType String?  @default("RETAIL_ONLY")
+  ownerUserCode    String?
+  suspensionReason String?
+  timezone         String       @default("Asia/Kolkata")
+  currency         String       @default("INR")
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  organization Organization? @relation(fields: [organizationId], references: [id])
+
+  // Specific Business Sector Profiles
+  pharmacyProfile    Pharmacy?
+  distributorProfile Distributor?
+  hospitalProfile    Hospital?
+  genericProfile     GenericPharmacy?
+  doctorProfile      DoctorProfile?
+
+  // Relations
+  branches         Branch[]
+  users            User[]
+  businessMembers  BusinessMember[]
+  roles            Role[]
+  licenses         License[]
+  subscriptions    Subscription[]
+  payments         Payment[]
+  expenses         Expense[]
+  stockTransfers   StockTransfer[]
+  devices          Device[]
+  customers        Customer[]
+  suppliers        Supplier[]
+  medicines        Medicine[]
+  batches          Batch[]
+  invoices         Invoice[]
+  purchases        Purchase[]
+  scheduleHRecords ScheduleHRegister[]
+  auditLogs        AuditLog[]
+  notifications    Notification[]
+  supportTickets   SupportTicket[]
+  doctors          Doctor[]
+  prescriptions    Prescription[]
+  salesReturns     SalesReturn[]
+  customerPayments CustomerPayment[]
+  b2bDistributorConnections B2BConnection[] @relation("DistributorConnections")
+  b2bRetailerConnections    B2BConnection[] @relation("RetailerConnections")
+  b2bDistributorOrders      B2BOrder[]      @relation("DistributorOrders")
+  b2bRetailerOrders         B2BOrder[]      @relation("RetailerOrders")
+  b2bDistributorGRNs        B2BGRN[]        @relation("DistributorGRNs")
+  b2bRetailerGRNs           B2BGRN[]        @relation("RetailerGRNs")
+  wholesaleSchemes          WholesaleScheme[]
+  warehouses                Warehouse[]
+  salesmen                  Salesman[]
+  trialApplications         TrialApplication[]
+  hospitalWards             HospitalWard[]
+  wardStocks                WardStock[]
+  wardRequisitions          WardRequisition[]
+  stockLedgers              StockLedger[]
+  accountGroups             AccountGroup[]
+  ledgerAccounts            LedgerAccount[]
+  accountingVouchers        AccountingVoucher[]
+  ledgerEntries             LedgerEntry[]
+  bankAccounts              BankAccount[]
+  costCentreBudgets         CostCentreBudget[]
+  financialYears            FinancialYearConfig[]
+  gstConfigs                GstProfileConfig[]
+  gstFilings                GstFilingRecord[]
+
+  @@index([businessType, status])
+  @@index([organizationId])
+}
+
+// Dedicated Profile: Retail / Medical Pharmacy
+model Pharmacy {
+  id                   String    @id @default(uuid())
+  tenantId             String    @unique
+  businessId           String?
+  drugLicence20B       String?
+  drugLicence21B       String?
+  drugLicenceValidUpto DateTime?
+  fssaiNumber          String?
+  pharmacistInCharge   String?
+  pharmacistCouncilReg String?
+  logoUrl              String?
+  upiId                String?
+  thermalHeader        String?
+  thermalFooter        String?
+  returnPolicyTerms    String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// Dedicated Profile: Distributor / Wholesale / Super Stockist
+model Distributor {
+  id                    String    @id @default(uuid())
+  tenantId              String    @unique
+  businessId            String?
+  wholesaleDlNo         String?
+  wholesaleDlNo20B       String?
+  wholesaleDlNo21B       String?
+  fssaiNumber           String?
+  panNumber             String?
+  bankName              String?
+  bankAccountNumber     String?
+  bankIfsc              String?
+  bankBranch            String?
+  warehouseAddress      String?
+  warehouseCity         String?
+  warehouseState        String?
+  warehousePincode      String?
+  warehouseCapacitySqFt Int?      @default(5000)
+  verificationStatus    String    @default("APPROVED")
+  verifiedAt            DateTime?
+  verifiedBy            String?
+  rejectionReason       String?
+  defaultCreditDays     Int       @default(30)
+  defaultRoute          String?
+  ewayUsername          String?
+  transporterId         String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model B2BConnection {
+  id                  String   @id @default(uuid())
+  distributorTenantId String
+  retailerTenantId    String
+  status              String   @default("ACTIVE")
+  requestedBy         String   @default("DISTRIBUTOR")
+  creditLimit         Float  @default(100000.00)
+  creditDays          Int      @default(30)
+  pricingCategory     String   @default("Standard B2B")
+  outstandingBalance  Float  @default(0.00)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  distributor Tenant @relation("DistributorConnections", fields: [distributorTenantId], references: [id], onDelete: Cascade)
+  retailer    Tenant @relation("RetailerConnections", fields: [retailerTenantId], references: [id], onDelete: Cascade)
+
+  @@unique([distributorTenantId, retailerTenantId])
+  @@index([distributorTenantId])
+  @@index([retailerTenantId])
+}
+
+model B2BOrder {
+  id                  String    @id @default(uuid())
+  orderNumber         String    @unique
+  distributorTenantId String
+  retailerTenantId    String
+  retailerName        String
+  retailerGstin       String?
+  retailerAddress     String?
+  retailerPhone       String?
+  orderDate           DateTime  @default(now())
+  status              String    @default("PLACED")
+  subTotal            Float   @default(0.00)
+  taxAmount           Float   @default(0.00)
+  discountAmount      Float   @default(0.00)
+  totalAmount         Float   @default(0.00)
+  rejectionReason     String?
+  transporterName     String?
+  vehicleNumber       String?
+  lrNumber            String?
+  dispatchedAt        DateTime?
+  deliveredAt         DateTime?
+  itemsJson           Json      @default("[]")
+  invoiceNumber       String?
+  grnNumber           String?
+  salesmanName        String?
+  notes               String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  distributor Tenant @relation("DistributorOrders", fields: [distributorTenantId], references: [id], onDelete: Cascade)
+  retailer    Tenant @relation("RetailerOrders", fields: [retailerTenantId], references: [id], onDelete: Cascade)
+
+  @@index([distributorTenantId, status])
+  @@index([retailerTenantId, status])
+  @@index([orderNumber])
+}
+
+model B2BGRN {
+  id                     String   @id @default(uuid())
+  grnNumber              String   @unique
+  orderId                String?
+  orderNumber            String
+  invoiceNumber          String?
+  distributorTenantId    String
+  retailerTenantId       String
+  distributorName        String
+  receivedDate           DateTime @default(now())
+  verifiedBy             String   @default("Store Pharmacist")
+  status                 String   @default("APPROVED")
+  itemsJson              Json     @default("[]")
+  totalAcceptedAmount    Float  @default(0.00)
+  totalDiscrepancyAmount Float  @default(0.00)
+  discrepancyReason      String?
+  retailerNotes          String?
+  inwardedToStock        Boolean  @default(true)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  distributor Tenant @relation("DistributorGRNs", fields: [distributorTenantId], references: [id], onDelete: Cascade)
+  retailer    Tenant @relation("RetailerGRNs", fields: [retailerTenantId], references: [id], onDelete: Cascade)
+
+  @@index([retailerTenantId])
+  @@index([distributorTenantId])
+}
+
+model WholesaleScheme {
+  id              String   @id @default(uuid())
+  tenantId        String
+  schemeName      String
+  medicineName    String
+  schemeType      String   @default("BUY_X_GET_Y_FREE")
+  buyQuantity     Int      @default(10)
+  freeQuantity    Int      @default(1)
+  discountPercent Float  @default(0.00)
+  minOrderValue   Float  @default(0.00)
+  startDate       DateTime @default(now())
+  endDate         DateTime
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, isActive])
+}
+
+model Warehouse {
+  id            String   @id @default(uuid())
+  tenantId      String
+  warehouseCode String
+  name          String
+  address       String
+  city          String
+  state         String
+  pincode       String
+  capacitySqFt  Int      @default(5000)
+  managerName   String
+  managerPhone  String
+  isMain        Boolean  @default(false)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, warehouseCode])
+}
+
+model Salesman {
+  id                 String   @id @default(uuid())
+  tenantId           String
+  name               String
+  phone              String
+  email              String?
+  routeArea          String?
+  targetMonthlySales Float  @default(500000.00)
+  commissionPercent  Float  @default(2.50)
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// Dedicated Profile: Hospital Pharmacy
+model Hospital {
+  id               String   @id @default(uuid())
+  tenantId         String   @unique
+  hospitalRegNo    String?
+  totalBeds        Int      @default(50)
+  nabhAccredited   Boolean  @default(false)
+  hasIcuDispensary Boolean  @default(true)
+  hasOtsDispensary Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// Dedicated Profile: Generic Pharmacy
+model GenericPharmacy {
+  id                          String   @id @default(uuid())
+  tenantId                    String   @unique
+  drugLicence20B              String?
+  drugLicence21B              String?
+  pharmacistInCharge          String?
+  genericSubstitutionsEnabled Boolean  @default(true)
+  defaultDiscountPct          Float  @default(20.0)
+  createdAt                   DateTime @default(now())
+  updatedAt                   DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model Branch {
+  id           String   @id @default(uuid())
+  tenantId     String
+  branchCode   String
+  name         String
+  addressLine1 String
+  city         String
+  state        String
+  pincode      String
+  phone        String
+  isMainBranch Boolean  @default(false)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  tenant               Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  users                User[]
+  businessMembers      BusinessMember[]
+  batches              Batch[]
+  invoices             Invoice[]
+  expenses             Expense[]
+  salesReturns         SalesReturn[]
+  transfersOrigin      StockTransfer[]  @relation("OriginTransfers")
+  transfersDestination StockTransfer[]  @relation("DestinationTransfers")
+
+  @@unique([tenantId, branchCode])
+}
+
+// -------------------------------------------------------------
+// 3. USERS, ROLES & PERMISSIONS
+// -------------------------------------------------------------
+model User {
+  id             String    @id @default(uuid())
+  userCode       String?
+  organizationId String?
+  tenantId       String
+  branchId       String?
+  roleId         String?
+  name           String
+  email          String
+  passwordHash   String
+  roleName       String    @default("Billing Staff")
+  phone          String?
+  isActive       Boolean   @default(true)
+  lastLoginAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization        Organization?    @relation(fields: [organizationId], references: [id])
+  tenant              Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch              Branch?          @relation(fields: [branchId], references: [id])
+  role                Role?            @relation(fields: [roleId], references: [id])
+  businessMemberships BusinessMember[]
+
+  @@unique([tenantId, email])
+  @@index([tenantId, isActive])
+  @@index([organizationId])
+}
+
+model BusinessMember {
+  id          String   @id @default(uuid())
+  userId      String
+  tenantId    String
+  branchId    String?
+  roleName           String   @default("Billing Staff")
+  permissions        Json     @default("[]")
+  assignedWorkspaces Json?    @default("[\"RETAIL\"]")
+  isActive           Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch? @relation(fields: [branchId], references: [id])
+
+  @@unique([userId, tenantId])
+  @@index([userId, isActive])
+  @@index([tenantId, isActive])
+}
+
+model Expense {
+  id          String   @id @default(uuid())
+  tenantId    String
+  branchId    String?
+  expenseCode String
+  category    String
+  amount      Float
+  date        DateTime @default(now())
+  paymentMode String   @default("Cash")
+  remarks     String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch? @relation(fields: [branchId], references: [id])
+
+  @@index([tenantId, date])
+}
+
+model StockTransfer {
+  id             String    @id @default(uuid())
+  tenantId       String
+  transferNumber String
+  sourceBranchId String
+  targetBranchId String
+  status         String    @default("PENDING")
+  dispatchDate   DateTime  @default(now())
+  receiveDate    DateTime?
+  notes          String?
+  itemsJson      Json
+  createdAt      DateTime  @default(now())
+
+  tenant       Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sourceBranch Branch @relation("OriginTransfers", fields: [sourceBranchId], references: [id])
+  targetBranch Branch @relation("DestinationTransfers", fields: [targetBranchId], references: [id])
+
+  @@unique([tenantId, transferNumber])
+  @@index([tenantId, status])
+}
+
+
+
+model Role {
+  id          String   @id @default(uuid())
+  tenantId    String
+  name        String    // Owner, Pharmacist, Cashier, Inventory Manager
+  description String?
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  users       User[]
+  permissions RolePermission[]
+
+  @@unique([tenantId, name])
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  code        String   @unique  // POS_BILLING, INVENTORY_MANAGE, DISCOUNTS_APPLY
+  module      String    // POS, Inventory, Accounts, Settings
+  description String?
+  createdAt   DateTime @default(now())
+
+  roles RolePermission[]
+}
+
+model RolePermission {
+  id           String @id @default(uuid())
+  roleId       String
+  permissionId String
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+}
+
+// -------------------------------------------------------------
+// 4. SUBSCRIPTION PLANS, LICENSES & PAYMENTS
+// -------------------------------------------------------------
+model SubscriptionPlan {
+  id                 String       @id @default(uuid())
+  planCode           String       @unique
+  planName           String
+  targetBusinessType String @default("RETAIL_PHARMACY")
+  planCategory       String       @default("RETAIL_ONLY")
+  durationDays       Int          @default(365)
+  priceInr           Float
+  mrpInr             Float
+  maxBranches        Int          @default(1)
+  maxDevices         Int          @default(2)
+  maxUsers           Int          @default(5)
+  supportLevel       String       @default("Standard Email")
+  trialEligible      Boolean      @default(true)
+  isActive           Boolean      @default(true)
+  features           Json         @default("[]")
+  allowedModules     Json         @default("[]")
+  allowedWorkspaces  Json         @default("[\"RETAIL\"]")
+  createdAt          DateTime     @default(now())
+
+  licenses      License[]
+  subscriptions Subscription[]
+  payments      Payment[]
+}
+
+model License {
+  id                 String       @id @default(uuid())
+  licenseId          String       @unique
+  licenseKey         String       @unique  // PH7-XXXX-XXXX-XXXX-XXXX
+  keySignature       String        // HMAC-SHA256 signature
+  tenantId           String
+  planId             String
+  businessType       String
+  status             String       @default("ACTIVE")
+  activationDate     DateTime?
+  expiryDate         DateTime
+  graceEndDate       DateTime
+  gracePeriodDays    Int          @default(7)
+  maxBranches        Int          @default(1)
+  maxDevices         Int          @default(2)
+  maxUsers           Int          @default(5)
+  issuedBy           String       @default("CODESSEVEN_ROOT")
+  customEntitlements Json         @default("{}")
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan   SubscriptionPlan @relation(fields: [planId], references: [id])
+
+  @@index([licenseKey])
+  @@index([tenantId, status])
+}
+
+
+
+model Subscription {
+  id              String   @id @default(uuid())
+  tenantId        String
+  planId          String
+  startDate       DateTime
+  endDate         DateTime
+  status          String   @default("ACTIVE")
+  planCategory    String   @default("RETAIL_ONLY")
+  activeWorkspace String   @default("RETAIL")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan   SubscriptionPlan @relation(fields: [planId], references: [id])
+
+  @@index([tenantId, status])
+}
+
+
+
+model Payment {
+  id                  String    @id @default(uuid())
+  paymentReference    String    @unique
+  tenantId            String
+  planId              String?
+  amount              Float
+  currency            String    @default("INR")
+  paymentMode         String     // UPI, Card, NetBanking, BankTransfer
+  paymentStatus       String    @default("PENDING")  // PENDING, SUCCESS, FAILED
+  bankReferenceNumber String?
+  invoiceNumber       String?
+  sacCode             String?   @default("998314")
+  baseAmount          Float?
+  cgst                Float?
+  sgst                Float?
+  igst                Float?
+  gstRate             Float?  @default(18.00)
+  customerGstin       String?
+  invoiceDate         DateTime?
+  receiptData         Json?
+  approvedById        String?
+  approvalNotes       String?
+  createdAt           DateTime  @default(now())
+  verifiedAt          DateTime?
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan       SubscriptionPlan? @relation(fields: [planId], references: [id])
+  approvedBy SuperAdmin?       @relation(fields: [approvedById], references: [id])
+
+  @@index([tenantId, paymentStatus])
+}
+
+model Device {
+  id                String   @id @default(uuid())
+  tenantId          String
+  deviceFingerprint String
+  deviceName        String
+  deviceType        String   @default("DESKTOP")
+  operatingSystem   String?
+  browser           String?
+  ipAddress         String?
+  status            String   @default("AUTHORIZED")  // AUTHORIZED, BLOCKED, REVOKED
+  registeredAt      DateTime @default(now())
+  lastActiveAt      DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, deviceFingerprint])
+  @@index([tenantId, status])
+}
+
+
+
+// -------------------------------------------------------------
+// 5. MEDICINES, BATCHES & INVENTORY
+// -------------------------------------------------------------
+model Medicine {
+  id                   String   @id @default(uuid())
+  tenantId             String
+  name                 String
+  genericName          String?
+  brand                String?
+  manufacturer         String?
+  composition          String?
+  category             String
+  salt                 String?
+  hsnCode              String
+  gstRate              Float  @default(12.0)
+  mrp                  Float
+  purchasePrice        Float
+  sellingPrice         Float
+  barcode              String?
+  rackNumber           String?
+  prescriptionCategory String   @default("OTC")  // OTC, Schedule H, Schedule H1, Narcotic
+  status               String   @default("Active")
+  minStockLevel        Int      @default(10)
+  unit                 String   @default("Strip of 10")
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  batches Batch[]
+
+  @@index([tenantId, barcode])
+  @@index([tenantId, name])
+}
+
+model Batch {
+  id            String   @id @default(uuid())
+  tenantId      String
+  medicineId    String
+  branchId      String?
+  batchNumber   String
+  mfgDate       DateTime
+  expiryDate    DateTime
+  quantity      Int      @default(0)
+  purchasePrice Float
+  mrp           Float
+  status        String   @default("Safe")  // Safe, Near Expiry, Expired, Quarantined
+  isQuarantined Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  medicine Medicine @relation(fields: [medicineId], references: [id], onDelete: Cascade)
+  branch   Branch?  @relation(fields: [branchId], references: [id])
+
+  @@unique([tenantId, medicineId, batchNumber])
+  @@index([tenantId, expiryDate])
+}
+
+// -------------------------------------------------------------
+// 6. CUSTOMERS, SUPPLIERS, SALES & PURCHASES
+// -------------------------------------------------------------
+model Customer {
+  id                 String   @id @default(uuid())
+  tenantId           String
+  name               String
+  phone              String
+  alternatePhone     String?
+  email              String?
+  address            String?
+  dob                DateTime?
+  gender             String?
+  customerType       String   @default("Regular")
+  creditLimit        Float  @default(5000.00)
+  outstandingBalance Float  @default(0.00)
+  allergies          String?
+  gstin              String?
+  notes              String?
+  doctorName         String?
+  doctorRegNo        String?
+  discountPercent    Float  @default(0.00)
+  isWalkinConverted  Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoices      Invoice[]
+  prescriptions Prescription[]
+  returns       SalesReturn[]
+  payments      CustomerPayment[]
+
+  @@unique([tenantId, phone])
+  @@index([tenantId, name])
+  @@index([tenantId, phone])
+}
+
+model Supplier {
+  id                  String   @id @default(uuid())
+  tenantId            String
+  name                String
+  contactPerson       String?
+  phone               String
+  email               String?
+  gstin               String?
+  drugLicenceNo       String?
+  outstandingPayables Float  @default(0.00)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  purchases Purchase[]
+
+  @@index([tenantId, name])
+}
+
+model Invoice {
+  id             String   @id @default(uuid())
+  tenantId       String
+  branchId       String?
+  customerId     String?
+  customerName   String?
+  customerPhone  String?
+  invoiceNumber  String
+  idempotencyKey String?  @unique
+  date           DateTime @default(now())
+  doctorName     String?
+  doctorRegNo    String?
+  subTotal       Float
+  discountTotal  Float  @default(0.00)
+  taxableAmount  Float
+  cgst           Float
+  sgst           Float
+  igst           Float  @default(0.00)
+  roundOff       Float  @default(0.00)
+  grandTotal     Float
+  paymentMethod  String
+  paymentStatus  String   @default("Paid")
+  cashierName    String?
+  pharmacistName String?
+  itemsJson      Json
+  createdAt      DateTime @default(now())
+
+  tenant   Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch   Branch?       @relation(fields: [branchId], references: [id])
+  customer Customer?     @relation(fields: [customerId], references: [id])
+  returns  SalesReturn[]
+
+  @@unique([tenantId, invoiceNumber])
+  @@index([tenantId, date])
+}
+
+model Doctor {
+  id                String         @id @default(uuid())
+  tenantId          String
+  name              String
+  phone             String?
+  email             String?
+  regNo             String?
+  specialization    String?
+  clinicAddress     String?
+  commissionPercent Float        @default(0.00)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  tenant            Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  prescriptions     Prescription[]
+
+  @@index([tenantId, name])
+  @@index([tenantId, regNo])
+}
+
+model Prescription {
+  id               String    @id @default(uuid())
+  tenantId         String
+  customerId       String?
+  doctorId         String?
+  doctorName       String?
+  doctorRegNo      String?
+  patientName      String
+  patientAge       Int?
+  diagnosis        String?
+  medicinesJson    Json
+  prescriptionDate DateTime  @default(now())
+  imageUrl         String?
+  notes            String?
+  createdAt        DateTime  @default(now())
+
+  tenant           Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer         Customer? @relation(fields: [customerId], references: [id])
+  doctor           Doctor?   @relation(fields: [doctorId], references: [id])
+
+  @@index([tenantId, patientName])
+}
+
+model SalesReturn {
+  id            String    @id @default(uuid())
+  tenantId      String
+  branchId      String?
+  invoiceId     String?
+  invoiceNumber String
+  returnNumber  String
+  customerId    String?
+  customerName  String?
+  returnDate    DateTime  @default(now())
+  reason        String
+  condition     String    @default("Saleable")
+  refundMode    String    @default("Cash")
+  itemsJson     Json
+  refundAmount  Float
+  restocked     Boolean   @default(true)
+  processedBy   String?
+  createdAt     DateTime  @default(now())
+
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch        Branch?   @relation(fields: [branchId], references: [id])
+  customer      Customer? @relation(fields: [customerId], references: [id])
+  invoice       Invoice?  @relation(fields: [invoiceId], references: [id])
+
+  @@index([tenantId, returnNumber])
+  @@index([tenantId, invoiceNumber])
+}
+
+model CustomerPayment {
+  id              String    @id @default(uuid())
+  tenantId        String
+  customerId      String
+  paymentNumber   String
+  amount          Float
+  paymentMethod   String
+  referenceNo     String?
+  date            DateTime  @default(now())
+  previousBalance Float
+  newBalance      Float
+  notes           String?
+  receivedBy      String?
+  createdAt       DateTime  @default(now())
+
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer        Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, customerId])
+}
+
+model Purchase {
+  id            String   @id @default(uuid())
+  tenantId      String
+  supplierId    String?
+  grnNumber     String
+  invoiceNumber String
+  invoiceDate   DateTime
+  taxableAmount Float
+  gstAmount     Float
+  totalAmount   Float
+  paymentStatus String   @default("Pending")
+  receivedBy    String?
+  itemsJson     Json
+  createdAt     DateTime @default(now())
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  supplier Supplier? @relation(fields: [supplierId], references: [id])
+
+  @@unique([tenantId, grnNumber])
+  @@index([tenantId, invoiceDate])
+}
+
+// -------------------------------------------------------------
+// 7. COMPLIANCE, AUDIT LOGS, NOTIFICATIONS & TICKETS
+// -------------------------------------------------------------
+model ScheduleHRegister {
+  id             String   @id @default(uuid())
+  tenantId       String
+  invoiceNumber  String
+  date           DateTime @default(now())
+  patientName    String
+  patientAddress String?
+  doctorName     String
+  doctorRegNo    String
+  drugName       String
+  batchNumber    String
+  quantity       Int
+  pharmacistSign String?
+  createdAt      DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, date])
+}
+
+model AuditLog {
+  id           String   @id @default(uuid())
+  tenantId     String?
+  superAdminId String?
+  actorEmail   String
+  actorType    String    // ROOT_SUPER_ADMIN, SUB_ADMIN, OWNER, STAFF, SYSTEM
+  action       String
+  module       String
+  details      Json?
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+
+  tenant     Tenant?     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  superAdmin SuperAdmin? @relation(fields: [superAdminId], references: [id])
+
+  @@index([actorEmail, createdAt])
+  @@index([tenantId, module])
+}
+
+model Notification {
+  id           String   @id @default(uuid())
+  tenantId     String?
+  superAdminId String?
+  title        String
+  message      String
+  type         String   @default("INFO")  // INFO, WARNING, ALERT, BROADCAST
+  isRead       Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  tenant     Tenant?     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  superAdmin SuperAdmin? @relation(fields: [superAdminId], references: [id])
+
+  @@index([tenantId, isRead])
+}
+
+model SupportTicket {
+  id              String       @id @default(uuid())
+  ticketNumber    String       @unique
+  tenantId        String
+  businessType    String
+  contactPerson   String?
+  subject         String
+  priority        String       @default("MEDIUM")
+  status          String       @default("OPEN")  // OPEN, IN_PROGRESS, RESOLVED, CLOSED
+  assignedAdminId String?
+  messages        Json         @default("[]")
+  createdAt       DateTime     @default(now())
+  resolvedAt      DateTime?
+
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  assignedAdmin SubAdmin? @relation(fields: [assignedAdminId], references: [id])
+
+  @@index([tenantId, status])
+}
+
+// -------------------------------------------------------------
+// 12. CLIENT TRIAL APPLICATIONS & ONBOARDING DESK
+// -------------------------------------------------------------
+// Enum String mapped to String in SQLite
+
+model TrialApplication {
+  id                String                 @id @default(uuid())
+  applicationNumber String                 @unique  // APP-2026-XXXX
+  storeName         String
+  ownerName         String
+  email             String
+  phone             String
+  businessType      String           @default("RETAIL_PHARMACY")
+  city              String?
+  state             String?
+  pincode           String?
+  drugLicenseNo     String?
+  gstin             String?
+  requestedDays     Int                    @default(7)
+  isPaidTrial       Boolean                @default(false)
+  trialFee          Float                @default(0.00)
+  status            String @default("PENDING_APPROVAL")
+  adminNotes        String?
+  rejectionReason   String?
+  reviewedById      String?
+  reviewedAt        DateTime?
+  tenantId          String?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  tenant     Tenant?     @relation(fields: [tenantId], references: [id])
+  reviewedBy SuperAdmin? @relation("ReviewedApplications", fields: [reviewedById], references: [id])
+
+  @@index([status, businessType])
+  @@index([email])
+}
+
+// -------------------------------------------------------------
+// 13. REGISTERED DOCTOR & CLINICAL PORTAL DOMAIN
+// -------------------------------------------------------------
+model DoctorProfile {
+  id                  String    @id @default(uuid())
+  tenantId            String    @unique
+  businessId          String?    // PS-DOC-000001
+  fullName            String
+  regNo               String     // Medical Council Reg No
+  councilName         String?   @default("State Medical Council")
+  specialization      String    @default("General Physician")
+  degrees             String    @default("MBBS, MD")
+  clinicName          String?
+  clinicAddress       String?
+  phone               String
+  email               String?
+  verificationStatus  String    @default("APPROVED")
+  digitalSignatureUrl String?
+  consultationFee     Float   @default(500.00)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// -------------------------------------------------------------
+// 14. HOSPITAL MULTI-WARD INVENTORY & BEDSIDE DISPENSARY
+// -------------------------------------------------------------
+model HospitalWard {
+  id            String   @id @default(uuid())
+  tenantId      String
+  wardCode      String
+  name          String    // ICU, Emergency Trauma, Cardiac OT 2, General Ward A, Pediatric Ward
+  wardType      String   @default("GENERAL")  // ICU, EMERGENCY, OT, GENERAL, PEDIATRIC, MATERNITY
+  totalBeds     Int      @default(20)
+  occupiedBeds  Int      @default(0)
+  inChargeName  String
+  inChargePhone String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant       Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  wardStocks   WardStock[]
+  requisitions WardRequisition[]
+
+  @@unique([tenantId, wardCode])
+  @@index([tenantId, wardType])
+}
+
+model WardStock {
+  id            String   @id @default(uuid())
+  tenantId      String
+  wardId        String
+  medicineId    String
+  medicineName  String
+  batchNumber   String
+  expiryDate    DateTime
+  quantity      Int      @default(0)
+  minStockLevel Int      @default(5)
+  isLasa        Boolean  @default(false)
+  isEmergency   Boolean  @default(false)
+  shelf         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  ward   HospitalWard @relation(fields: [wardId], references: [id], onDelete: Cascade)
+
+  @@unique([wardId, medicineId, batchNumber])
+  @@index([tenantId, wardId])
+}
+
+model WardRequisition {
+  id                String    @id @default(uuid())
+  requisitionNumber String    @unique  // REQ-2026-XXXX
+  tenantId          String
+  wardId            String?
+  wardName          String
+  patientBedNumber  String
+  patientUhid       String?
+  patientName       String?
+  doctorInCharge    String
+  requestedBy       String     // Indenting nurse
+  priority          String    @default("ROUTINE")  // STAT_EMERGENCY, ROUTINE, DISCHARGE
+  status            String    @default("DISPENSED")  // PENDING, APPROVED, DISPENSED, REJECTED
+  itemsCount        Int       @default(1)
+  itemsJson         Json      @default("[]")
+  dispensedAt       DateTime?
+  dispensedBy       String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  ward   HospitalWard? @relation(fields: [wardId], references: [id])
+
+  @@index([tenantId, status])
+  @@index([tenantId, priority])
+}
+
+// -------------------------------------------------------------
+// 15. AUDITABLE STOCK LEDGER (REAL-TIME TRANSACTION HISTORY)
+// -------------------------------------------------------------
+model StockLedger {
+  id              String   @id @default(uuid())
+  tenantId        String
+  movementType    String    // SALE, PURCHASE_INWARD, TRANSFER_IN, TRANSFER_OUT, DAMAGE, EXPIRED_QUARANTINE, RETURN
+  warehouseId     String?
+  wardId          String?
+  medicineId      String?
+  medicineName    String
+  batchNumber     String
+  quantity        Int      // positive for inward, negative for outward
+  balanceAfter    Int
+  referenceType   String?   // INVOICE, GRN, TRANSFER, ADJUSTMENT, B2B_ORDER
+  referenceNumber String?
+  performedBy     String?
+  notes           String?
+  createdAt       DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, medicineId])
+  @@index([tenantId, movementType])
+}
+
+// -------------------------------------------------------------
+// 16. ADVANCED DOUBLE-ENTRY ACCOUNTING & GST COMPLIANCE ENGINE
+// -------------------------------------------------------------
+model AccountGroup {
+  id           String   @id @default(uuid())
+  tenantId     String
+  code         String
+  name         String
+  nature       String    // ASSET, LIABILITY, EQUITY, INCOME, EXPENSE
+  parentGroup  String?
+  isSystem     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  accounts LedgerAccount[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, nature])
+}
+
+model LedgerAccount {
+  id             String   @id @default(uuid())
+  tenantId       String
+  groupId        String
+  code           String
+  name           String
+  nature         String    // ASSET, LIABILITY, EQUITY, INCOME, EXPENSE
+  subCategory    String?   // CASH, BANK, RECEIVABLE, PAYABLE, GST_INPUT, GST_OUTPUT, TDS, SALES, PURCHASE, EXPENSE, STOCK, CAPITAL
+  partyType      String?   // CUSTOMER, SUPPLIER, DISTRIBUTOR, BANK, TAX
+  partyId        String?
+  openingBalance Float  @default(0.00)
+  openingType    String   @default("DR")  // DR | CR
+  isSystem       Boolean  @default(false)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  group         AccountGroup  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  entries       LedgerEntry[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, nature])
+  @@index([tenantId, subCategory])
+}
+
+model AccountingVoucher {
+  id                String   @id @default(uuid())
+  tenantId          String
+  voucherNumber     String
+  voucherType       String    // SALES, PURCHASE, JOURNAL, PAYMENT, RECEIPT, CONTRA, DEBIT_NOTE, CREDIT_NOTE, EXPENSE, B2B_SALES, REVERSAL
+  voucherDate       DateTime @default(now())
+  financialYear     String   @default("FY 2026-27")
+  branchId          String?
+  costCentre        String?
+  narration         String
+  referenceType     String?   // INVOICE, PURCHASE, EXPENSE, CUSTOMER_PAYMENT, SUPPLIER_PAYMENT, SALES_RETURN, B2B_ORDER, MANUAL
+  referenceId       String?
+  sourceKey         String?
+  totalDebit        Float
+  totalCredit       Float
+  status            String   @default("POSTED")  // POSTED, REVERSED, DRAFT
+  reversedVoucherId String?
+  tdsAmount         Float  @default(0.00)
+  tdsSection        String?
+  createdBy         String   @default("System Auto-Post")
+  approvedBy        String?
+  createdAt         DateTime @default(now())
+
+  tenant  Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  entries LedgerEntry[]
+
+  @@unique([tenantId, sourceKey])
+  @@index([tenantId, voucherType, voucherDate])
+  @@index([tenantId, financialYear])
+}
+
+model LedgerEntry {
+  id              String    @id @default(uuid())
+  tenantId        String
+  voucherId       String
+  accountId       String
+  entryDate       DateTime  @default(now())
+  financialYear   String    @default("FY 2026-27")
+  branchId        String?
+  debitAmount     Float   @default(0.00)
+  creditAmount    Float   @default(0.00)
+  partyName       String?
+  narration       String?
+  isReconciled    Boolean   @default(false)
+  reconciledDate  DateTime?
+  bankRefNumber   String?
+  createdAt       DateTime  @default(now())
+
+  tenant  Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  voucher AccountingVoucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  account LedgerAccount     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, accountId, entryDate])
+  @@index([tenantId, financialYear])
+}
+
+model BankAccount {
+  id              String   @id @default(uuid())
+  tenantId        String
+  bankName        String
+  accountName     String
+  accountNumber   String
+  ifscCode        String
+  branchName      String?
+  accountType     String   @default("CURRENT")  // CURRENT, SAVINGS, OD
+  openingBalance  Float  @default(0.00)
+  upiId           String?
+  ledgerAccountId String?
+  isPrimary       Boolean  @default(false)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, isActive])
+}
+
+model CostCentreBudget {
+  id            String   @id @default(uuid())
+  tenantId      String
+  code          String
+  name          String
+  recordType    String   @default("COST_CENTRE")  // COST_CENTRE | BUDGET
+  financialYear String   @default("FY 2026-27")
+  branchId      String?
+  allocatedAmt  Float  @default(0.00)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, code, financialYear])
+}
+
+model FinancialYearConfig {
+  id           String    @id @default(uuid())
+  tenantId     String
+  fyCode       String     // e.g. FY 2026-27
+  startDate    DateTime
+  endDate      DateTime
+  status       String    @default("OPEN")  // OPEN | CLOSED
+  isCurrent    Boolean   @default(false)
+  closedBy     String?
+  closedAt     DateTime?
+  closingNotes String?
+  createdAt    DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, fyCode])
+}
+
+model GstProfileConfig {
+  id                String   @id @default(uuid())
+  tenantId          String
+  gstin             String
+  legalName         String
+  tradeName         String?
+  stateCode         String   @default("27")
+  stateName         String   @default("Maharashtra")
+  registrationType  String   @default("REGULAR")  // REGULAR | COMPOSITION
+  filingFrequency   String   @default("MONTHLY")  // MONTHLY | QRMP
+  eInvoiceEnabled   Boolean  @default(false)
+  eWayThreshold     Float  @default(50000.00)
+  isPrimary         Boolean  @default(false)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, gstin])
+}
+
+model GstFilingRecord {
+  id            String    @id @default(uuid())
+  tenantId      String
+  returnType    String     // GSTR1, GSTR3B, GSTR2B, GSTR9, E_INVOICE, E_WAY
+  period        String     // e.g. 2026-12, Q3-FY27, INV-1001
+  financialYear String    @default("FY 2026-27")
+  gstin         String
+  status        String    @default("GENERATED")  // GENERATED, FILED, RECONCILED
+  arnOrIrn      String?
+  taxableTotal  Float   @default(0.00)
+  taxTotal      Float   @default(0.00)
+  itcClaimed    Float   @default(0.00)
+  netPaid       Float   @default(0.00)
+  payloadJson   Json?
+  filedBy       String?
+  filedAt       DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, returnType, period])
+}

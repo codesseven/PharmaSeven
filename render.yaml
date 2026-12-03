@@ -1,0 +1,19 @@
+# PHARMA SEVEN - Free Cloud Trial Blueprint (Render.com + Neon/Supabase PostgreSQL)
+# Deploy directly from GitHub with zero credit card needed for trial testing.
+
+services:
+  - type: web
+    name: pharmaseven-erp
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/sync/status
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PHARMA_DATA_DIR
+        value: /tmp/pharmaseven-data
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false

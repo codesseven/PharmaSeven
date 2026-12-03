@@ -1,0 +1,29 @@
+// PHARMA SEVEN - Secure Electron Preload Bridge (Cloud-First + 24h Emergency POS Vault)
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('pharmaDesktop', {
+  isElectron: true,
+  platform: process.platform,
+  arch: process.arch,
+  getRuntimeInfo: () => ipcRenderer.invoke('desktop:get-runtime-info'),
+  getHealth: () => ipcRenderer.invoke('desktop:get-health'),
+  selectDirectory: (title) => ipcRenderer.invoke('desktop:select-directory', title),
+  migrateDataDirectory: (newDir) => ipcRenderer.invoke('desktop:migrate-data-dir', newDir),
+  createBackup: (customDir) => ipcRenderer.invoke('desktop:create-backup', customDir),
+  listBackups: () => ipcRenderer.invoke('desktop:list-backups'),
+  verifyBackup: (filePath) => ipcRenderer.invoke('desktop:verify-backup', filePath),
+  restoreBackup: (filePath) => ipcRenderer.invoke('desktop:restore-backup', filePath),
+  checkUpdates: () => ipcRenderer.invoke('desktop:check-updates'),
+  openDataFolder: () => ipcRenderer.invoke('desktop:open-data-folder'),
+
+  // 24-Hour Encrypted Emergency Offline POS IPC APIs (Desktop ONLY)
+  getEmergencyStatus: (tenantCode) => ipcRenderer.invoke('emergency:get-status', tenantCode),
+  cacheEmergencySnapshot: (tenantCode, snapshot) => ipcRenderer.invoke('emergency:cache-snapshot', { tenantCode, snapshot }),
+  getEmergencyBills: (tenantCode, includeSynced) => ipcRenderer.invoke('emergency:get-bills', { tenantCode, includeSynced }),
+  syncEmergencyBills: (params) => ipcRenderer.invoke('emergency:sync-to-cloud', params),
+  resolveEmergencyConflict: (idempotencyKey, action) => ipcRenderer.invoke('emergency:resolve-conflict', { idempotencyKey, action }),
+  setSimulatedOffline: (offline) => ipcRenderer.invoke('emergency:set-simulated-offline', offline),
+  getCloudConfig: () => ipcRenderer.invoke('emergency:get-cloud-config'),
+  setCloudUrl: (url) => ipcRenderer.invoke('emergency:set-cloud-url', url),
+  getEmergencyAuditLogs: () => ipcRenderer.invoke('emergency:get-audit-logs')
+});

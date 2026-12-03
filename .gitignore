@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+client/node_modules/
+backend/node_modules/
+mobile/node_modules/
+server/node_modules/
+
+# Build outputs
+client/dist/
+backend/dist/
+mobile/dist/
+mobile/.expo/
+release/
+
+# Local Secrets & Environment
+.env
+.env.local
+backend/.env
+server/.env
+
+# Local Databases, Backups & Binaries
+*.db
+*.db-wal
+*.db-shm
+*.dump
+*.log
+backups/
+PharmaSeven.exe
+*.ipa
+*.apk
+.DS_Store
+Thumbs.db
