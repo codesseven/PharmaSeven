@@ -65,15 +65,23 @@ import {
   Square,
   ListPlus,
   UploadCloud,
-  ClipboardCheck
+  ClipboardCheck,
+  Landmark
 } from 'lucide-react';
 import type { Tenant, License, SubscriptionPlan, RegisteredDevice, SaaSPayment, AuditLogEntry, MasterMedicine, PrescriptionCategory } from '../../types';
+import { AccountsGstPage } from '../../pages/AccountsGstPage';
+import { ReportsAnalyticsPage } from '../../pages/ReportsAnalyticsPage';
+import { useAuth } from '../../context/AuthContext';
 import { CommandPalette } from '../common/CommandPalette';
 import { SaaSInvoiceModal } from '../modals/SaaSInvoiceModal';
 
 export const SuperAdminPortal: React.FC = () => {
+  const { switchTenant } = useAuth();
+  const [auditTenantCode, setAuditTenantCode] = useState<string>(() => {
+    return localStorage.getItem('tenant_id') || 'TNT-RETAIL-001';
+  });
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'leaderboard' | 'allClients' | 'pharmacies' | 'distributors' | 'hospitals' | 'stockists' | 'manufacturing' | 'multiBusiness' | 'licenses' | 'plans' | 'devices' | 'payments' | 'subadmins' | 'support' | 'audit' | 'system' | 'masterMedicines' | 'compliance' | 'syncMonitoring' | 'infrastructure' | 'apiIntegrations' | 'releases' | 'reportsExport' | 'trialApplications'
+    'overview' | 'leaderboard' | 'allClients' | 'pharmacies' | 'distributors' | 'hospitals' | 'stockists' | 'manufacturing' | 'multiBusiness' | 'licenses' | 'plans' | 'devices' | 'payments' | 'accountsGst' | 'subadmins' | 'support' | 'audit' | 'system' | 'masterMedicines' | 'compliance' | 'syncMonitoring' | 'infrastructure' | 'apiIntegrations' | 'releases' | 'reportsExport' | 'trialApplications'
   >('overview');
 
   // Trial Applications & Desk States
@@ -1335,7 +1343,8 @@ export const SuperAdminPortal: React.FC = () => {
         { id: 'plans', label: 'Pricing Studio', icon: Layers, badge: plans.length },
         { id: 'devices', label: 'Hardware Terminals', icon: Laptop, badge: devices.length },
         { id: 'payments', label: 'Finance Ledger', icon: CreditCard, badge: payments.length },
-        { id: 'reportsExport', label: 'GST & Statutory Reports', icon: FileSpreadsheet },
+        { id: 'accountsGst', label: 'Accounts & GST (Full Suite)', icon: Landmark },
+        { id: 'reportsExport', label: 'Reports & Audit Studio', icon: FileSpreadsheet },
       ]
     },
     {
@@ -6293,24 +6302,91 @@ export const SuperAdminPortal: React.FC = () => {
         )}
 
         {/* ==================================================================== */}
-        {/* TAB 21: REPORTS & STATUTORY GST EXPORT CENTER                        */}
+        {/* TAB 21A: RETAIL-PARITY ADVANCED ACCOUNTS & GST SUITE                 */}
+        {/* ==================================================================== */}
+        {activeTab === 'accountsGst' && (
+          <div className="space-y-4">
+            <div className="bg-white rounded-2xl border border-teal-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#003F46] text-white flex items-center justify-center">
+                  <Landmark className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-black text-[#003F46]">
+                    Super Admin — Full Accounts &amp; GST Module (Retail / B2B / Hospital Parity)
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Inspect &amp; manage complete Chart of Accounts, Vouchers, Trial Balance, P&amp;L, GSTR-1/3B/2B &amp; E-Way Bill for any client store.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="font-bold text-slate-600">Inspect Store:</span>
+                <select
+                  value={auditTenantCode}
+                  onChange={(e) => {
+                    const code = e.target.value;
+                    setAuditTenantCode(code);
+                    switchTenant(code);
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 font-bold text-[#003F46] focus:outline-none focus:border-[#008F91]"
+                >
+                  {(allTenants.length > 0
+                    ? allTenants
+                    : [{ tenantCode: 'TNT-RETAIL-001', businessName: 'Sai Samarth Medical & General Stores' }]
+                  ).map((t: any) => (
+                    <option key={t.tenantCode || t.id} value={t.tenantCode || t.id}>
+                      {t.businessName} ({t.tenantCode || t.id})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <AccountsGstPage key={auditTenantCode} />
+          </div>
+        )}
+
+        {/* ==================================================================== */}
+        {/* TAB 21B: REPORTS & STATUTORY AUDIT STUDIO (RETAIL-PARITY + PLATFORM) */}
         {/* ==================================================================== */}
         {activeTab === 'reportsExport' && (
           <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="bg-white rounded-2xl border border-teal-200 p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-xl lg:text-2xl font-black text-[#003F46]">Reports & Statutory GST Export Center</h2>
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-100 text-teal-800 border border-teal-300">
-                    GSTR-1 & GSTR-3B
+                  <h2 className="text-base font-black text-[#003F46]">
+                    Platform Consolidated GST &amp; Full Retail Audit Studio
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-100 text-teal-800 border border-teal-300">
+                    GSTR-1 &amp; GSTR-3B • FDA • CA Audit
                   </span>
                 </div>
-                <p className="text-xs text-slate-500 mt-1">
-                  Aggregated multi-tenant turnover, taxable supplies, CGST, SGST, IGST tax audit figures.
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  All-Tenant Turnover: <strong>₹{(gstReportsData?.summary?.totalTurnover || 0).toLocaleString('en-IN')}</strong> • Total GST:{' '}
+                  <strong>₹{(gstReportsData?.summary?.totalTaxCollected || 0).toLocaleString('en-IN')}</strong> • Invoices:{' '}
+                  <strong>{gstReportsData?.summary?.totalInvoicesAudited || 0}</strong>
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  value={auditTenantCode}
+                  onChange={(e) => {
+                    const code = e.target.value;
+                    setAuditTenantCode(code);
+                    switchTenant(code);
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 font-bold text-[#003F46] focus:outline-none focus:border-[#008F91]"
+                >
+                  {(allTenants.length > 0
+                    ? allTenants
+                    : [{ tenantCode: 'TNT-RETAIL-001', businessName: 'Sai Samarth Medical & General Stores' }]
+                  ).map((t: any) => (
+                    <option key={t.tenantCode || t.id} value={t.tenantCode || t.id}>
+                      {t.businessName} ({t.tenantCode || t.id})
+                    </option>
+                  ))}
+                </select>
                 <button
                   onClick={() => {
                     const headers = ['Invoice No', 'Store Name', 'Total Amount', 'Taxable Amount', 'CGST', 'SGST', 'Payment Method', 'Date'];
@@ -6330,102 +6406,15 @@ export const SuperAdminPortal: React.FC = () => {
                     link.download = `PharmaSeven_Consolidated_GST_Audit_${new Date().toISOString().slice(0, 10)}.csv`;
                     link.click();
                   }}
-                  className="px-4 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-sm transition-all cursor-pointer"
+                  className="px-3.5 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer"
                 >
-                  <Download className="w-4 h-4" />
-                  <span>Export Consolidated GSTR Audit (CSV)</span>
+                  <Download className="w-3.5 h-3.5" />
+                  <span>All-Store GST CSV</span>
                 </button>
               </div>
             </div>
 
-            {/* Metrics */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-                <div>
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Sales Turnover</p>
-                  <h3 className="text-2xl font-black text-slate-900 mt-1">₹{(gstReportsData?.summary?.totalTurnover || 0).toLocaleString('en-IN')}</h3>
-                  <p className="text-[10px] text-teal-600 font-semibold mt-0.5">All tenant stores combined</p>
-                </div>
-                <div className="w-12 h-12 rounded-2xl bg-teal-50 flex items-center justify-center text-[#008F91]">
-                  <DollarSign className="w-6 h-6" />
-                </div>
-              </div>
-
-              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-                <div>
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total Taxable Value</p>
-                  <h3 className="text-2xl font-black text-slate-900 mt-1">₹{(gstReportsData?.summary?.totalTaxable || 0).toLocaleString('en-IN')}</h3>
-                  <p className="text-[10px] text-slate-500 font-semibold mt-0.5">Pre-tax supplies</p>
-                </div>
-                <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-600">
-                  <FileSpreadsheet className="w-6 h-6" />
-                </div>
-              </div>
-
-              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-                <div>
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Total GST Collected</p>
-                  <h3 className="text-2xl font-black text-emerald-600 mt-1">₹{(gstReportsData?.summary?.totalTaxCollected || 0).toLocaleString('en-IN')}</h3>
-                  <p className="text-[10px] text-emerald-600 font-semibold mt-0.5">CGST + SGST + IGST</p>
-                </div>
-                <div className="w-12 h-12 rounded-2xl bg-emerald-50 flex items-center justify-center text-emerald-600">
-                  <Award className="w-6 h-6" />
-                </div>
-              </div>
-
-              <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
-                <div>
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Audited Invoices</p>
-                  <h3 className="text-2xl font-black text-slate-900 mt-1">{gstReportsData?.summary?.totalInvoicesAudited || 0}</h3>
-                  <p className="text-[10px] text-teal-600 font-semibold mt-0.5">Financial Year 2026-27</p>
-                </div>
-                <div className="w-12 h-12 rounded-2xl bg-teal-50 flex items-center justify-center text-[#008F91]">
-                  <FileText className="w-6 h-6" />
-                </div>
-              </div>
-            </div>
-
-            {/* Invoices Tax Ledger Table */}
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-                <span className="text-xs font-bold text-slate-800">Recent Transactions Tax Breakdown</span>
-                <span className="text-[11px] text-slate-400 font-mono">gst_tax_audit_feed</span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="bg-slate-50/80 text-slate-500 font-bold border-b border-slate-200/60 uppercase tracking-wider text-[10px]">
-                      <th className="px-4 py-3">Invoice No</th>
-                      <th className="px-4 py-3">Client Store</th>
-                      <th className="px-4 py-3">Payment Method</th>
-                      <th className="px-4 py-3">Taxable Value</th>
-                      <th className="px-4 py-3">CGST</th>
-                      <th className="px-4 py-3">SGST</th>
-                      <th className="px-4 py-3 text-right">Invoice Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {(gstReportsData?.recentInvoices || []).map((inv: any) => (
-                      <tr key={inv.id} className="hover:bg-teal-50/30 transition-colors">
-                        <td className="px-4 py-3 font-mono font-bold text-teal-800">{inv.invoiceNumber}</td>
-                        <td className="px-4 py-3 font-semibold text-slate-800">{inv.tenant?.businessName || 'Store'}</td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
-                            {inv.paymentMethod}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 font-mono text-slate-600">₹{Number(inv.taxableAmount || 0).toFixed(2)}</td>
-                        <td className="px-4 py-3 font-mono text-slate-600">₹{Number(inv.cgst || 0).toFixed(2)}</td>
-                        <td className="px-4 py-3 font-mono text-slate-600">₹{Number(inv.sgst || 0).toFixed(2)}</td>
-                        <td className="px-4 py-3 text-right font-mono font-bold text-slate-900">
-                          ₹{Number(inv.grandTotal || 0).toFixed(2)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <ReportsAnalyticsPage key={auditTenantCode} />
           </div>
         )}
       </main>

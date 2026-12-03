@@ -189,7 +189,11 @@ if (typeof window !== 'undefined' && !window.__pharmaseven_fetch_patched) {
   const originalFetch = window.fetch;
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const activeTenantId = localStorage.getItem('tenant_id') || sessionStorage.getItem('tenant_id') || 'TNT-RETAIL-001';
-    const authToken = localStorage.getItem('auth_token') || sessionStorage.getItem('auth_token');
+    const authToken =
+      localStorage.getItem('auth_token') ||
+      sessionStorage.getItem('auth_token') ||
+      localStorage.getItem('superadmin_token') ||
+      sessionStorage.getItem('superadmin_token');
     const modifiedInit: RequestInit = { ...(init || {}) };
     const headers = new Headers(modifiedInit.headers || {});
     if (activeTenantId && !headers.has('x-tenant-id')) {
