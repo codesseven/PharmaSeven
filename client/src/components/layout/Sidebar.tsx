@@ -235,7 +235,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             ) : (
               <div className="flex flex-col gap-0.5 overflow-hidden py-1">
                 <img
-                  src="/pharmaseven-logo-transparent.png"
+                  src="/pharmaseven-logo-white-transparent.png"
                   alt="PharmaSeven Logo"
                   className="h-8 lg:h-9 w-auto max-w-[180px] lg:max-w-[200px] object-contain object-left filter drop-shadow-sm"
                 />
