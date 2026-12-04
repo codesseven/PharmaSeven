@@ -67,7 +67,10 @@ import {
   UploadCloud,
   ClipboardCheck,
   Landmark,
-  Pencil
+  Pencil,
+  MoreVertical,
+  LayoutGrid,
+  Table2
 } from 'lucide-react';
 import type { Tenant, License, SubscriptionPlan, RegisteredDevice, SaaSPayment, AuditLogEntry, MasterMedicine, PrescriptionCategory } from '../../types';
 import { SuperAdminGstReportsModule } from './SuperAdminGstReportsModule';
@@ -2274,6 +2277,664 @@ export const SuperAdminPortal: React.FC = () => {
     }
   };
 
+  // Multi-Device Client Directory View State & Helpers
+  const [clientViewMode, setClientViewMode] = useState<'auto' | 'cards' | 'table'>('auto');
+  const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null);
+
+  const getSectorMeta = (businessType?: string) => {
+    switch (businessType) {
+      case 'RETAIL_PHARMACY':
+        return { icon: '🏪', label: 'Retail Chemist', badge: 'bg-teal-50 text-teal-800 border-teal-200' };
+      case 'WHOLESALE_DISTRIBUTOR':
+        return { icon: '🚚', label: 'Wholesale B2B', badge: 'bg-blue-50 text-blue-800 border-blue-200' };
+      case 'HOSPITAL_PHARMACY':
+        return { icon: '🏥', label: 'Hospital Pharmacy', badge: 'bg-indigo-50 text-indigo-800 border-indigo-200' };
+      case 'SUPER_STOCKIST':
+        return { icon: '📦', label: 'Super Stockist & C&F', badge: 'bg-amber-50 text-amber-800 border-amber-200' };
+      case 'MANUFACTURING':
+        return { icon: '🏭', label: 'Pharma Manufacturing', badge: 'bg-purple-50 text-purple-800 border-purple-200' };
+      case 'SURGICAL_STORE':
+        return { icon: '🔬', label: 'Surgical Store', badge: 'bg-cyan-50 text-cyan-800 border-cyan-200' };
+      case 'GENERIC_PHARMACY':
+        return { icon: '💊', label: 'Generic Store', badge: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
+      case 'DOCTOR':
+        return { icon: '🩺', label: 'Doctor Clinic', badge: 'bg-rose-50 text-rose-800 border-rose-200' };
+      default:
+        return { icon: '🏢', label: 'Combined Enterprise', badge: 'bg-slate-100 text-slate-700 border-slate-200' };
+    }
+  };
+
+  const renderClientActionMenu = (client: any, alignUp = false) => {
+    if (openActionMenuId !== client.id) return null;
+    return (
+      <div
+        className={`absolute right-0 ${alignUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'} w-52 bg-white rounded-2xl border border-slate-200 shadow-2xl p-1.5 z-40 text-left space-y-0.5`}
+        onMouseLeave={() => setOpenActionMenuId(null)}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setOpenActionMenuId(null);
+            setSelectedLicenseToExtend(client.license || { id: client.id, licenseId: client.tenantCode, tenantName: client.businessName });
+            setIsExtendModalOpen(true);
+          }}
+          className="w-full px-3 py-2 rounded-xl hover:bg-emerald-50 text-emerald-800 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5 text-emerald-600" />
+          <span>Extend License Validity</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setOpenActionMenuId(null);
+            setSelectedTenantForInvoice(client);
+            setIsInvoiceModalOpen(true);
+          }}
+          className="w-full px-3 py-2 rounded-xl hover:bg-amber-50 text-amber-800 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
+        >
+          <FileText className="w-3.5 h-3.5 text-[#FF8A00]" />
+          <span>SaaS Tax Invoice / Bill</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setOpenActionMenuId(null);
+            setSelectedClientForProfile(client);
+          }}
+          className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
+        >
+          <Building2 className="w-3.5 h-3.5 text-teal-700" />
+          <span>View Full Profile</span>
+        </button>
+        <div className="my-1 border-t border-slate-100" />
+        <button
+          type="button"
+          onClick={() => {
+            setOpenActionMenuId(null);
+            handleTrialControl(client.id, 'EXTEND', 7);
+          }}
+          className="w-full px-3 py-2 rounded-xl hover:bg-amber-50 text-amber-800 font-semibold text-[11px] flex items-center gap-2 cursor-pointer"
+        >
+          <Clock className="w-3.5 h-3.5 text-amber-600" />
+          <span>+7 Days Trial Extension</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setOpenActionMenuId(null);
+            handleTrialControl(client.id, 'REVOKE');
+          }}
+          className="w-full px-3 py-2 rounded-xl hover:bg-rose-50 text-rose-700 font-semibold text-[11px] flex items-center gap-2 cursor-pointer"
+        >
+          <XCircle className="w-3.5 h-3.5 text-rose-500" />
+          <span>Revoke Trial Access</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setOpenActionMenuId(null);
+            handleToggleTenant(client.id, client.status || 'ACTIVE');
+          }}
+          className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-semibold text-[11px] flex items-center gap-2 cursor-pointer"
+        >
+          <Lock className="w-3.5 h-3.5 text-slate-500" />
+          <span>{client.status === 'ACTIVE' ? 'Suspend Account' : 'Activate Account'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setOpenActionMenuId(null);
+            handleResetPharmacyPassword(client.id);
+          }}
+          className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-semibold text-[11px] flex items-center gap-2 cursor-pointer"
+        >
+          <Key className="w-3.5 h-3.5 text-slate-500" />
+          <span>Reset Master Password</span>
+        </button>
+      </div>
+    );
+  };
+
+  const renderAdvClientDirectory = (opts: {
+    title: string;
+    subtitle: string;
+    badgeText: string;
+    badgeClass?: string;
+    items: any[];
+    emptyText: string;
+    activityNoun?: string;
+    showSectorFilters?: boolean;
+    defaultSectorOnRegister?: string;
+  }) => {
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = (opts.items || []).filter((t: any) => {
+      const matchesSearch =
+        !q ||
+        (t.businessName && t.businessName.toLowerCase().includes(q)) ||
+        (t.tenantCode && t.tenantCode.toLowerCase().includes(q)) ||
+        (t.ownerName && t.ownerName.toLowerCase().includes(q)) ||
+        (t.primaryPhone && t.primaryPhone.toLowerCase().includes(q)) ||
+        (t.primaryEmail && t.primaryEmail.toLowerCase().includes(q)) ||
+        (t.license?.licenseKey && t.license.licenseKey.toLowerCase().includes(q)) ||
+        (t.city && t.city.toLowerCase().includes(q));
+
+      if (!opts.showSectorFilters) return matchesSearch;
+
+      const matchesSector = clientFilterSector === 'ALL' || t.businessType === clientFilterSector;
+      const matchesStatus =
+        clientFilterStatus === 'ALL' ||
+        (clientFilterStatus === 'ACTIVE' && !t.isExpired && t.status === 'ACTIVE') ||
+        (clientFilterStatus === 'TRIAL' && t.daysLeft > 0 && t.daysLeft <= 7) ||
+        (clientFilterStatus === 'EXPIRING' && t.daysLeft > 0 && t.daysLeft <= 15) ||
+        (clientFilterStatus === 'EXPIRED' && (t.isExpired || t.daysLeft <= 0)) ||
+        (clientFilterStatus === 'SUSPENDED' && t.status === 'SUSPENDED');
+
+      return matchesSearch && matchesSector && matchesStatus;
+    });
+
+    const cardsWrapperClass =
+      clientViewMode === 'cards'
+        ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4'
+        : clientViewMode === 'table'
+        ? 'hidden'
+        : 'grid grid-cols-1 md:grid-cols-2 gap-4 lg:hidden';
+
+    const tableWrapperClass =
+      clientViewMode === 'cards'
+        ? 'hidden'
+        : clientViewMode === 'table'
+        ? 'block overflow-x-auto border border-slate-200 rounded-2xl'
+        : 'hidden lg:block overflow-x-auto border border-slate-200 rounded-2xl';
+
+    const activityNoun = opts.activityNoun || 'Bills';
+
+    return (
+      <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs p-4 sm:p-6 space-y-5">
+        {/* Header & CTA Toolbar */}
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base sm:text-lg font-black text-slate-900">{opts.title}</h3>
+              <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border whitespace-nowrap ${opts.badgeClass || 'bg-teal-50 text-teal-800 border-teal-200'}`}>
+                {opts.badgeText}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500">{opts.subtitle}</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Responsive View Switcher */}
+            <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setClientViewMode('cards')}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap ${
+                  clientViewMode === 'cards' ? 'bg-white text-[#003F46] shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+                title="Card Grid View (Great for All Devices)"
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Cards</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setClientViewMode(clientViewMode === 'auto' ? 'table' : 'auto')}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all whitespace-nowrap ${
+                  clientViewMode !== 'cards' ? 'bg-white text-[#003F46] shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+                title="Enterprise Table on Desktop / Cards on Mobile"
+              >
+                <Table2 className="w-3.5 h-3.5" />
+                <span>{clientViewMode === 'table' ? 'Table' : 'Smart Pro'}</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setRegSuccessData(null);
+                if (opts.defaultSectorOnRegister) setRegClientSector(opts.defaultSectorOnRegister);
+                setIsRegisterClientModalOpen(true);
+              }}
+              className="px-3.5 py-2 bg-[#FF8A00] hover:bg-[#e67c00] text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>+ Register Client (7d Trial)</span>
+            </button>
+
+            {opts.showSectorFilters && (
+              <button
+                type="button"
+                onClick={handleExportClientsCsv}
+                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+                title="Export all client profiles to CSV"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export CSV</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Live Metrics Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80">
+            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Total Registered</span>
+            <p className="text-xl font-black text-slate-900 mt-0.5">{opts.items.length}</p>
+            <span className="text-[10px] text-teal-700 font-semibold">Filtered: {filtered.length}</span>
+          </div>
+          <div className="bg-emerald-50/70 p-3.5 rounded-2xl border border-emerald-200/80">
+            <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider">Active &amp; Live</span>
+            <p className="text-xl font-black text-emerald-800 mt-0.5">
+              {opts.items.filter(t => !t.isExpired && t.status === 'ACTIVE').length}
+            </p>
+            <span className="text-[10px] text-emerald-700 font-semibold">Cryptographically Valid</span>
+          </div>
+          <div className="bg-amber-50/70 p-3.5 rounded-2xl border border-amber-200/80">
+            <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider">Trials / Expiring ≤7d</span>
+            <p className="text-xl font-black text-amber-800 mt-0.5">
+              {opts.items.filter(t => t.daysLeft > 0 && t.daysLeft <= 7).length}
+            </p>
+            <span className="text-[10px] text-amber-700 font-semibold">Follow-Up Priority</span>
+          </div>
+          <div className="bg-rose-50/70 p-3.5 rounded-2xl border border-rose-200/80">
+            <span className="text-[10px] font-bold text-rose-700 uppercase tracking-wider">Expired / Suspended</span>
+            <p className="text-xl font-black text-rose-800 mt-0.5">
+              {opts.items.filter(t => t.isExpired || t.daysLeft <= 0 || t.status === 'SUSPENDED').length}
+            </p>
+            <span className="text-[10px] text-rose-700 font-semibold">Renewal Required</span>
+          </div>
+        </div>
+
+        {/* Search & Filters */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search business name, TNT code, owner, phone, key..."
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              className="w-full pl-9 pr-4 py-2 border border-slate-300 rounded-xl text-xs focus:outline-hidden focus:border-[#008F91]"
+            />
+          </div>
+
+          {opts.showSectorFilters && (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={clientFilterSector}
+                onChange={e => setClientFilterSector(e.target.value)}
+                className="px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 focus:outline-hidden bg-white"
+              >
+                <option value="ALL">All Sectors</option>
+                <option value="RETAIL_PHARMACY">Retail Pharmacy</option>
+                <option value="WHOLESALE_DISTRIBUTOR">Wholesale Distributor</option>
+                <option value="HOSPITAL_PHARMACY">Hospital Pharmacy</option>
+                <option value="SUPER_STOCKIST">Super Stockist</option>
+                <option value="MANUFACTURING">Manufacturing</option>
+              </select>
+
+              <select
+                value={clientFilterStatus}
+                onChange={e => setClientFilterStatus(e.target.value)}
+                className="px-3 py-2 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 focus:outline-hidden bg-white"
+              >
+                <option value="ALL">All Status</option>
+                <option value="ACTIVE">Active License</option>
+                <option value="TRIAL">Trial Mode (≤7d)</option>
+                <option value="EXPIRING">Expiring Soon (≤15d)</option>
+                <option value="EXPIRED">Expired</option>
+                <option value="SUSPENDED">Suspended</option>
+              </select>
+            </div>
+          )}
+        </div>
+
+        {/* RESPONSIVE PRO CARDS VIEW (Auto on Mobile/Tablet, or Optional on Desktop) */}
+        <div className={cardsWrapperClass}>
+          {filtered.length === 0 ? (
+            <div className="col-span-full p-10 text-center text-xs text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+              {opts.emptyText}
+            </div>
+          ) : (
+            filtered.map((client: any) => {
+              const daysLeft = client.daysLeft !== undefined ? client.daysLeft : 365;
+              const isExpired = client.isExpired || daysLeft <= 0;
+              const sector = getSectorMeta(client.businessType);
+              const devUsed = client.activeDevicesCount || 0;
+              const devMax = client.license?.maxDevices || 2;
+              const devPct = Math.min(100, Math.round((devUsed / Math.max(1, devMax)) * 100));
+
+              return (
+                <div
+                  key={client.id}
+                  className="bg-white rounded-2xl border border-slate-200 hover:border-[#008F91]/60 hover:shadow-md transition-all p-4 flex flex-col justify-between gap-3.5 relative"
+                >
+                  {/* Card Top */}
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h4 className="font-black text-slate-900 text-sm truncate" title={client.businessName}>
+                          {client.businessName}
+                        </h4>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          <span className="text-[10px] font-mono font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200 whitespace-nowrap">
+                            {client.tenantCode}
+                          </span>
+                          <span className="text-[11px] text-slate-500 font-medium truncate">
+                            {client.city || 'Pune'}, {client.state || 'MH'}
+                          </span>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-black whitespace-nowrap shrink-0 border ${
+                          client.status === 'ACTIVE'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : client.status === 'TRIAL'
+                            ? 'bg-blue-50 text-blue-700 border-blue-200'
+                            : 'bg-rose-50 text-rose-700 border-rose-200'
+                        }`}
+                      >
+                        {client.status}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border whitespace-nowrap ${sector.badge}`}>
+                        <span>{sector.icon}</span>
+                        <span>{sector.label}</span>
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border whitespace-nowrap ${
+                          isExpired
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : daysLeft <= 7
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        }`}
+                      >
+                        <Clock className="w-3 h-3" />
+                        <span>{isExpired ? 'Expired' : `${daysLeft}d left`}</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Owner & License Meta */}
+                  <div className="bg-slate-50/80 rounded-xl p-3 border border-slate-100 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-800 truncate">{client.ownerName || 'Store Owner'}</span>
+                      <span className="text-[10px] text-slate-500 font-mono whitespace-nowrap">{client.primaryPhone}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                      <span className="truncate">{client.primaryEmail}</span>
+                      {client.gstin && client.gstin !== 'N/A' && (
+                        <span className="font-mono text-[10px] text-slate-600 whitespace-nowrap">GST: {client.gstin}</span>
+                      )}
+                    </div>
+                    <div className="pt-1.5 border-t border-slate-200/70 flex items-center justify-between gap-2">
+                      <span className="font-bold text-[#008F91] text-[11px] truncate">
+                        {client.currentPlan?.planName || 'Enterprise Plan'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(client.license?.licenseKey || client.tenantCode, 'License Key')}
+                        className="inline-flex items-center gap-1 font-mono text-[10px] bg-white px-2 py-0.5 rounded border border-slate-200 text-slate-700 hover:border-teal-400 cursor-pointer whitespace-nowrap shrink-0"
+                        title="Copy License Key"
+                      >
+                        <span>{client.license?.licenseKey || 'NO-KEY'}</span>
+                        <Copy className="w-2.5 h-2.5 text-slate-400" />
+                      </button>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[10px] text-slate-500 font-semibold">
+                        <span>Terminals: {devUsed} / {devMax}</span>
+                        <span>{client.invoicesCount || 0} {activityNoun} • {client.medicinesCount || 0} Items</span>
+                      </div>
+                      <div className="h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                        <div className="h-full bg-[#008F91] rounded-full" style={{ width: `${devPct}%` }} />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Card Action Bar */}
+                  <div className="flex items-center justify-between gap-2 pt-1 relative">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSupportLogin(client.tenantCode || client.id)}
+                        className="px-2.5 py-1.5 bg-[#008F91] hover:bg-[#007375] text-white rounded-lg font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-2xs"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>Login</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedLicenseToExtend(client.license || { id: client.id, licenseId: client.tenantCode, tenantName: client.businessName });
+                          setIsExtendModalOpen(true);
+                        }}
+                        className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Extend</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <AdvRowActions
+                        compact
+                        onEdit={() => openAdvEdit('tenant', client)}
+                        onDelete={() => openAdvDelete('tenant', client.id, client.businessName, 'All client users, invoices, licenses, devices, and store records will be permanently deleted.')}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setOpenActionMenuId(openActionMenuId === client.id ? null : client.id)}
+                        className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 cursor-pointer"
+                        title="More Admin Actions"
+                      >
+                        <MoreVertical className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    {renderClientActionMenu(client, true)}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* DESKTOP COMPACT 5-COLUMN ENTERPRISE TABLE */}
+        <div className={tableWrapperClass}>
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="bg-slate-50/95 text-slate-600 border-b border-slate-200 text-[11px] uppercase tracking-wider">
+                <th className="py-3.5 px-4 font-bold">Client Entity &amp; Sector</th>
+                <th className="py-3.5 px-4 font-bold">Owner &amp; Compliance</th>
+                <th className="py-3.5 px-4 font-bold">Plan, License Key &amp; Usage</th>
+                <th className="py-3.5 px-4 font-bold text-center">Status &amp; Validity</th>
+                <th className="py-3.5 px-4 font-bold text-right">Pro Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="p-8 text-center text-slate-400">
+                    {opts.emptyText}
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((client: any, rowIdx: number) => {
+                  const daysLeft = client.daysLeft !== undefined ? client.daysLeft : 365;
+                  const isExpired = client.isExpired || daysLeft <= 0;
+                  const sector = getSectorMeta(client.businessType);
+                  const devUsed = client.activeDevicesCount || 0;
+                  const devMax = client.license?.maxDevices || 2;
+                  const nearBottom = rowIdx >= filtered.length - 2 && filtered.length > 2;
+
+                  return (
+                    <tr key={client.id} className="hover:bg-teal-50/25 transition-colors">
+                      {/* 1. Client Entity & Sector */}
+                      <td className="py-3.5 px-4 max-w-[260px]">
+                        <p className="font-extrabold text-slate-900 text-sm truncate" title={client.businessName}>
+                          {client.businessName}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          <span className="text-[10px] font-mono font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200 whitespace-nowrap">
+                            {client.tenantCode}
+                          </span>
+                          <span className="text-[11px] text-slate-500 font-medium whitespace-nowrap">
+                            {client.city || 'Pune'}, {client.state || 'MH'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border whitespace-nowrap ${sector.badge}`}>
+                            <span>{sector.icon}</span>
+                            <span>{sector.label}</span>
+                          </span>
+                          <span
+                            className="text-[10px] text-slate-400 font-medium truncate max-w-[140px]"
+                            title={`Onboarded by: ${client.registeredBy?.name || 'CODESSEVEN HQ'} (${client.registeredBy?.role || 'ROOT_SUPER_ADMIN'})`}
+                          >
+                            By: {client.registeredBy?.name?.includes('CODESSEVEN') ? 'CODESSEVEN HQ' : (client.registeredBy?.name || 'Admin HQ')}
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* 2. Owner & Compliance */}
+                      <td className="py-3.5 px-4 max-w-[230px]">
+                        <p className="font-bold text-slate-800 truncate">{client.ownerName || 'Dr. Pharmacist'}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5 whitespace-nowrap">📞 {client.primaryPhone || 'N/A'}</p>
+                        <p className="text-[11px] text-slate-500 truncate" title={client.primaryEmail}>✉️ {client.primaryEmail}</p>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          {client.gstin && client.gstin !== 'N/A' && (
+                            <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded whitespace-nowrap">
+                              GST: {client.gstin}
+                            </span>
+                          )}
+                          {(client.pharmacyDetails?.drugLicence20B || client.distributorDetails?.drugLicence20B) && (
+                            <span className="text-[10px] font-mono bg-teal-50 text-teal-700 px-1.5 py-0.2 rounded whitespace-nowrap">
+                              DL: {client.pharmacyDetails?.drugLicence20B || client.distributorDetails?.drugLicence20B}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* 3. Plan, Key & Activity */}
+                      <td className="py-3.5 px-4">
+                        <p className="font-bold text-[#008F91] text-xs whitespace-nowrap">
+                          {client.currentPlan?.planName || 'Enterprise Plan'}
+                        </p>
+                        <div className="mt-1 inline-flex items-center gap-1.5 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200">
+                          <span className="font-mono text-[10px] font-semibold text-slate-700 whitespace-nowrap">
+                            {client.license?.licenseKey || 'NO-KEY'}
+                          </span>
+                          {client.license?.licenseKey && (
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(client.license.licenseKey, 'License Key')}
+                              title="Copy Key"
+                              className="text-slate-400 hover:text-teal-700 cursor-pointer"
+                            >
+                              <Copy className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-[10px] text-slate-500 mt-1 font-medium whitespace-nowrap">
+                          Terminals: <strong>{devUsed}/{devMax}</strong> • <strong>{client.invoicesCount || 0}</strong> {activityNoun} • <strong>{client.medicinesCount || 0}</strong> Items
+                        </p>
+                      </td>
+
+                      {/* 4. Status & Remaining Days */}
+                      <td className="py-3.5 px-4 text-center">
+                        <div className="inline-flex flex-col items-center gap-1.5">
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-black whitespace-nowrap border ${
+                              client.status === 'ACTIVE'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : client.status === 'TRIAL'
+                                ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                : client.status === 'SUSPENDED'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                            }`}
+                          >
+                            {client.status || 'ACTIVE'}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap border ${
+                              isExpired
+                                ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                : daysLeft <= 7
+                                ? 'bg-amber-50 text-amber-900 border-amber-200'
+                                : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            }`}
+                          >
+                            <Clock className="w-3 h-3 shrink-0" />
+                            <span>{isExpired ? 'Expired' : `${daysLeft}d Left`}</span>
+                          </span>
+                          {client.license?.expiryDate && (
+                            <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                              Exp: {new Date(client.license.expiryDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* 5. Pro Single-Row Action Dock */}
+                      <td className="py-3.5 px-4 text-right">
+                        <div className="inline-flex items-center justify-end gap-1.5 relative">
+                          <button
+                            type="button"
+                            onClick={() => handleSupportLogin(client.tenantCode || client.id)}
+                            className="px-2.5 py-1.5 bg-[#008F91] hover:bg-[#007375] text-white rounded-lg font-bold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shadow-2xs"
+                            title="1-Click Login to Client Dashboard for Support"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>Login</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedLicenseToExtend(client.license || { id: client.id, licenseId: client.tenantCode, tenantName: client.businessName });
+                              setIsExtendModalOpen(true);
+                            }}
+                            className="px-2 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg font-bold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+                            title="Extend License Validity"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>Extend</span>
+                          </button>
+                          <AdvRowActions
+                            compact
+                            onEdit={() => openAdvEdit('tenant', client)}
+                            onDelete={() => openAdvDelete('tenant', client.id, client.businessName, 'All client users, invoices, licenses, devices, and store records will be permanently deleted.')}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setOpenActionMenuId(openActionMenuId === client.id ? null : client.id)}
+                            className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
+                              openActionMenuId === client.id
+                                ? 'bg-[#003F46] text-white border-[#003F46]'
+                                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                            }`}
+                            title="More Power Actions (Bill, Profile, Trial, Suspend, Reset Password)"
+                          >
+                            <MoreVertical className="w-3.5 h-3.5" />
+                          </button>
+                          {renderClientActionMenu(client, nearBottom)}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  };
+
   // ============================================================================
   // VIEW: DEDICATED SUPER ADMIN LOGIN (SEPARATE & SECURE)
   // ============================================================================
@@ -3099,350 +3760,15 @@ export const SuperAdminPortal: React.FC = () => {
         {/* ==================================================================== */}
         {/* TAB 1C: ALL CLIENT PROFILES & SUBSCRIPTION HUB                       */}
         {/* ==================================================================== */}
-        {activeTab === 'allClients' && (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-5">
-            {/* Header & Actions */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-base font-bold text-slate-900">All Client Profiles, Plans &amp; Live Licenses</h3>
-                  <span className="px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-800 text-xs font-bold border border-teal-200">
-                    {allTenants.length} Active Accounts
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 mt-1">
-                  Complete client register across India • Track current plan, validity days remaining, active POS terminals, and 1-click support impersonation.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  onClick={() => {
-                    setRegSuccessData(null);
-                    setIsRegisterClientModalOpen(true);
-                  }}
-                  className="px-3.5 py-2 bg-[#FF8A00] hover:bg-[#e67c00] text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  <span>+ Register New Client (7d Trial)</span>
-                </button>
-                <button
-                  onClick={handleExportClientsCsv}
-                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
-                  title="Export all client profiles to CSV"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Export CSV</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Quick Metrics Cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/80">
-                <span className="text-[11px] font-bold text-slate-500 uppercase">Total Clients</span>
-                <p className="text-xl font-black text-slate-900 mt-0.5">{allTenants.length}</p>
-                <span className="text-[10px] text-teal-700 font-semibold">Retail, Wholesale &amp; Combined</span>
-              </div>
-              <div className="bg-emerald-50/70 p-3 rounded-xl border border-emerald-200/80">
-                <span className="text-[11px] font-bold text-emerald-700 uppercase">Active Licenses</span>
-                <p className="text-xl font-black text-emerald-800 mt-0.5">
-                  {allTenants.filter(t => !t.isExpired && t.status === 'ACTIVE').length}
-                </p>
-                <span className="text-[10px] text-emerald-700 font-semibold">Fully Validated</span>
-              </div>
-              <div className="bg-amber-50/70 p-3 rounded-xl border border-amber-200/80">
-                <span className="text-[11px] font-bold text-amber-700 uppercase">Trials (≤7 Days)</span>
-                <p className="text-xl font-black text-amber-800 mt-0.5">
-                  {allTenants.filter(t => t.daysLeft > 0 && t.daysLeft <= 7).length}
-                </p>
-                <span className="text-[10px] text-amber-700 font-semibold">New Onboarding</span>
-              </div>
-              <div className="bg-rose-50/70 p-3 rounded-xl border border-rose-200/80">
-                <span className="text-[11px] font-bold text-rose-700 uppercase">Expiring / Expired</span>
-                <p className="text-xl font-black text-rose-800 mt-0.5">
-                  {allTenants.filter(t => t.isExpired || t.daysLeft <= 0).length}
-                </p>
-                <span className="text-[10px] text-rose-700 font-semibold">Needs Renewal</span>
-              </div>
-            </div>
-
-            {/* Filters Bar */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
-              <div className="relative flex-1 max-w-md">
-                <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Search by store name, code, owner, phone, license key..."
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 border border-slate-300 rounded-xl text-xs focus:outline-hidden focus:border-[#008F91]"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                <select
-                  value={clientFilterSector}
-                  onChange={e => setClientFilterSector(e.target.value)}
-                  className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 focus:outline-hidden"
-                >
-                  <option value="ALL">All Sectors</option>
-                  <option value="RETAIL_PHARMACY">Retail Pharmacy</option>
-                  <option value="WHOLESALE_DISTRIBUTOR">Wholesale Distributor</option>
-                  <option value="HOSPITAL_PHARMACY">Hospital Pharmacy</option>
-                  <option value="MANUFACTURING">Manufacturing</option>
-                </select>
-
-                <select
-                  value={clientFilterStatus}
-                  onChange={e => setClientFilterStatus(e.target.value)}
-                  className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 focus:outline-hidden"
-                >
-                  <option value="ALL">All Status</option>
-                  <option value="ACTIVE">Active License</option>
-                  <option value="TRIAL">Trial Mode (≤7d)</option>
-                  <option value="EXPIRING">Expiring Soon (≤15d)</option>
-                  <option value="EXPIRED">Expired</option>
-                  <option value="SUSPENDED">Suspended</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Clients Table */}
-            <div className="overflow-x-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="bg-slate-50 text-slate-700 border-b border-slate-200">
-                    <th className="py-3 px-4 font-bold">Client / Entity &amp; Sector</th>
-                    <th className="py-3 px-4 font-bold">Owner &amp; Contacts</th>
-                    <th className="py-3 px-4 font-bold">Onboarded By</th>
-                    <th className="py-3 px-4 font-bold">Plan &amp; License Key</th>
-                    <th className="py-3 px-4 font-bold text-center">Remaining Days</th>
-                    <th className="py-3 px-4 font-bold text-center">Software Activity</th>
-                    <th className="py-3 px-4 font-bold text-center">Status</th>
-                    <th className="py-3 px-4 font-bold text-right">Admin Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {allTenants
-                    .filter(t => {
-                      const matchesSearch =
-                        t.businessName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                        t.tenantCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                        (t.ownerName && t.ownerName.toLowerCase().includes(searchQuery.toLowerCase())) ||
-                        (t.primaryPhone && t.primaryPhone.includes(searchQuery)) ||
-                        (t.license?.licenseKey && t.license.licenseKey.toLowerCase().includes(searchQuery.toLowerCase())) ||
-                        (t.city && t.city.toLowerCase().includes(searchQuery.toLowerCase()));
-
-                      const matchesSector = clientFilterSector === 'ALL' || t.businessType === clientFilterSector;
-                      const matchesStatus =
-                        clientFilterStatus === 'ALL' ||
-                        (clientFilterStatus === 'ACTIVE' && !t.isExpired && t.status === 'ACTIVE') ||
-                        (clientFilterStatus === 'TRIAL' && t.daysLeft > 0 && t.daysLeft <= 7) ||
-                        (clientFilterStatus === 'EXPIRING' && t.daysLeft > 0 && t.daysLeft <= 15) ||
-                        (clientFilterStatus === 'EXPIRED' && (t.isExpired || t.daysLeft <= 0)) ||
-                        (clientFilterStatus === 'SUSPENDED' && t.status === 'SUSPENDED');
-
-                      return matchesSearch && matchesSector && matchesStatus;
-                    })
-                    .map(client => {
-                      const daysLeft = client.daysLeft;
-                      const isExpired = client.isExpired || daysLeft <= 0;
-                      return (
-                        <tr key={client.id} className="hover:bg-slate-50/80 transition-colors">
-                          <td className="py-3 px-4">
-                            <p className="font-bold text-slate-900 text-sm">{client.businessName}</p>
-                            <div className="flex items-center gap-1.5 mt-0.5">
-                              <span className="text-[10px] font-mono text-teal-800 bg-teal-50 px-1.5 py-0.2 rounded border border-teal-200">
-                                {client.tenantCode}
-                              </span>
-                              <span className="text-[10px] text-slate-500 font-medium">
-                                {client.city || 'Pune'}, {client.state || 'MH'}
-                              </span>
-                            </div>
-                            <span className="inline-block mt-1 text-[10px] font-bold text-slate-600 bg-slate-100 px-2 py-0.2 rounded">
-                              {client.businessType === 'RETAIL_PHARMACY' ? '🏪 Retail Chemist' : client.businessType === 'WHOLESALE_DISTRIBUTOR' ? '🚚 Wholesale B2B' : '🏢 Combined Enterprise'}
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <p className="font-bold text-slate-800">{client.ownerName || 'Dr. Pharmacist'}</p>
-                            <p className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
-                              <span>📞 {client.primaryPhone}</span>
-                            </p>
-                            <p className="text-[11px] text-slate-500 truncate max-w-[180px]">
-                              ✉️ {client.primaryEmail}
-                            </p>
-                            {client.gstin && client.gstin !== 'N/A' && (
-                              <p className="text-[10px] font-mono text-slate-400 mt-0.5">GSTIN: {client.gstin}</p>
-                            )}
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
-                              <User className="w-3 h-3 text-[#FF8A00]" />
-                              <span>{client.registeredBy?.name || 'Admin HQ'}</span>
-                            </span>
-                            <p className="text-[10px] font-mono text-slate-400 mt-0.5">
-                              {client.registeredBy?.role || 'ROOT_SUPER_ADMIN'}
-                            </p>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <span className="font-bold text-[#008F91] text-xs">
-                              {client.currentPlan?.planName || 'Retail Chemist Starter'}
-                            </span>
-                            <div className="mt-1 flex items-center gap-1.5">
-                              <span className="font-mono text-[10px] text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
-                                {client.license?.licenseKey || 'PH7-DEMO-KEY'}
-                              </span>
-                              {client.license?.licenseKey && (
-                                <button
-                                  onClick={() => {
-                                    navigator.clipboard.writeText(client.license.licenseKey);
-                                    setCopyFeedback('License Key copied!');
-                                    setTimeout(() => setCopyFeedback(null), 2500);
-                                  }}
-                                  title="Copy Key"
-                                  className="text-slate-400 hover:text-teal-700 cursor-pointer"
-                                >
-                                  <Copy className="w-3 h-3" />
-                                </button>
-                              )}
-                            </div>
-                            <p className="text-[10px] text-slate-400 mt-0.5">
-                              Terminals: {client.activeDevicesCount || 0} / {client.license?.maxDevices || 2}
-                            </p>
-                          </td>
-
-                          <td className="py-3 px-4 text-center">
-                            <div className="inline-flex flex-col items-center">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black shadow-2xs ${
-                                  isExpired
-                                    ? 'bg-rose-100 text-rose-800 border border-rose-300'
-                                    : daysLeft <= 7
-                                    ? 'bg-amber-100 text-amber-900 border border-amber-300 animate-pulse'
-                                    : daysLeft <= 15
-                                    ? 'bg-yellow-100 text-yellow-900 border border-yellow-300'
-                                    : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                }`}
-                              >
-                                <Clock className="w-3.5 h-3.5" />
-                                <span>{isExpired ? 'Expired' : `${daysLeft} Days Left`}</span>
-                              </span>
-                              <span className="text-[10px] text-slate-500 font-mono mt-1">
-                                Exp: {client.license?.expiryDate ? new Date(client.license.expiryDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'N/A'}
-                              </span>
-                            </div>
-                          </td>
-
-                          <td className="py-3 px-4 text-center">
-                            <p className="font-bold text-slate-900 text-xs">{client.invoicesCount || 0} Bills</p>
-                            <span className="text-[10px] text-slate-500">
-                              {client.medicinesCount || 0} Items
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4 text-center">
-                            <span
-                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                                client.status === 'ACTIVE'
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : client.status === 'SUSPENDED'
-                                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                  : 'bg-amber-50 text-amber-700 border border-amber-200'
-                              }`}
-                            >
-                              {client.status}
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                              <button
-                                onClick={() => handleSupportLogin(client.tenantCode || client.id)}
-                                className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
-                                title="1-Click Login to Client Dashboard for Support"
-                              >
-                                <ExternalLink className="w-3 h-3 text-teal-600" />
-                                <span>Login</span>
-                              </button>
-
-                              <button
-                                onClick={() => {
-                                  setSelectedLicenseToExtend(client.license || { id: client.id, licenseId: client.tenantCode, tenantName: client.businessName });
-                                  setIsExtendModalOpen(true);
-                                }}
-                                className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
-                                title="Extend License Validity Days"
-                              >
-                                <Plus className="w-3 h-3 text-emerald-600" />
-                                <span>Extend</span>
-                              </button>
-
-                              <button
-                                onClick={() => {
-                                  setSelectedTenantForInvoice(client);
-                                  setIsInvoiceModalOpen(true);
-                                }}
-                                className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-[#FF8A00] border border-amber-200 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
-                                title="View SaaS Subscription Tax Invoice / Provisioning Receipt"
-                              >
-                                <FileText className="w-3 h-3 text-[#FF8A00]" />
-                                <span>Bill</span>
-                              </button>
-
-                              <button
-                                onClick={() => setSelectedClientForProfile(client)}
-                                className="px-2 py-1 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg font-bold text-[11px] transition-colors cursor-pointer"
-                              >
-                                Profile
-                              </button>
-
-                              <button
-                                onClick={() => handleTrialControl(client.id, 'EXTEND', 7)}
-                                className="px-1.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg font-bold text-[10px] transition-colors cursor-pointer"
-                                title="Extend trial by 7 days"
-                              >
-                                +7d Trial
-                              </button>
-
-                              <button
-                                onClick={() => handleTrialControl(client.id, 'REVOKE')}
-                                className="px-1.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold text-[10px] transition-colors cursor-pointer"
-                                title="Revoke trial and enforce Read-Only mode"
-                              >
-                                Revoke
-                              </button>
-
-                              <button
-                                onClick={() => handleToggleTenant(client.id, client.status)}
-                                className={`px-2 py-1 rounded-lg font-bold text-[11px] border transition-colors cursor-pointer ${
-                                  client.status === 'ACTIVE'
-                                    ? 'text-rose-600 hover:bg-rose-50 border-rose-200'
-                                    : 'text-emerald-600 hover:bg-emerald-50 border-emerald-200'
-                                }`}
-                                title={client.status === 'ACTIVE' ? 'Suspend Account' : 'Activate Account'}
-                              >
-                                {client.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
-                              </button>
-
-                              <AdvRowActions
-                                compact
-                                onEdit={() => openAdvEdit('tenant', client)}
-                                onDelete={() => openAdvDelete('tenant', client.id, client.businessName, 'All client users, invoices, licenses, devices, and store records will be permanently deleted.')}
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
+        {activeTab === 'allClients' && renderAdvClientDirectory({
+          title: 'All Client Profiles, Plans & Live Licenses',
+          subtitle: 'Complete multi-device client register across India • Real-time validity, terminals, compliance & 1-click impersonation.',
+          badgeText: `${allTenants.length} Active Accounts`,
+          items: allTenants,
+          emptyText: 'No client accounts match your search or filters.',
+          activityNoun: 'Bills',
+          showSectorFilters: true
+        })}
 
         {/* TRIAL APPLICATIONS & APPROVAL DESK */}
         {activeTab === 'trialApplications' && (
@@ -3692,1227 +4018,55 @@ export const SuperAdminPortal: React.FC = () => {
           </div>
         )}
 
-        {activeTab === 'pharmacies' && (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Pharmacy Customers &amp; Multi-Tenant Control</h3>
-                <p className="text-xs text-slate-500">
-                  Manage registered pharmacy accounts, enforce account suspensions, and oversee drug licenses.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="relative">
-                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-                  <input
-                    type="text"
-                    placeholder="Search by store name, code, owner..."
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    className="pl-9 pr-4 py-1.5 border border-slate-300 rounded-xl text-xs focus:outline-hidden focus:border-[#008F91] w-64"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                    <th className="py-3 px-4 font-bold">Pharmacy &amp; Code</th>
-                    <th className="py-3 px-4 font-bold">Owner &amp; Contacts</th>
-                    <th className="py-3 px-4 font-bold">Onboarded By</th>
-                    <th className="py-3 px-4 font-bold">Drug Licence 20B/21B</th>
-                    <th className="py-3 px-4 font-bold">Plan &amp; License</th>
-                    <th className="py-3 px-4 font-bold text-center">Validity (Days Remaining)</th>
-                    <th className="py-3 px-4 font-bold text-center">Terminals</th>
-                    <th className="py-3 px-4 font-bold text-center">Status</th>
-                    <th className="py-3 px-4 font-bold text-right">Super Admin Authority Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {pharmacies
-                    .filter(p =>
-                      p.businessName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      p.tenantCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                      p.ownerName.toLowerCase().includes(searchQuery.toLowerCase())
-                    )
-                    .map(tenant => (
-                      <tr key={tenant.id} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="py-3 px-4">
-                          <p className="font-bold text-slate-900">{tenant.businessName}</p>
-                          <span className="text-[10px] font-mono text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200">
-                            {tenant.tenantCode}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4">
-                          <p className="font-semibold text-slate-800">{tenant.ownerName}</p>
-                          <p className="text-[11px] text-slate-500">{tenant.primaryEmail}</p>
-                          <p className="text-[11px] text-slate-500">{tenant.primaryPhone}</p>
-                        </td>
-                        <td className="py-3 px-4">
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
-                            <User className="w-3 h-3 text-[#FF8A00]" />
-                            <span>{tenant.registeredBy?.name || 'Admin HQ'}</span>
-                          </span>
-                          <p className="text-[10px] font-mono text-slate-400 mt-0.5">
-                            {tenant.registeredBy?.role || 'ROOT_SUPER_ADMIN'}
-                          </p>
-                        </td>
-                        <td className="py-3 px-4">
-                          <p className="font-mono text-slate-700">{tenant.pharmacyDetails?.drugLicence20B || 'MH-MZ4-20B-ACTIVE'}</p>
-                          <p className="text-[10px] text-slate-400 font-mono">GSTIN: {tenant.pharmacyDetails?.gstin || '27AABCA1234D1Z5'}</p>
-                        </td>
-                        <td className="py-3 px-4">
-                          <span className="font-bold text-[#008F91]">{tenant.currentPlan?.planName || tenant.license?.planCode || 'Standard Plan'}</span>
-                          <div className="mt-0.5 flex items-center gap-1.5">
-                            <span className="text-[10px] font-mono text-slate-600 bg-slate-100 px-1.5 py-0.2 rounded border border-slate-200">
-                              {tenant.license?.licenseKey || 'N/A'}
-                            </span>
-                            {tenant.license?.licenseKey && (
-                              <button
-                                onClick={() => {
-                                  navigator.clipboard.writeText(tenant.license.licenseKey);
-                                  setCopyFeedback('License Key copied!');
-                                  setTimeout(() => setCopyFeedback(null), 2500);
-                                }}
-                                title="Copy License Key"
-                                className="text-slate-400 hover:text-teal-700 cursor-pointer"
-                              >
-                                <Copy className="w-3 h-3" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                              (tenant.daysLeft || 358) > 15
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : (tenant.daysLeft || 0) > 0
-                                ? 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse'
-                                : 'bg-rose-50 text-rose-700 border border-rose-200'
-                            }`}
-                          >
-                            <Clock className="w-3 h-3" />
-                            <span>{(tenant.daysLeft !== undefined ? tenant.daysLeft : 358) > 0 ? `${tenant.daysLeft !== undefined ? tenant.daysLeft : 358}d left` : 'Expired'}</span>
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <span className="px-2 py-0.5 rounded-full font-bold text-[11px] bg-slate-100 text-slate-700">
-                            {tenant.activeDevicesCount || 1} / {tenant.license?.maxDevices || 2}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <span
-                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                              tenant.status === 'ACTIVE'
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : tenant.status === 'TRIAL'
-                                ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                                : tenant.status === 'SUSPENDED'
-                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                : 'bg-amber-50 text-amber-700 border border-amber-200'
-                            }`}
-                          >
-                            {tenant.status}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                            <button
-                              onClick={() => handleSupportLogin(tenant.tenantCode || tenant.id)}
-                              className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded font-semibold text-[11px] flex items-center gap-1 cursor-pointer"
-                              title="1-Click Login as Client for Support"
-                            >
-                              <ExternalLink className="w-3 h-3 text-teal-600" />
-                              <span>Login</span>
-                            </button>
-                            <button
-                              onClick={() => {
-                                setSelectedLicenseToExtend(tenant.license || { id: tenant.id, licenseId: tenant.tenantCode, tenantName: tenant.businessName });
-                                setIsExtendModalOpen(true);
-                              }}
-                              className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded font-semibold text-[11px] flex items-center gap-1 cursor-pointer"
-                              title="Extend License Duration"
-                            >
-                              <Plus className="w-3 h-3 text-emerald-600" />
-                              <span>Extend</span>
-                            </button>
-                            {tenant.status === 'ACTIVE' || tenant.status === 'TRIAL' ? (
-                              <button
-                                onClick={() => handleChangePharmacyStatus(tenant.id, 'SUSPENDED')}
-                                className="px-2 py-1 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded font-semibold text-[11px] cursor-pointer"
-                              >
-                                Suspend
-                              </button>
-                            ) : (
-                              <button
-                                onClick={() => handleChangePharmacyStatus(tenant.id, 'ACTIVE')}
-                                className="px-2 py-1 text-emerald-600 hover:bg-emerald-50 border border-emerald-200 rounded font-semibold text-[11px] cursor-pointer"
-                              >
-                                Activate
-                              </button>
-                            )}
-                            <button
-                              onClick={() => handleResetPharmacyPassword(tenant.id)}
-                              className="px-2 py-1 text-slate-700 hover:bg-slate-100 border border-slate-200 rounded font-semibold text-[11px] cursor-pointer"
-                              title="Reset Pharmacy Master Password"
-                            >
-                              Reset Pass
-                            </button>
-                            <button
-                              onClick={() => {
-                                setSelectedTenantForInvoice(tenant);
-                                setIsInvoiceModalOpen(true);
-                              }}
-                              className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-[#FF8A00] border border-amber-200 rounded font-semibold text-[11px] flex items-center gap-1 cursor-pointer"
-                              title="View SaaS Subscription Tax Invoice / Receipt"
-                            >
-                              <FileText className="w-3 h-3 text-[#FF8A00]" />
-                              <span>Bill</span>
-                            </button>
-                            <button
-                              onClick={() => setSelectedPharmacyForDetail(tenant)}
-                              className="px-2 py-1 text-teal-700 hover:bg-teal-50 border border-teal-200 rounded font-semibold text-[11px] cursor-pointer"
-                            >
-                              Details
-                            </button>
-                            <AdvRowActions
-                              compact
-                              onEdit={() => openAdvEdit('tenant', tenant)}
-                              onDelete={() => openAdvDelete('tenant', tenant.id, tenant.businessName, 'All pharmacy store records, users, and invoices will be permanently deleted.')}
-                            />
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* ==================================================================== */}
-        {/* TAB 2B: WHOLESALE B2B CLIENT MANAGEMENT                             */}
-        {/* ==================================================================== */}
-        {activeTab === 'distributors' && (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-base font-bold text-slate-900">Wholesale B2B Clients &amp; Commercial Distributorships</h3>
-                  <span className="px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold border border-blue-200">
-                    {distributors.length} Registered Wholesalers
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 mt-1">
-                  National wholesale pharma network, bulk case billing, PTR/PTS pricing rules, drug licenses (Forms 20B/21B), and 1-click support access.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="relative">
-                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-                  <input
-                    type="text"
-                    placeholder="Search wholesale clients, distributor, code..."
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    className="pl-9 pr-4 py-1.5 border border-slate-300 rounded-xl text-xs focus:outline-hidden focus:border-[#008F91] w-64"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                  <tr>
-                    <th className="py-3 px-4 font-bold">Wholesale Enterprise &amp; Code</th>
-                    <th className="py-3 px-4 font-bold">Managing Director &amp; Contact</th>
-                    <th className="py-3 px-4 font-bold">Onboarded By</th>
-                    <th className="py-3 px-4 font-bold">Drug Licenses (20B/21B)</th>
-                    <th className="py-3 px-4 font-bold">Subscription Plan &amp; Key</th>
-                    <th className="py-3 px-4 font-bold text-center">Validity (Days Remaining)</th>
-                    <th className="py-3 px-4 font-bold text-center">Dispatches</th>
-                    <th className="py-3 px-4 font-bold text-center">Status</th>
-                    <th className="py-3 px-4 font-bold text-right">Super Admin Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {distributors
-                    .filter(c => {
-                      if (!searchQuery) return true;
-                      const q = searchQuery.toLowerCase();
-                      return (
-                        c.businessName?.toLowerCase().includes(q) ||
-                        c.tenantCode?.toLowerCase().includes(q) ||
-                        c.ownerName?.toLowerCase().includes(q) ||
-                        c.primaryPhone?.includes(q) ||
-                        c.city?.toLowerCase().includes(q)
-                      );
-                    })
-                    .map((client: any) => {
-                      const daysLeft = client.daysLeft !== undefined ? client.daysLeft : 365;
-                      const isExpired = client.isExpired || daysLeft <= 0;
-                      return (
-                        <tr key={client.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-slate-900 text-xs block">{client.businessName}</span>
-                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-blue-50 text-blue-700 border border-blue-200 uppercase">
-                                Wholesale B2B
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2 mt-0.5">
-                              <span className="font-mono text-[10px] text-teal-800 font-semibold bg-teal-50 px-1.5 py-0.2 rounded border border-teal-200">
-                                {client.tenantCode}
-                              </span>
-                              <span className="text-[11px] text-slate-500 font-medium">
-                                {client.city || 'Pune'}, {client.state || 'Maharashtra'}
-                              </span>
-                            </div>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <p className="font-medium text-slate-900 text-xs">{client.ownerName || 'Managing Director'}</p>
-                            <p className="text-[11px] text-slate-500 font-mono">{client.primaryPhone}</p>
-                            <p className="text-[10px] text-slate-400 truncate max-w-[160px]">{client.primaryEmail}</p>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
-                              <User className="w-3 h-3 text-[#FF8A00]" />
-                              <span>{client.registeredBy?.name || 'Admin HQ'}</span>
-                            </span>
-                            <p className="text-[10px] font-mono text-slate-400 mt-0.5">
-                              {client.registeredBy?.role || 'ROOT_SUPER_ADMIN'}
-                            </p>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <p className="font-mono text-slate-700">{client.distributorDetails?.drugLicence20B || 'MH-MZ4-20B-WHOLESALE'}</p>
-                            <p className="text-[10px] text-slate-400 font-mono">GSTIN: {client.gstin || '27AABCJ4455K1Z1'}</p>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <span className="px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-md font-bold text-[10px] inline-block">
-                              {client.currentPlan?.planName || 'B2B Wholesale Distributor Suite'}
-                            </span>
-                            <div className="flex items-center gap-1.5 mt-1">
-                              <span className="font-mono text-[10px] font-semibold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
-                                {client.license?.licenseKey || 'PH7-WHOL-2026-ACTIVE'}
-                              </span>
-                              {client.license?.licenseKey && (
-                                <button
-                                  onClick={() => {
-                                    navigator.clipboard.writeText(client.license.licenseKey);
-                                    setCopyFeedback('License Key copied to clipboard!');
-                                    setTimeout(() => setCopyFeedback(null), 2500);
-                                  }}
-                                  title="Copy License Key"
-                                  className="text-slate-400 hover:text-teal-700 cursor-pointer"
-                                >
-                                  <Copy className="w-3 h-3" />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-
-                          <td className="py-3 px-4 text-center">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                                !isExpired && daysLeft > 15
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : !isExpired && daysLeft > 0
-                                  ? 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse'
-                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
-                              }`}
-                            >
-                              <Clock className="w-3 h-3" />
-                              <span>{isExpired ? 'Expired' : `${daysLeft}d left`}</span>
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4 text-center">
-                            <span className="font-bold text-slate-900">{client.invoicesCount || 0} Invoices</span>
-                            <span className="text-[10px] text-slate-400 block">{client.activeDevicesCount || 1} Terminals</span>
-                          </td>
-
-                          <td className="py-3 px-4 text-center">
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                client.status === 'ACTIVE'
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
-                              }`}
-                            >
-                              {client.status || 'ACTIVE'}
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                              <button
-                                onClick={() => handleSupportLogin(client.tenantCode || client.id)}
-                                className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded font-bold text-[11px] flex items-center gap-1 cursor-pointer"
-                                title="1-Click Login to Wholesale B2B ERP for Support"
-                              >
-                                <ExternalLink className="w-3 h-3 text-teal-600" />
-                                <span>Login</span>
-                              </button>
-                              <button
-                                onClick={() => {
-                                  setSelectedLicenseToExtend(client.license || { id: client.id, licenseId: client.tenantCode, tenantName: client.businessName });
-                                  setIsExtendModalOpen(true);
-                                }}
-                                className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded font-bold text-[11px] flex items-center gap-1 cursor-pointer"
-                                title="Extend License Duration"
-                              >
-                                <Plus className="w-3 h-3 text-emerald-600" />
-                                <span>Extend</span>
-                              </button>
-                              <button
-                                onClick={() => {
-                                  setSelectedTenantForInvoice(client);
-                                  setIsInvoiceModalOpen(true);
-                                }}
-                                className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-[#FF8A00] border border-amber-200 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
-                                title="View SaaS Subscription Tax Invoice / Receipt"
-                              >
-                                <FileText className="w-3 h-3 text-[#FF8A00]" />
-                                <span>Bill</span>
-                              </button>
-                              <button
-                                onClick={() => setSelectedClientForProfile(client)}
-                                className="px-2 py-1 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded font-bold text-[11px] cursor-pointer"
-                              >
-                                Profile
-                              </button>
-                              <button
-                                onClick={() => handleToggleTenant(client.id, client.status || 'ACTIVE')}
-                                className="px-2 py-1 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded font-bold text-[11px] cursor-pointer"
-                              >
-                                Suspend
-                              </button>
-                              <button
-                                onClick={() => handleResetPharmacyPassword(client.id)}
-                                className="px-2 py-1 text-slate-700 hover:bg-slate-100 border border-slate-200 rounded font-bold text-[11px] cursor-pointer"
-                              >
-                                Reset Pass
-                              </button>
-                              <AdvRowActions
-                                compact
-                                onEdit={() => openAdvEdit('tenant', client)}
-                                onDelete={() => openAdvDelete('tenant', client.id, client.businessName, 'All distributor records, users, and licenses will be permanently deleted.')}
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* ==================================================================== */}
-        {/* TAB 2C: HOSPITAL PHARMACY CLIENTS                                    */}
-        {/* ==================================================================== */}
-        {activeTab === 'hospitals' && (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-base font-bold text-slate-900">Hospital Pharmacy Clients (IPD / OPD)</h3>
-                  <span className="px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 text-xs font-bold border border-rose-200">
-                    {hospitals.length} Registered Hospitals
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 mt-1">
-                  Active hospital IPD/OPD pharmacy client accounts, ward indents, emergency crash carts, subscription plans, and 1-click support access.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="relative">
-                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-                  <input
-                    type="text"
-                    placeholder="Search hospital clients, doctor, code..."
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    className="pl-9 pr-4 py-1.5 border border-slate-300 rounded-xl text-xs focus:outline-hidden focus:border-[#008F91] w-64"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                  <tr>
-                    <th className="py-3 px-4 font-bold">Hospital Client</th>
-                    <th className="py-3 px-4 font-bold">Medical Director &amp; Contact</th>
-                    <th className="py-3 px-4 font-bold">Onboarded By</th>
-                    <th className="py-3 px-4 font-bold">Subscription Plan</th>
-                    <th className="py-3 px-4 font-bold">License Key</th>
-                    <th className="py-3 px-4 font-bold text-center">Validity</th>
-                    <th className="py-3 px-4 font-bold text-center">Usage (Indents)</th>
-                    <th className="py-3 px-4 font-bold text-center">Status</th>
-                    <th className="py-3 px-4 font-bold text-right">Super Admin Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {hospitals
-                    .filter(c => {
-                      if (!searchQuery) return true;
-                      const q = searchQuery.toLowerCase();
-                      return (
-                        c.businessName?.toLowerCase().includes(q) ||
-                        c.tenantCode?.toLowerCase().includes(q) ||
-                        c.ownerName?.toLowerCase().includes(q) ||
-                        c.primaryPhone?.includes(q) ||
-                        c.city?.toLowerCase().includes(q)
-                      );
-                    })
-                    .map((client: any) => {
-                      const daysLeft = client.daysLeft !== undefined ? client.daysLeft : 365;
-                      return (
-                        <tr key={client.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-slate-900 text-xs block">{client.businessName}</span>
-                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-50 text-rose-700 border border-rose-200 uppercase">
-                                Hospital IPD/OPD
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2 mt-0.5">
-                              <span className="font-mono text-[10px] text-teal-800 font-semibold bg-teal-50 px-1.5 py-0.2 rounded border border-teal-200">
-                                {client.tenantCode}
-                              </span>
-                              <span className="text-[11px] text-slate-500 font-medium">
-                                {client.city || 'Pune'}, {client.state || 'Maharashtra'}
-                              </span>
-                            </div>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <p className="font-medium text-slate-900 text-xs">{client.ownerName || 'Medical Superintendent'}</p>
-                            <p className="text-[11px] text-slate-500 font-mono">{client.primaryPhone}</p>
-                            <p className="text-[10px] text-slate-400 truncate max-w-[160px]">{client.primaryEmail}</p>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
-                              <User className="w-3 h-3 text-[#FF8A00]" />
-                              <span>{client.registeredBy?.name || 'Admin HQ'}</span>
-                            </span>
-                            <p className="text-[10px] font-mono text-slate-400 mt-0.5">
-                              {client.registeredBy?.role || 'ROOT_SUPER_ADMIN'}
-                            </p>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <span className="px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-md font-bold text-[10px] inline-block">
-                              {client.currentPlan?.planName || 'Hospital Pharmacy Enterprise'}
-                            </span>
-                            <span className="text-[10px] text-slate-400 block mt-0.5">
-                              GST: {client.gstin || '27AAACH0123M1Z8'}
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono text-xs font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
-                                {client.license?.licenseKey || 'PH7-HOS-2026-7K2D'}
-                              </span>
-                              {client.license?.licenseKey && (
-                                <button
-                                  onClick={() => {
-                                    navigator.clipboard.writeText(client.license.licenseKey);
-                                    setCopyFeedback('License Key copied to clipboard!');
-                                    setTimeout(() => setCopyFeedback(null), 2500);
-                                  }}
-                                  title="Copy License Key"
-                                  className="text-slate-400 hover:text-teal-700 cursor-pointer p-0.5"
-                                >
-                                  <Copy className="w-3 h-3" />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-
-                          <td className="py-3 px-4 text-center">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                                daysLeft > 15
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : daysLeft > 0
-                                  ? 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse'
-                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
-                              }`}
-                            >
-                              <Clock className="w-3 h-3" />
-                              <span>{daysLeft > 0 ? `${daysLeft}d left` : 'Expired'}</span>
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4 text-center">
-                            <p className="font-bold text-slate-900 text-xs">{client.invoicesCount || 0} Indents</p>
-                            <span className="text-[10px] text-slate-500 font-medium">
-                              {client.medicinesCount || 0} Drugs
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4 text-center">
-                            <span
-                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                                client.status === 'ACTIVE'
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : client.status === 'TRIAL'
-                                  ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                                  : client.status === 'SUSPENDED'
-                                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                  : 'bg-amber-50 text-amber-700 border border-amber-200'
-                              }`}
-                            >
-                              {client.status}
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                              <button
-                                onClick={() => handleSupportLogin(client.tenantCode || client.id)}
-                                className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
-                                title="1-Click Login to Client Hospital Dashboard for Support"
-                              >
-                                <ExternalLink className="w-3 h-3 text-teal-600" />
-                                <span>Login</span>
-                              </button>
-
-                              <button
-                                onClick={() => {
-                                  setSelectedLicenseToExtend(client.license || { id: client.id, licenseId: client.tenantCode, tenantName: client.businessName });
-                                  setIsExtendModalOpen(true);
-                                }}
-                                className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
-                                title="Extend License Validity Days"
-                              >
-                                <Plus className="w-3 h-3 text-emerald-600" />
-                                <span>Extend</span>
-                              </button>
-
-                              <button
-                                onClick={() => {
-                                  setSelectedTenantForInvoice(client);
-                                  setIsInvoiceModalOpen(true);
-                                }}
-                                className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-[#FF8A00] border border-amber-200 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
-                                title="View SaaS Subscription Tax Invoice / Provisioning Receipt"
-                              >
-                                <FileText className="w-3 h-3 text-[#FF8A00]" />
-                                <span>Bill</span>
-                              </button>
-
-                              <button
-                                onClick={() => setSelectedClientForProfile(client)}
-                                className="px-2 py-1 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg font-bold text-[11px] transition-colors cursor-pointer"
-                              >
-                                Profile
-                              </button>
-
-                              <button
-                                onClick={() => handleTrialControl(client.id, 'EXTEND', 7)}
-                                className="px-1.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg font-bold text-[10px] transition-colors cursor-pointer"
-                                title="Extend trial by 7 days"
-                              >
-                                +7d Trial
-                              </button>
-
-                              <button
-                                onClick={() => handleTrialControl(client.id, 'REVOKE')}
-                                className="px-1.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold text-[10px] transition-colors cursor-pointer"
-                                title="Revoke trial and enforce Read-Only mode"
-                              >
-                                Revoke
-                              </button>
-
-                              <button
-                                onClick={() => handleToggleTenant(client.id, client.status)}
-                                className={`px-2 py-1 rounded-lg font-bold text-[11px] border transition-colors cursor-pointer ${
-                                  client.status === 'ACTIVE'
-                                    ? 'text-rose-600 hover:bg-rose-50 border-rose-200'
-                                    : 'text-emerald-600 hover:bg-emerald-50 border-emerald-200'
-                                }`}
-                                title={client.status === 'ACTIVE' ? 'Suspend Account' : 'Activate Account'}
-                              >
-                                {client.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
-                              </button>
-
-                              <button
-                                onClick={() => handleResetPharmacyPassword(client.id)}
-                                className="px-2 py-1 text-slate-700 hover:bg-slate-100 border border-slate-200 rounded-lg font-bold text-[11px] transition-colors cursor-pointer"
-                                title="Reset Master Password"
-                              >
-                                Reset Pass
-                              </button>
-                              <AdvRowActions
-                                compact
-                                onEdit={() => openAdvEdit('tenant', client)}
-                                onDelete={() => openAdvDelete('tenant', client.id, client.businessName, 'All client records, licenses, and users will be permanently deleted.')}
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  {hospitals.length === 0 && (
-                    <tr>
-                      <td colSpan={8} className="p-8 text-center text-slate-400">
-                        No hospital pharmacy clients registered yet.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* ==================================================================== */}
-        {/* TAB 2D: SUPER STOCKIST & C&F CLIENTS                                 */}
-        {/* ==================================================================== */}
-        {activeTab === 'stockists' && (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-base font-bold text-slate-900">Super Stockist &amp; C&amp;F Depot Clients</h3>
-                  <span className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-200">
-                    {stockists.length} Registered Super Stockists
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 mt-1">
-                  Active Super Stockist &amp; C&amp;F forwarding depots, bulk allocations, regional supply hubs, subscription plans, and 1-click support access.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="relative">
-                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-                  <input
-                    type="text"
-                    placeholder="Search stockist clients, owner, code..."
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    className="pl-9 pr-4 py-1.5 border border-slate-300 rounded-xl text-xs focus:outline-hidden focus:border-[#008F91] w-64"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                  <tr>
-                    <th className="py-3 px-4 font-bold">Stockist / C&amp;F Depot</th>
-                    <th className="py-3 px-4 font-bold">Managing Director &amp; Contact</th>
-                    <th className="py-3 px-4 font-bold">Onboarded By</th>
-                    <th className="py-3 px-4 font-bold">Subscription Plan</th>
-                    <th className="py-3 px-4 font-bold">License Key</th>
-                    <th className="py-3 px-4 font-bold text-center">Validity</th>
-                    <th className="py-3 px-4 font-bold text-center">Usage (Dispatches)</th>
-                    <th className="py-3 px-4 font-bold text-center">Status</th>
-                    <th className="py-3 px-4 font-bold text-right">Super Admin Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {stockists
-                    .filter(c => {
-                      if (!searchQuery) return true;
-                      const q = searchQuery.toLowerCase();
-                      return (
-                        c.businessName?.toLowerCase().includes(q) ||
-                        c.tenantCode?.toLowerCase().includes(q) ||
-                        c.ownerName?.toLowerCase().includes(q) ||
-                        c.primaryPhone?.includes(q) ||
-                        c.city?.toLowerCase().includes(q)
-                      );
-                    })
-                    .map((client: any) => {
-                      const daysLeft = client.daysLeft !== undefined ? client.daysLeft : 365;
-                      return (
-                        <tr key={client.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-slate-900 text-xs block">{client.businessName}</span>
-                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 uppercase">
-                                Super Stockist
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2 mt-0.5">
-                              <span className="font-mono text-[10px] text-teal-800 font-semibold bg-teal-50 px-1.5 py-0.2 rounded border border-teal-200">
-                                {client.tenantCode}
-                              </span>
-                              <span className="text-[11px] text-slate-500 font-medium">
-                                {client.city || 'Pune'}, {client.state || 'Maharashtra'}
-                              </span>
-                            </div>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <p className="font-medium text-slate-900 text-xs">{client.ownerName || 'Managing Director'}</p>
-                            <p className="text-[11px] text-slate-500 font-mono">{client.primaryPhone}</p>
-                            <p className="text-[10px] text-slate-400 truncate max-w-[160px]">{client.primaryEmail}</p>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
-                              <User className="w-3 h-3 text-[#FF8A00]" />
-                              <span>{client.registeredBy?.name || 'Admin HQ'}</span>
-                            </span>
-                            <p className="text-[10px] font-mono text-slate-400 mt-0.5">
-                              {client.registeredBy?.role || 'ROOT_SUPER_ADMIN'}
-                            </p>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-md font-bold text-[10px] inline-block">
-                              {client.currentPlan?.planName || 'Super Stockist C&F Suite'}
-                            </span>
-                            <span className="text-[10px] text-slate-400 block mt-0.5">
-                              GST: {client.gstin || '27AAACS0123M1Z8'}
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono text-xs font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
-                                {client.license?.licenseKey || 'PH7-STK-2026-3N8P'}
-                              </span>
-                              {client.license?.licenseKey && (
-                                <button
-                                  onClick={() => {
-                                    navigator.clipboard.writeText(client.license.licenseKey);
-                                    setCopyFeedback('License Key copied to clipboard!');
-                                    setTimeout(() => setCopyFeedback(null), 2500);
-                                  }}
-                                  title="Copy License Key"
-                                  className="text-slate-400 hover:text-teal-700 cursor-pointer p-0.5"
-                                >
-                                  <Copy className="w-3 h-3" />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-
-                          <td className="py-3 px-4 text-center">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                                daysLeft > 15
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : daysLeft > 0
-                                  ? 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse'
-                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
-                              }`}
-                            >
-                              <Clock className="w-3 h-3" />
-                              <span>{daysLeft > 0 ? `${daysLeft}d left` : 'Expired'}</span>
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4 text-center">
-                            <p className="font-bold text-slate-900 text-xs">{client.invoicesCount || 0} Dispatches</p>
-                            <span className="text-[10px] text-slate-500 font-medium">
-                              {client.medicinesCount || 0} Batches
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4 text-center">
-                            <span
-                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                                client.status === 'ACTIVE'
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : client.status === 'TRIAL'
-                                  ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                                  : client.status === 'SUSPENDED'
-                                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                  : 'bg-amber-50 text-amber-700 border border-amber-200'
-                              }`}
-                            >
-                              {client.status}
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                              <button
-                                onClick={() => handleSupportLogin(client.tenantCode || client.id)}
-                                className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
-                                title="1-Click Login to Client Super Stockist Dashboard for Support"
-                              >
-                                <ExternalLink className="w-3 h-3 text-teal-600" />
-                                <span>Login</span>
-                              </button>
-
-                              <button
-                                onClick={() => {
-                                  setSelectedLicenseToExtend(client.license || { id: client.id, licenseId: client.tenantCode, tenantName: client.businessName });
-                                  setIsExtendModalOpen(true);
-                                }}
-                                className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
-                                title="Extend License Validity Days"
-                              >
-                                <Plus className="w-3 h-3 text-emerald-600" />
-                                <span>Extend</span>
-                              </button>
-
-                              <button
-                                onClick={() => {
-                                  setSelectedTenantForInvoice(client);
-                                  setIsInvoiceModalOpen(true);
-                                }}
-                                className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-[#FF8A00] border border-amber-200 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
-                                title="View SaaS Subscription Tax Invoice / Provisioning Receipt"
-                              >
-                                <FileText className="w-3 h-3 text-[#FF8A00]" />
-                                <span>Bill</span>
-                              </button>
-
-                              <button
-                                onClick={() => setSelectedClientForProfile(client)}
-                                className="px-2 py-1 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg font-bold text-[11px] transition-colors cursor-pointer"
-                              >
-                                Profile
-                              </button>
-
-                              <button
-                                onClick={() => handleTrialControl(client.id, 'EXTEND', 7)}
-                                className="px-1.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg font-bold text-[10px] transition-colors cursor-pointer"
-                                title="Extend trial by 7 days"
-                              >
-                                +7d Trial
-                              </button>
-
-                              <button
-                                onClick={() => handleTrialControl(client.id, 'REVOKE')}
-                                className="px-1.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold text-[10px] transition-colors cursor-pointer"
-                                title="Revoke trial and enforce Read-Only mode"
-                              >
-                                Revoke
-                              </button>
-
-                              <button
-                                onClick={() => handleToggleTenant(client.id, client.status)}
-                                className={`px-2 py-1 rounded-lg font-bold text-[11px] border transition-colors cursor-pointer ${
-                                  client.status === 'ACTIVE'
-                                    ? 'text-rose-600 hover:bg-rose-50 border-rose-200'
-                                    : 'text-emerald-600 hover:bg-emerald-50 border-emerald-200'
-                                }`}
-                                title={client.status === 'ACTIVE' ? 'Suspend Account' : 'Activate Account'}
-                              >
-                                {client.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
-                              </button>
-
-                              <button
-                                onClick={() => handleResetPharmacyPassword(client.id)}
-                                className="px-2 py-1 text-slate-700 hover:bg-slate-100 border border-slate-200 rounded-lg font-bold text-[11px] transition-colors cursor-pointer"
-                                title="Reset Master Password"
-                              >
-                                Reset Pass
-                              </button>
-                              <AdvRowActions
-                                compact
-                                onEdit={() => openAdvEdit('tenant', client)}
-                                onDelete={() => openAdvDelete('tenant', client.id, client.businessName, 'All client records, licenses, and users will be permanently deleted.')}
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  {stockists.length === 0 && (
-                    <tr>
-                      <td colSpan={8} className="p-8 text-center text-slate-400">
-                        No super stockist clients registered yet.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* ==================================================================== */}
-        {/* TAB 2E: PHARMA MANUFACTURING CLIENTS                                 */}
-        {/* ==================================================================== */}
-        {activeTab === 'manufacturing' && (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-base font-bold text-slate-900">Pharma Manufacturing Clients</h3>
-                  <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 text-xs font-bold border border-amber-200">
-                    {manufacturingList.length} Registered Plants
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 mt-1">
-                  Active pharmaceutical manufacturing plants, batch production records (BMR/BPR), QA release suites, subscription plans, and 1-click support access.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="relative">
-                  <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-                  <input
-                    type="text"
-                    placeholder="Search manufacturing plants, director, code..."
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    className="pl-9 pr-4 py-1.5 border border-slate-300 rounded-xl text-xs focus:outline-hidden focus:border-[#008F91] w-64"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                  <tr>
-                    <th className="py-3 px-4 font-bold">Manufacturing Plant</th>
-                    <th className="py-3 px-4 font-bold">Plant Head &amp; Contact</th>
-                    <th className="py-3 px-4 font-bold">Onboarded By</th>
-                    <th className="py-3 px-4 font-bold">Subscription Plan</th>
-                    <th className="py-3 px-4 font-bold">License Key</th>
-                    <th className="py-3 px-4 font-bold text-center">Validity</th>
-                    <th className="py-3 px-4 font-bold text-center">Usage (Batches)</th>
-                    <th className="py-3 px-4 font-bold text-center">Status</th>
-                    <th className="py-3 px-4 font-bold text-right">Super Admin Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {manufacturingList
-                    .filter(c => {
-                      if (!searchQuery) return true;
-                      const q = searchQuery.toLowerCase();
-                      return (
-                        c.businessName?.toLowerCase().includes(q) ||
-                        c.tenantCode?.toLowerCase().includes(q) ||
-                        c.ownerName?.toLowerCase().includes(q) ||
-                        c.primaryPhone?.includes(q) ||
-                        c.city?.toLowerCase().includes(q)
-                      );
-                    })
-                    .map((client: any) => {
-                      const daysLeft = client.daysLeft !== undefined ? client.daysLeft : 365;
-                      return (
-                        <tr key={client.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-slate-900 text-xs block">{client.businessName}</span>
-                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200 uppercase">
-                                Manufacturing
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2 mt-0.5">
-                              <span className="font-mono text-[10px] text-teal-800 font-semibold bg-teal-50 px-1.5 py-0.2 rounded border border-teal-200">
-                                {client.tenantCode}
-                              </span>
-                              <span className="text-[11px] text-slate-500 font-medium">
-                                {client.city || 'Pune'}, {client.state || 'Maharashtra'}
-                              </span>
-                            </div>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <p className="font-medium text-slate-900 text-xs">{client.ownerName || 'Managing Director'}</p>
-                            <p className="text-[11px] text-slate-500 font-mono">{client.primaryPhone}</p>
-                            <p className="text-[10px] text-slate-400 truncate max-w-[160px]">{client.primaryEmail}</p>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
-                              <User className="w-3 h-3 text-[#FF8A00]" />
-                              <span>{client.registeredBy?.name || 'Admin HQ'}</span>
-                            </span>
-                            <p className="text-[10px] font-mono text-slate-400 mt-0.5">
-                              {client.registeredBy?.role || 'ROOT_SUPER_ADMIN'}
-                            </p>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <span className="px-2 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 rounded-md font-bold text-[10px] inline-block">
-                              {client.currentPlan?.planName || 'Manufacturing Enterprise Suite'}
-                            </span>
-                            <span className="text-[10px] text-slate-400 block mt-0.5">
-                              GST: {client.gstin || '27AAACM0123M1Z8'}
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono text-xs font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
-                                {client.license?.licenseKey || 'PH7-MFG-2026-5X9Q'}
-                              </span>
-                              {client.license?.licenseKey && (
-                                <button
-                                  onClick={() => {
-                                    navigator.clipboard.writeText(client.license.licenseKey);
-                                    setCopyFeedback('License Key copied to clipboard!');
-                                    setTimeout(() => setCopyFeedback(null), 2500);
-                                  }}
-                                  title="Copy License Key"
-                                  className="text-slate-400 hover:text-teal-700 cursor-pointer p-0.5"
-                                >
-                                  <Copy className="w-3 h-3" />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-
-                          <td className="py-3 px-4 text-center">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                                daysLeft > 15
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : daysLeft > 0
-                                  ? 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse'
-                                  : 'bg-rose-50 text-rose-700 border border-rose-200'
-                              }`}
-                            >
-                              <Clock className="w-3 h-3" />
-                              <span>{daysLeft > 0 ? `${daysLeft}d left` : 'Expired'}</span>
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4 text-center">
-                            <p className="font-bold text-slate-900 text-xs">{client.invoicesCount || 0} Batches</p>
-                            <span className="text-[10px] text-slate-500 font-medium">
-                              {client.medicinesCount || 0} Formulations
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4 text-center">
-                            <span
-                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                                client.status === 'ACTIVE'
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : client.status === 'TRIAL'
-                                  ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                                  : client.status === 'SUSPENDED'
-                                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                  : 'bg-amber-50 text-amber-700 border border-amber-200'
-                              }`}
-                            >
-                              {client.status}
-                            </span>
-                          </td>
-
-                          <td className="py-3 px-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                              <button
-                                onClick={() => handleSupportLogin(client.tenantCode || client.id)}
-                                className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
-                                title="1-Click Login to Client Manufacturing Dashboard for Support"
-                              >
-                                <ExternalLink className="w-3 h-3 text-teal-600" />
-                                <span>Login</span>
-                              </button>
-
-                              <button
-                                onClick={() => {
-                                  setSelectedLicenseToExtend(client.license || { id: client.id, licenseId: client.tenantCode, tenantName: client.businessName });
-                                  setIsExtendModalOpen(true);
-                                }}
-                                className="px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
-                                title="Extend License Validity Days"
-                              >
-                                <Plus className="w-3 h-3 text-emerald-600" />
-                                <span>Extend</span>
-                              </button>
-
-                              <button
-                                onClick={() => {
-                                  setSelectedTenantForInvoice(client);
-                                  setIsInvoiceModalOpen(true);
-                                }}
-                                className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-[#FF8A00] border border-amber-200 rounded-lg font-bold text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
-                                title="View SaaS Subscription Tax Invoice / Provisioning Receipt"
-                              >
-                                <FileText className="w-3 h-3 text-[#FF8A00]" />
-                                <span>Bill</span>
-                              </button>
-
-                              <button
-                                onClick={() => setSelectedClientForProfile(client)}
-                                className="px-2 py-1 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg font-bold text-[11px] transition-colors cursor-pointer"
-                              >
-                                Profile
-                              </button>
-
-                              <button
-                                onClick={() => handleTrialControl(client.id, 'EXTEND', 7)}
-                                className="px-1.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg font-bold text-[10px] transition-colors cursor-pointer"
-                                title="Extend trial by 7 days"
-                              >
-                                +7d Trial
-                              </button>
-
-                              <button
-                                onClick={() => handleTrialControl(client.id, 'REVOKE')}
-                                className="px-1.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold text-[10px] transition-colors cursor-pointer"
-                                title="Revoke trial and enforce Read-Only mode"
-                              >
-                                Revoke
-                              </button>
-
-                              <button
-                                onClick={() => handleToggleTenant(client.id, client.status)}
-                                className={`px-2 py-1 rounded-lg font-bold text-[11px] border transition-colors cursor-pointer ${
-                                  client.status === 'ACTIVE'
-                                    ? 'text-rose-600 hover:bg-rose-50 border-rose-200'
-                                    : 'text-emerald-600 hover:bg-emerald-50 border-emerald-200'
-                                }`}
-                                title={client.status === 'ACTIVE' ? 'Suspend Account' : 'Activate Account'}
-                              >
-                                {client.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
-                              </button>
-
-                              <button
-                                onClick={() => handleResetPharmacyPassword(client.id)}
-                                className="px-2 py-1 text-slate-700 hover:bg-slate-100 border border-slate-200 rounded-lg font-bold text-[11px] transition-colors cursor-pointer"
-                                title="Reset Master Password"
-                              >
-                                Reset Pass
-                              </button>
-                              <AdvRowActions
-                                compact
-                                onEdit={() => openAdvEdit('tenant', client)}
-                                onDelete={() => openAdvDelete('tenant', client.id, client.businessName, 'All client records, licenses, and users will be permanently deleted.')}
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  {manufacturingList.length === 0 && (
-                    <tr>
-                      <td colSpan={8} className="p-8 text-center text-slate-400">
-                        No manufacturing clients registered yet.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
+        {activeTab === 'pharmacies' && renderAdvClientDirectory({
+          title: 'Pharmacy Customers & Multi-Tenant Control',
+          subtitle: 'Manage registered retail pharmacies, drug licenses (20B/21B), validity & 1-click store access.',
+          badgeText: `${pharmacies.length} Retail Pharmacies`,
+          items: pharmacies,
+          emptyText: 'No retail pharmacies registered yet.',
+          activityNoun: 'Bills',
+          defaultSectorOnRegister: 'RETAIL_PHARMACY'
+        })}
+        {activeTab === 'distributors' && renderAdvClientDirectory({
+          title: 'Wholesale B2B Clients & Commercial Distributorships',
+          subtitle: 'National wholesale pharma network, bulk billing, Form 20B/21B compliance & 1-click support access.',
+          badgeText: `${distributors.length} Wholesalers`,
+          badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
+          items: distributors,
+          emptyText: 'No wholesale distributors registered yet.',
+          activityNoun: 'Invoices',
+          defaultSectorOnRegister: 'WHOLESALE_DISTRIBUTOR'
+        })}
+        {activeTab === 'hospitals' && renderAdvClientDirectory({
+          title: 'Hospital IPD / OPD Pharmacy Network',
+          subtitle: 'Multi-ward hospital pharmacies, clinical formulary controls & multi-terminal licensing.',
+          badgeText: `${hospitals.length} Hospitals`,
+          badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+          items: hospitals,
+          emptyText: 'No hospital pharmacies registered yet.',
+          activityNoun: 'Dispatches',
+          defaultSectorOnRegister: 'HOSPITAL_PHARMACY'
+        })}
+        {activeTab === 'stockists' && renderAdvClientDirectory({
+          title: 'Super Stockist & C&F Carrying Hubs',
+          subtitle: 'Regional carrying & forwarding hubs, stockist telemetry & depot licensing.',
+          badgeText: `${stockists.length} Super Stockists`,
+          badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+          items: stockists,
+          emptyText: 'No super stockist clients registered yet.',
+          activityNoun: 'Dispatches',
+          defaultSectorOnRegister: 'SUPER_STOCKIST'
+        })}
+        {activeTab === 'manufacturing' && renderAdvClientDirectory({
+          title: 'Pharma Manufacturing & Formulation Plants',
+          subtitle: 'Formulation enterprises, GMP batch plants, master catalogs & enterprise device quotas.',
+          badgeText: `${manufacturingList.length} Plants`,
+          badgeClass: 'bg-purple-50 text-purple-800 border-purple-200',
+          items: manufacturingList,
+          emptyText: 'No manufacturing clients registered yet.',
+          activityNoun: 'Batches',
+          defaultSectorOnRegister: 'MANUFACTURING'
+        })}
 
 
         {/* ==================================================================== */}
