@@ -2,6 +2,7 @@
 // A Product by CODESSEVEN | Theme: #008F91 Primary Teal, #003F46 Dark Teal
 
 import React, { useState } from 'react';
+import { useRealtimeRefresh } from '../utils/realtimeClient';
 import {
   ShieldCheck,
   FileCheck,
@@ -57,6 +58,8 @@ export const CompliancePage: React.FC = () => {
   React.useEffect(() => {
     loadComplianceRegister();
   }, []);
+
+  useRealtimeRefresh(['compliance', 'pos', 'invoices', 'batches', 'sectors', 'sync'], loadComplianceRegister);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [filterSchedule, setFilterSchedule] = useState<'All' | 'Schedule H' | 'Schedule H1'>('All');

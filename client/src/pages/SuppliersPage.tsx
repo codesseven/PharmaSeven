@@ -3,6 +3,7 @@
 // Features: Supplier Handshake by Code, Locked Live Wholesale Rates, 1-Click Auto-Inwarding & Ledger Payments
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useRealtimeRefresh } from '../utils/realtimeClient';
 import {
   Building2,
   Plus,
@@ -236,9 +237,9 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
   // -------------------------------------------------------------
   // Data Loaders
   // -------------------------------------------------------------
-  const loadAllData = async () => {
+  const loadAllData = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       // 1. Suppliers
       const supRes = await fetch('/api/suppliers');
       if (supRes.ok) {
@@ -286,6 +287,10 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
   useEffect(() => {
     loadAllData();
   }, []);
+
+  useRealtimeRefresh(['suppliers', 'partners', 'purchases', 'distributor', 'accounts', 'sync'], () => {
+    void loadAllData(true);
+  });
 
   // Fetch distributor catalog whenever selected supplier changes in order modal
   useEffect(() => {

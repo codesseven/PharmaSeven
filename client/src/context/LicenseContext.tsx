@@ -8,6 +8,7 @@ import {
   validateOfflineEntitlement,
   type LicenseValidationResult
 } from '../services/offlineLicense';
+import { useRealtimeRefresh } from '../utils/realtimeClient';
 
 interface LicenseContextType {
   license: License | null;
@@ -109,6 +110,8 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
   useEffect(() => {
     refreshLicense();
   }, []);
+
+  useRealtimeRefresh(['subscription', 'superadmin', 'settings'], refreshLicense);
 
   const activateLicenseKey = async (key: string) => {
     const tid = getActiveTenantId();

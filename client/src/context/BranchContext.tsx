@@ -3,6 +3,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import type { Branch } from '../types';
+import { useRealtimeRefresh } from '../utils/realtimeClient';
 
 export interface StockTransferItem {
   id: string;
@@ -109,6 +110,11 @@ export const BranchProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     refreshBranches();
     refreshTransfers();
   }, [refreshBranches, refreshTransfers]);
+
+  useRealtimeRefresh(['branches', 'inventory', 'admin', 'subscription'], () => {
+    void refreshBranches();
+    void refreshTransfers();
+  });
 
   const switchBranch = (branchId: string) => {
     const selected = branches.find(b => b.id === branchId || b.code === branchId);

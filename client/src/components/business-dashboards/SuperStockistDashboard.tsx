@@ -2,6 +2,7 @@
 // Product by CODESSEVEN | Theme: #008F91 Primary Teal, #003F46 Dark Teal
 
 import React, { useState, useEffect } from 'react';
+import { useRealtimeRefresh } from '../../utils/realtimeClient';
 import {
   Building2,
   TrendingUp,
@@ -34,7 +35,7 @@ interface SuperStockistDashboardProps {
 export const SuperStockistDashboard: React.FC<SuperStockistDashboardProps> = ({ onNavigate }) => {
   const [stockistData, setStockistData] = useState<any>(null);
 
-  useEffect(() => {
+  const loadStockistData = () => {
     const activeTenant = localStorage.getItem('tenant_id') || '';
     fetch(`/api/tenant/stockist-dashboard?tenantId=${activeTenant}`)
       .then(res => (res.ok ? res.json() : null))
@@ -42,7 +43,13 @@ export const SuperStockistDashboard: React.FC<SuperStockistDashboardProps> = ({ 
         if (data) setStockistData(data);
       })
       .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadStockistData();
   }, []);
+
+  useRealtimeRefresh(['distributor', 'sectors', 'inventory', 'dashboard', 'purchases'], loadStockistData);
 
   const depotStockValuation = stockistData?.kpis?.stockValuation ?? 0;
   const monthlyInvoiced = stockistData?.kpis?.monthlyInvoiced ?? 0;

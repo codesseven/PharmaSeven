@@ -2,6 +2,7 @@
 // Master Platform Authority: CODESSEVEN | Theme: #008F91 Primary Teal, #003F46 Dark Teal
 
 import React, { useState, useEffect } from 'react';
+import { useRealtimeRefresh } from '../../utils/realtimeClient';
 import {
   Stethoscope,
   Users,
@@ -104,9 +105,9 @@ export const DoctorPortal: React.FC<DoctorPortalProps> = ({ onNavigate, initialT
   const activeTenant = localStorage.getItem('tenant_id') || 'TNT-DOC-001';
 
   // Load Doctor Data from Backend
-  const loadDoctorData = async () => {
+  const loadDoctorData = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const [profRes, rxRes, ptRes] = await Promise.all([
         fetch(`/api/tenant/doctor/profile?tenantId=${activeTenant}`),
         fetch(`/api/tenant/doctor/prescriptions?tenantId=${activeTenant}`),
@@ -135,6 +136,10 @@ export const DoctorPortal: React.FC<DoctorPortalProps> = ({ onNavigate, initialT
   useEffect(() => {
     loadDoctorData();
   }, [activeTenant]);
+
+  useRealtimeRefresh(['partners', 'customers', 'dashboard', 'settings'], () => {
+    void loadDoctorData(true);
+  });
 
   // Common quick add medicine suggestions
   const formularySuggestions = [

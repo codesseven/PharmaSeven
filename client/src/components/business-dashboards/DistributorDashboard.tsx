@@ -3,6 +3,7 @@
 // Ultra-Fast Keyboard Billing, Form 20B/21B Wholesale Compliance & Multi-Depot FEFO Engine
 
 import React, { useState, useEffect, useRef } from 'react';
+import { useRealtimeRefresh } from '../../utils/realtimeClient';
 import {
   Truck,
   TrendingUp,
@@ -384,9 +385,10 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
   }, [parkedBills]);
 
   // Initial Data Fetch
-  const fetchDistributorData = async () => {
+  const fetchDistributorData = async (silent?: boolean | React.SyntheticEvent) => {
+    const isSilent = silent === true;
     try {
-      setLoading(true);
+      if (!isSilent) setLoading(true);
       const [dashRes, profRes, ordRes, retRes, prodRes, whRes, smRes, schRes, reqRes] = await Promise.all([
         fetch(`/api/distributor/dashboard?tenantId=${activeTenant}`).catch(() => null),
         fetch(`/api/distributor/profile?tenantId=${activeTenant}`).catch(() => null),
@@ -428,6 +430,10 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
   useEffect(() => {
     fetchDistributorData();
   }, [activeTenant]);
+
+  useRealtimeRefresh(['distributor', 'purchases', 'inventory', 'batches', 'accounts', 'suppliers', 'customers', 'dashboard', 'sync'], () => {
+    void fetchDistributorData(true);
+  });
 
   // KEYBOARD SHORTCUTS LISTENER FOR WHOLESALE POS
   useEffect(() => {

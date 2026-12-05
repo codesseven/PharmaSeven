@@ -4,6 +4,7 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { appConfirm } from '../components/common/GlobalDialogHost';
+import { useRealtimeRefresh } from '../utils/realtimeClient';
 import {
   Pill,
   Plus,
@@ -214,8 +215,8 @@ export const MedicineMasterPage: React.FC = () => {
   const barcodeInputRef = useRef<HTMLInputElement>(null);
 
   // Load medicines for current tenant
-  const loadMedicines = async () => {
-    setLoading(true);
+  const loadMedicines = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch('/api/medicines', {
         headers: { 'x-tenant-id': tenantId }
@@ -248,6 +249,11 @@ export const MedicineMasterPage: React.FC = () => {
     loadMedicines();
     loadMasterMedicines();
   }, [tenantId]);
+
+  useRealtimeRefresh(['medicines', 'inventory', 'batches', 'pos', 'purchases', 'superadmin', 'sync'], () => {
+    void loadMedicines(true);
+    void loadMasterMedicines();
+  });
 
   // Show Toast / Notification
   const triggerNotification = (text: string, type: 'success' | 'info' | 'warn', med?: Medicine) => {

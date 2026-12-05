@@ -20,6 +20,7 @@ import { GlobalDialogHost } from './components/common/GlobalDialogHost';
 import { AiSupportWidget } from './components/common/AiSupportWidget';
 import { DesktopShortcutsModal } from './components/modals/DesktopShortcutsModal';
 import { DESKTOP_SHORTCUT_DEFINITIONS, matchesShortcut, useDesktopShortcutMap } from './utils/desktopShortcuts';
+import { useRealtimeRefresh } from './utils/realtimeClient';
 import type { Invoice } from './types';
 import { AlertTriangle, KeyRound, ShieldAlert, WifiOff, RefreshCw, Clock, Lock, Download, Sparkles, X } from 'lucide-react';
 
@@ -220,7 +221,7 @@ const MainApp: React.FC = () => {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
 
   // Load real store invoices from server whenever tenant changes
-  useEffect(() => {
+  const refreshGlobalInvoices = () => {
     fetch('/api/invoices')
       .then(res => res.ok ? res.json() : [])
       .then(data => {
@@ -229,7 +230,13 @@ const MainApp: React.FC = () => {
         }
       })
       .catch(() => setInvoices([]));
+  };
+
+  useEffect(() => {
+    refreshGlobalInvoices();
   }, [tenantId]);
+
+  useRealtimeRefresh(['invoices', 'pos', 'sales', 'accounts', 'sync'], refreshGlobalInvoices);
 
   // Invoice Print Modals State
   const [activeReceiptModalInvoice, setActiveReceiptModalInvoice] = useState<Invoice | null>(null);

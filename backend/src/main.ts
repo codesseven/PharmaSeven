@@ -3,6 +3,7 @@ import { AppModule } from './app.module';
 import * as express from 'express';
 import * as path from 'path';
 import * as fs from 'fs';
+import * as zlib from 'zlib';
 
 // Rate Limiter Storage for Brute-Force Prevention on Sensitive Auth Routes
 const rateLimitMap = new Map<string, { count: number; firstAttempt: number }>();
@@ -15,6 +16,33 @@ async function bootstrap() {
   const serverInstance = app.getHttpAdapter().getInstance();
   serverInstance.use(express.json({ limit: '15mb' }));
   serverInstance.use(express.urlencoded({ limit: '15mb', extended: true }));
+
+  // Lightweight Gzip response compression for API JSON payloads (> 1 KB) excluding SSE streams
+  serverInstance.use((req: any, res: any, next: any) => {
+    const acceptEnc = String(req.headers?.['accept-encoding'] || '');
+    const p = String(req.path || '');
+    if (!acceptEnc.includes('gzip') || p.includes('/api/sync/events') || p.includes('/stream')) {
+      return next();
+    }
+    const origJson = res.json.bind(res);
+    res.json = (body: any) => {
+      try {
+        const jsonStr = JSON.stringify(body);
+        if (!jsonStr || jsonStr.length < 1024 || res.headersSent) {
+          return origJson(body);
+        }
+        const gz = zlib.gzipSync(Buffer.from(jsonStr, 'utf8'), { level: 4 });
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Content-Length', String(gz.length));
+        return res.send(gz);
+      } catch {
+        return origJson(body);
+      }
+    };
+    next();
+  });
 
   // 1. Enterprise OWASP Top 10 Security Headers Middleware
   serverInstance.use((req: any, res: any, next: any) => {
@@ -130,7 +158,11 @@ async function bootstrap() {
   }
 
   app.enableShutdownHooks();
-  await app.listen(PORT, bindHost);
+  const httpServer = await app.listen(PORT, bindHost);
+  if (httpServer) {
+    httpServer.keepAliveTimeout = 65000;
+    httpServer.headersTimeout = 66000;
+  }
   console.log(`========================================================================`);
   console.log(`PHARMA SEVEN – NESTJS PRODUCTION BACKEND LIVE ON ${bindHost}:${PORT}`);
   console.log(`Security: OWASP Headers + Brute-Force Rate Limiting${isDesktopMode ? ' + Loopback Isolation' : ''}`);

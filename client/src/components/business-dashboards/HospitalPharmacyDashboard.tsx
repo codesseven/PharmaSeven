@@ -2,6 +2,7 @@
 // Master Platform Authority: CODESSEVEN | Theme: #008F91 Primary Teal, #003F46 Dark Teal
 
 import React, { useState, useEffect } from 'react';
+import { useRealtimeRefresh } from '../../utils/realtimeClient';
 import {
   Activity,
   Bed,
@@ -86,9 +87,9 @@ export const HospitalPharmacyDashboard: React.FC<HospitalPharmacyDashboardProps>
   ];
 
   // Load Wards, Ward Stocks & Requisitions from Backend
-  const loadHospitalData = async () => {
+  const loadHospitalData = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const activeTenant = localStorage.getItem('tenant_id') || 'TNT-HOSPITAL-003';
       const [wRes, rRes, wsRes] = await Promise.all([
         fetch(`/api/tenant/hospital-wards?tenantId=${activeTenant}`),
@@ -111,6 +112,10 @@ export const HospitalPharmacyDashboard: React.FC<HospitalPharmacyDashboardProps>
   useEffect(() => {
     loadHospitalData();
   }, []);
+
+  useRealtimeRefresh(['sectors', 'inventory', 'batches', 'pos', 'dashboard'], () => {
+    void loadHospitalData(true);
+  });
 
   const handleDispenseRequisition = async (e: React.FormEvent) => {
     e.preventDefault();

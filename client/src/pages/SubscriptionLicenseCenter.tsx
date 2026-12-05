@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useRealtimeRefresh } from '../utils/realtimeClient';
 import {
   KeyRound,
   ShieldCheck,
@@ -107,7 +108,7 @@ export const SubscriptionLicenseCenter: React.FC = () => {
     setTimeout(() => setCopiedKey(false), 2000);
   };
 
-  useEffect(() => {
+  const loadSubscriptionData = () => {
     // Load Plans
     fetch('/api/tenant/plans')
       .then(r => r.json())
@@ -132,7 +133,13 @@ export const SubscriptionLicenseCenter: React.FC = () => {
         if (d && d.licenseKey) setCertificateData(d);
       })
       .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadSubscriptionData();
   }, [tenantId]);
+
+  useRealtimeRefresh(['subscription', 'superadmin', 'settings'], loadSubscriptionData);
 
   const getPlanAnnualPrice = (p: any): number => {
     if (!p) return 9999;

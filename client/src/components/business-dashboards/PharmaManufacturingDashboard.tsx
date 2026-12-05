@@ -2,6 +2,7 @@
 // Product by CODESSEVEN | Theme: #008F91 Primary Teal, #003F46 Dark Teal
 
 import React, { useState, useEffect } from 'react';
+import { useRealtimeRefresh } from '../../utils/realtimeClient';
 import {
   Factory,
   Beaker,
@@ -34,9 +35,9 @@ export const PharmaManufacturingDashboard: React.FC<PharmaManufacturingDashboard
   const [plannedUnits, setPlannedUnits] = useState<number>(100000);
   const [activeApiLot, setActiveApiLot] = useState<string>('LOT-AMOX-API-9901');
 
-  const loadManufacturingData = async () => {
+  const loadManufacturingData = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const [fRes, bRes] = await Promise.all([
         fetch('/api/tenant/mfr-formulations'),
         fetch('/api/tenant/mfr-batches')
@@ -53,6 +54,10 @@ export const PharmaManufacturingDashboard: React.FC<PharmaManufacturingDashboard
   useEffect(() => {
     loadManufacturingData();
   }, []);
+
+  useRealtimeRefresh(['sectors', 'inventory', 'batches', 'dashboard'], () => {
+    void loadManufacturingData(true);
+  });
 
   const handleLaunchBatch = async (e: React.FormEvent) => {
     e.preventDefault();

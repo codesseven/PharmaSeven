@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { SuperAdminModule } from './modules/superadmin/superadmin.module';
@@ -15,6 +16,7 @@ import { BranchesModule } from './modules/branches/branches.module';
 import { DistributorModule } from './modules/distributor/distributor.module';
 import { SupportModule } from './modules/support/support.module';
 import { AiModule } from './modules/ai/ai.module';
+import { RealtimeMutationInterceptor } from './modules/sync/realtime-sync.interceptor';
 
 @Module({
   imports: [
@@ -35,5 +37,11 @@ import { AiModule } from './modules/ai/ai.module';
     SupportModule,
     AiModule
   ],
+  providers: [
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: RealtimeMutationInterceptor
+    }
+  ]
 })
 export class AppModule {}

@@ -2,6 +2,7 @@
 // A Product by CODESSEVEN | Theme: #008F91 Primary Teal, #003F46 Dark Teal
 
 import React, { useState } from 'react';
+import { useRealtimeRefresh } from '../utils/realtimeClient';
 import {
   Users,
   ShieldCheck,
@@ -114,6 +115,8 @@ export const AdminManagementPage: React.FC = () => {
   React.useEffect(() => {
     loadAdminData();
   }, []);
+
+  useRealtimeRefresh(['admin', 'settings', 'branches', 'superadmin'], loadAdminData);
 
   // Modals & Forms
   const [isAddStaffOpen, setIsAddStaffOpen] = useState(false);

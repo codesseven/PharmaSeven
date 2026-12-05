@@ -2,6 +2,7 @@
 // Product by CODESSEVEN | Theme: #008F91 Primary Teal, #003F46 Dark Teal
 
 import React, { useState, useEffect } from 'react';
+import { useRealtimeRefresh } from '../../utils/realtimeClient';
 import {
   TrendingUp,
   TrendingDown,
@@ -54,9 +55,9 @@ export const RetailPharmacyDashboard: React.FC<RetailPharmacyDashboardProps> = (
   const [loading, setLoading] = useState<boolean>(true);
 
   // Fetch real tenant data
-  const loadDashboardData = async () => {
+  const loadDashboardData = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const [invRes, medRes, batRes, schRes] = await Promise.all([
         fetch('/api/invoices').catch(() => null),
         fetch('/api/medicines').catch(() => null),
@@ -90,6 +91,10 @@ export const RetailPharmacyDashboard: React.FC<RetailPharmacyDashboardProps> = (
   useEffect(() => {
     loadDashboardData();
   }, []);
+
+  useRealtimeRefresh(['dashboard', 'pos', 'invoices', 'purchases', 'inventory', 'batches', 'compliance', 'sync'], () => {
+    void loadDashboardData(true);
+  });
 
   // Compute Real Metrics
   const totalSales = invoices.reduce((sum, inv) => sum + (Number(inv.grandTotal) || 0), 0);

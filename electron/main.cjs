@@ -8,6 +8,7 @@ const http = require('http');
 const net = require('net');
 const os = require('os');
 const crypto = require('crypto');
+const { Readable } = require('stream');
 const { DatabaseSync } = require('node:sqlite');
 const { execSync, execFile, spawn } = require('child_process');
 const { EmergencyOfflineVault } = require('./emergency-offline.cjs');
@@ -399,12 +400,22 @@ async function startCloudProxyShellServer() {
 
       if (!simulatedOffline) {
         const cloudUrl = getCloudApiBaseUrl();
+        const isSseStream =
+          pathname === '/api/sync/events' ||
+          String(req.headers.accept || '').includes('text/event-stream');
+
         try {
           const controller = new AbortController();
-          const t = setTimeout(() => controller.abort(), 45000);
+          const timeoutMs = isSseStream ? null : 45000;
+          const t = timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : null;
+          if (isSseStream) {
+            req.on('close', () => controller.abort());
+          }
+
           const forwardHeaders = { ...req.headers };
           delete forwardHeaders.host;
           delete forwardHeaders['content-length'];
+          delete forwardHeaders['accept-encoding'];
 
           const cloudRes = await fetch(`${cloudUrl}${reqUrl.pathname}${reqUrl.search}`, {
             method: req.method,
@@ -412,14 +423,38 @@ async function startCloudProxyShellServer() {
             body: bodyBuf && bodyBuf.length > 0 ? bodyBuf : undefined,
             signal: controller.signal
           });
-          clearTimeout(t);
+          if (t) clearTimeout(t);
+
+          const resContentType = cloudRes.headers.get('content-type') || 'application/json';
+          if ((isSseStream || resContentType.includes('text/event-stream')) && cloudRes.body) {
+            try {
+              req.socket?.setNoDelay?.(true);
+            } catch {}
+            res.writeHead(cloudRes.status, {
+              'content-type': 'text/event-stream; charset=utf-8',
+              'cache-control': 'no-cache, no-transform',
+              'connection': 'keep-alive',
+              'x-accel-buffering': 'no'
+            });
+            const nodeStream = Readable.fromWeb(cloudRes.body);
+            nodeStream.on('error', () => {
+              try { res.end(); } catch {}
+            });
+            nodeStream.pipe(res);
+            return;
+          }
 
           const rawBuf = Buffer.from(await cloudRes.arrayBuffer());
-          const outHeaders = { 'content-type': cloudRes.headers.get('content-type') || 'application/json' };
+          const outHeaders = { 'content-type': resContentType };
           res.writeHead(cloudRes.status, outHeaders);
           res.end(rawBuf);
           return;
         } catch {
+          if (isSseStream) {
+            res.writeHead(503, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ message: 'Cloud live stream unavailable.' }));
+            return;
+          }
           // Network/Cloud unreachable -> fall through to Desktop Emergency POS gate!
         }
       }

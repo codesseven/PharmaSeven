@@ -401,6 +401,9 @@ export function ensureSqliteDatabaseReady(dbFilePath: string, dataRoot: string):
       PRAGMA synchronous = NORMAL;
       PRAGMA foreign_keys = ON;
       PRAGMA busy_timeout = 8000;
+      PRAGMA cache_size = -32000;
+      PRAGMA temp_store = MEMORY;
+      PRAGMA mmap_size = 134217728;
     `);
 
     db.exec(`

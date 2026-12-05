@@ -2,6 +2,7 @@
 // A Product by CODESSEVEN | Theme: #008F91 Primary Teal, #003F46 Dark Teal
 
 import React, { useState } from 'react';
+import { useRealtimeRefresh } from '../utils/realtimeClient';
 import {
   Users,
   Plus,
@@ -70,6 +71,8 @@ export const CustomersPage: React.FC = () => {
   React.useEffect(() => {
     loadCustomers();
   }, []);
+
+  useRealtimeRefresh(['customers', 'partners', 'pos', 'invoices', 'accounts', 'sync'], loadCustomers);
 
   const openCustomerHistory = async (cust: Customer) => {
     setSelectedCustomer(cust);

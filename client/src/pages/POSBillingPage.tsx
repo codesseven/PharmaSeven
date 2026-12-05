@@ -3,6 +3,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { appConfirm } from '../components/common/GlobalDialogHost';
+import { useRealtimeRefresh } from '../utils/realtimeClient';
 import {
   Search,
   Barcode,
@@ -564,6 +565,15 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     refreshCustomersCache();
     refreshDoctorsCache();
   }, []);
+
+  useRealtimeRefresh(['pos', 'inventory', 'medicines', 'batches', 'purchases', 'invoices'], () => {
+    void fetchLiveCatalog(searchQuery);
+  });
+
+  useRealtimeRefresh(['customers', 'partners', 'pos'], () => {
+    void refreshCustomersCache();
+    void refreshDoctorsCache();
+  });
 
   // 2. Real-time 0ms Instant Customer Search (Local Cache + Async Sync)
   useEffect(() => {

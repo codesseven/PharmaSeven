@@ -2,6 +2,7 @@
 // A Product by CODESSEVEN | Theme: #008F91 Primary Teal, #003F46 Dark Teal
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useRealtimeRefresh } from '../utils/realtimeClient';
 import {
   Truck,
   Plus,
@@ -182,9 +183,10 @@ export const PurchasePage: React.FC = () => {
   };
 
   // Load all data
-  const loadAllData = async () => {
+  const loadAllData = async (silent?: boolean | React.SyntheticEvent) => {
+    const isSilent = silent === true;
     try {
-      setLoading(true);
+      if (!isSilent) setLoading(true);
       // 1. Load purchases
       const pRes = await fetch('/api/purchases');
       if (pRes.ok) {
@@ -235,6 +237,10 @@ export const PurchasePage: React.FC = () => {
   useEffect(() => {
     loadAllData();
   }, [activeTenant]);
+
+  useRealtimeRefresh(['purchases', 'suppliers', 'inventory', 'medicines', 'batches', 'distributor', 'accounts', 'sync'], () => {
+    void loadAllData(true);
+  });
 
   // Handle supplier change in manual modal
   const handleSupplierSelect = (supplierName: string) => {

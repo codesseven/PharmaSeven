@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Body, Query, Req, Res, UseGuards, Inject, BadRequestException, NotFoundException } from '@nestjs/common';
 import * as fs from 'fs';
 import { SyncService } from './sync.service';
+import { RealtimeSyncService } from './realtime-sync.service';
 import {
   MedvisionMigrationService,
   MedvisionUploadPayload,
@@ -15,13 +16,47 @@ import { Public } from '../../common/decorators/public.decorator';
 export class SyncController {
   constructor(
     @Inject(SyncService) private readonly syncService: SyncService,
-    @Inject(MedvisionMigrationService) private readonly medvisionMigration: MedvisionMigrationService
+    @Inject(MedvisionMigrationService) private readonly medvisionMigration: MedvisionMigrationService,
+    @Inject(RealtimeSyncService) private readonly realtimeSync: RealtimeSyncService
   ) {}
 
   @Public()
   @Get('sync/status')
   async getStatus() {
-    return this.syncService.getSyncStatus();
+    const base = await this.syncService.getSyncStatus();
+    return {
+      ...base,
+      activeRealtimeStreams: this.realtimeSync.getActiveSubscriberCount()
+    };
+  }
+
+  /**
+   * Real-time multi-PC Server-Sent Events stream (zero-polling, sub-millisecond fan-out).
+   * Authenticated via TenantGuard so each PC only receives events for its authorized tenant.
+   */
+  @Get('sync/events')
+  async streamTenantEvents(@Req() req: any, @Res() res: any, @Query('sinceSeq') sinceSeqRaw?: string) {
+    const keys: string[] = [];
+    if (req.tenantDbId) keys.push(String(req.tenantDbId));
+    if (req.tenantId) keys.push(String(req.tenantId));
+    const hdr = req.headers?.['x-tenant-id'];
+    if (hdr) keys.push(String(hdr));
+    const sinceSeq = sinceSeqRaw !== undefined ? Number(sinceSeqRaw) : undefined;
+    this.realtimeSync.subscribe(req, res, keys, sinceSeq);
+  }
+
+  /**
+   * Instant delta catch-up endpoint for reconnecting PCs/devices.
+   */
+  @Get('sync/delta')
+  async getDeltaSince(@Req() req: any, @Query('sinceSeq') sinceSeqRaw?: string) {
+    const keys: string[] = [];
+    if (req.tenantDbId) keys.push(String(req.tenantDbId));
+    if (req.tenantId) keys.push(String(req.tenantId));
+    const hdr = req.headers?.['x-tenant-id'];
+    if (hdr) keys.push(String(hdr));
+    const sinceSeq = Number(sinceSeqRaw || 0) || 0;
+    return this.realtimeSync.getDeltaSince(keys, sinceSeq);
   }
 
   @Public()

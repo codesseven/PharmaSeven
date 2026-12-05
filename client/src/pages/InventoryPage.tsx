@@ -4,6 +4,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { sanitizeCsvCell } from '../utils/securityHelpers';
+import { useRealtimeRefresh } from '../utils/realtimeClient';
 import {
   Boxes,
   Plus,
@@ -174,8 +175,8 @@ export const InventoryPage: React.FC = () => {
   };
 
   // Load live inventory and batches
-  const loadLiveInventory = async () => {
-    setLoading(true);
+  const loadLiveInventory = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [medRes, batchRes] = await Promise.all([
         fetch('/api/medicines', { headers: { 'x-tenant-id': tenantId } }),
@@ -228,6 +229,10 @@ export const InventoryPage: React.FC = () => {
   useEffect(() => {
     loadLiveInventory();
   }, [tenantId]);
+
+  useRealtimeRefresh(['inventory', 'medicines', 'batches', 'pos', 'purchases', 'invoices', 'distributor', 'sync'], () => {
+    void loadLiveInventory(true);
+  });
 
   // -------------------------------------------------------------
   // UNIVERSAL 1D + 2D HARDWARE BARCODE SCANNER (EVM EWLS-126 READY)

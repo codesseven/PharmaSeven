@@ -2,6 +2,7 @@
 // A Product by CODESSEVEN | Theme: #008F91 Primary Teal, #003F46 Dark Teal
 
 import React, { useState } from 'react';
+import { useRealtimeRefresh } from '../utils/realtimeClient';
 import {
   Clock,
   AlertTriangle,
@@ -36,6 +37,8 @@ export const BatchExpiryPage: React.FC = () => {
   React.useEffect(() => {
     loadLiveBatches();
   }, []);
+
+  useRealtimeRefresh(['batches', 'inventory', 'medicines', 'pos', 'purchases', 'compliance', 'sync'], loadLiveBatches);
 
   const [filterStatus, setFilterStatus] = useState<string>('All');
   const [searchTerm, setSearchTerm] = useState<string>('');

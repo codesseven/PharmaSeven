@@ -3,6 +3,15 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import type { User, Role, PharmacyProfile } from '../types';
+import {
+  CLIENT_SESSION_ID,
+  clearAllApiCache,
+  fastCachedGet,
+  notifyLocalMutation,
+  realtimeSync,
+  shouldUseFastGetCache,
+  useRealtimeRefresh
+} from '../utils/realtimeClient';
 
 interface AuthContextType {
   user: User | null;
@@ -184,7 +193,7 @@ const defaultUser: User = {
   regNo: 'MSPC/2012/78412'
 };
 
-// Automatic global fetch interceptor to inject x-tenant-id header on all API calls
+// Automatic global fetch interceptor + Millisecond Micro-Cache + Request Coalescing + Multi-PC Mutation Broadcast
 if (typeof window !== 'undefined' && !window.__pharmaseven_fetch_patched) {
   const originalFetch = window.fetch;
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
@@ -202,6 +211,9 @@ if (typeof window !== 'undefined' && !window.__pharmaseven_fetch_patched) {
     if (authToken && !headers.has('Authorization')) {
       headers.set('Authorization', `Bearer ${authToken}`);
     }
+    if (!headers.has('x-client-session-id')) {
+      headers.set('x-client-session-id', CLIENT_SESSION_ID);
+    }
     const authUserStr = localStorage.getItem('auth_user') || sessionStorage.getItem('auth_user');
     if (authUserStr) {
       try {
@@ -211,6 +223,23 @@ if (typeof window !== 'undefined' && !window.__pharmaseven_fetch_patched) {
       } catch {}
     }
     modifiedInit.headers = headers;
+
+    const urlStr = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
+    const method = String(modifiedInit.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+
+    if (method === 'GET' && shouldUseFastGetCache(urlStr, modifiedInit)) {
+      return fastCachedGet(activeTenantId, urlStr, () => originalFetch(input, modifiedInit));
+    }
+
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && urlStr.includes('/api/')) {
+      return originalFetch(input, modifiedInit).then((res) => {
+        if (res.ok && !urlStr.includes('/api/auth/') && !urlStr.includes('/api/ai/')) {
+          notifyLocalMutation(urlStr, method);
+        }
+        return res;
+      });
+    }
+
     return originalFetch(input, modifiedInit);
   };
   window.__pharmaseven_fetch_patched = true;
@@ -327,6 +356,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [tenantId, isAuthenticated]);
 
   const switchTenant = (newTenantId: string) => {
+    clearAllApiCache();
     setTenantId(newTenantId);
     localStorage.setItem('tenant_id', newTenantId);
 
@@ -467,7 +497,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  useEffect(() => {
+    if (isAuthenticated && tenantId) {
+      realtimeSync.start(tenantId);
+    } else {
+      realtimeSync.stop();
+    }
+  }, [isAuthenticated, tenantId]);
+
+  useRealtimeRefresh(['settings', 'profile', 'admin'], () => {
+    if (isAuthenticated && tenantId) {
+      void fetchStoreProfile(tenantId);
+      void refreshPolicies();
+    }
+  });
+
   const logout = () => {
+    realtimeSync.stop();
+    clearAllApiCache();
     setUser(null);
     setBaseRole('Owner');
     setIsAuthenticated(false);

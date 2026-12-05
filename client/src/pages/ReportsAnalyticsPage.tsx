@@ -4,6 +4,7 @@
 // Features: Active View Print Sync, Row Extraction/Selection, Advanced Paper Suite (A4/A3/Legal/Letter/80mm, Margins, Watermarks, Letterheads)
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { useRealtimeRefresh } from '../utils/realtimeClient';
 import { createPortal } from 'react-dom';
 import {
   Truck,
@@ -136,8 +137,9 @@ export const ReportsAnalyticsPage: React.FC = () => {
   const [includeSignatures, setIncludeSignatures] = useState<boolean>(true);
 
   // Load all data from API endpoints
-  const loadAllData = async () => {
-    setIsLoading(true);
+  const loadAllData = async (silent?: boolean | React.SyntheticEvent) => {
+    const isSilent = silent === true;
+    if (!isSilent) setIsLoading(true);
     try {
       const [
         ordRes, invRes, purRes, medRes, batRes,
@@ -232,6 +234,10 @@ export const ReportsAnalyticsPage: React.FC = () => {
   useEffect(() => {
     loadAllData();
   }, [financialYear]);
+
+  useRealtimeRefresh(['reports', 'invoices', 'purchases', 'inventory', 'batches', 'accounts', 'compliance', 'distributor', 'sync'], () => {
+    void loadAllData(true);
+  });
 
   // Handle Category Switching and update default subTab
   const handleSelectCategory = (cat: ReportCategory) => {

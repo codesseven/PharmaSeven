@@ -2,6 +2,7 @@
 // Product by CODESSEVEN | Theme: #008F91 Primary Teal, #003F46 Dark Teal
 
 import React, { useState, useEffect } from 'react';
+import { useRealtimeRefresh } from '../../utils/realtimeClient';
 import {
   ShieldCheck,
   Stethoscope,
@@ -37,9 +38,9 @@ export const SurgicalStoreDashboard: React.FC<SurgicalStoreDashboardProps> = ({ 
   const [hospitalRate, setHospitalRate] = useState<number>(38000);
   const [location, setLocation] = useState<string>('Tray Station C-04');
 
-  const loadSurgicalAssets = async () => {
+  const loadSurgicalAssets = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const activeTenant = localStorage.getItem('tenant_id') || 'TNT-SURGICAL-006';
       const res = await fetch(`/api/tenant/surgical-assets?tenantId=${activeTenant}`);
       if (res.ok) {
@@ -55,6 +56,10 @@ export const SurgicalStoreDashboard: React.FC<SurgicalStoreDashboardProps> = ({ 
   useEffect(() => {
     loadSurgicalAssets();
   }, []);
+
+  useRealtimeRefresh(['sectors', 'inventory', 'batches', 'dashboard'], () => {
+    void loadSurgicalAssets(true);
+  });
 
   const handleRegisterAsset = async (e: React.FormEvent) => {
     e.preventDefault();

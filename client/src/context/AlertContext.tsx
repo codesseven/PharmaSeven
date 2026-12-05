@@ -4,6 +4,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useAuth } from './AuthContext';
 import { useLicense } from './LicenseContext';
+import { useRealtimeRefresh } from '../utils/realtimeClient';
 
 export interface SystemAlert {
   id: string;
@@ -199,9 +200,11 @@ export const AlertProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   useEffect(() => {
     refreshAlerts();
-    const interval = setInterval(refreshAlerts, 30000); // 30s auto-refresh
+    const interval = setInterval(refreshAlerts, 30000); // 30s safety fallback
     return () => clearInterval(interval);
   }, [refreshAlerts]);
+
+  useRealtimeRefresh(['pos', 'purchases', 'inventory', 'medicines', 'batches', 'compliance', 'subscription'], refreshAlerts);
 
   const dismissAlert = (id: string) => {
     setDismissedIds(prev => {

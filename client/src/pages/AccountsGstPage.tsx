@@ -2,6 +2,7 @@
 // A Product by CODESSEVEN | Theme: #003F46 Dark Teal, #008F91 Primary Teal
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { useRealtimeRefresh } from '../utils/realtimeClient';
 import {
   Landmark, FileSpreadsheet, BookOpen, ReceiptText, ArrowLeftRight,
   Wallet, ShieldCheck, AlertTriangle, CheckCircle2, Printer, Download,
@@ -139,8 +140,9 @@ export const AccountsGstPage: React.FC<{ initialSection?: AccountsSectionId }> =
     return p.toString();
   }, [fyFilter, branchFilter, fromDate, toDate]);
 
-  const loadSectionData = async () => {
-    setLoading(true);
+  const loadSectionData = async (silent?: boolean | React.SyntheticEvent) => {
+    const isSilent = silent === true;
+    if (!isSilent) setLoading(true);
     try {
       const fetchJson = async (url: string) => {
         const res = await fetch(url);
@@ -214,16 +216,25 @@ export const AccountsGstPage: React.FC<{ initialSection?: AccountsSectionId }> =
     }
   };
 
-  // Preload governance/coa/dashboard metadata once
-  useEffect(() => {
+  const loadAccountsMetadata = () => {
     fetch('/api/accounts/dashboard').then((r) => (r.ok ? r.json() : null)).then((d) => d && setDashboard(d)).catch(() => {});
     fetch('/api/accounts/coa').then((r) => (r.ok ? r.json() : null)).then((c) => c && setCoa(c)).catch(() => {});
     fetch('/api/accounts/governance').then((r) => (r.ok ? r.json() : null)).then((g) => g && setGovernance(g)).catch(() => {});
+  };
+
+  // Preload governance/coa/dashboard metadata once
+  useEffect(() => {
+    loadAccountsMetadata();
   }, [tenantId]);
 
   useEffect(() => {
     loadSectionData();
   }, [section, qs, voucherTypeFilter, ledgerMode, ledgerAccountId, ledgerPartyName, tenantId]);
+
+  useRealtimeRefresh(['accounts', 'invoices', 'purchases', 'pos', 'customers', 'suppliers', 'distributor', 'sync'], () => {
+    loadAccountsMetadata();
+    void loadSectionData(true);
+  });
 
   // Handlers
   const handleReverseVoucher = async (voucher: any) => {

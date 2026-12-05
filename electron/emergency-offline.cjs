@@ -92,6 +92,8 @@ class EmergencyOfflineVault {
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = FULL;
       PRAGMA busy_timeout = 8000;
+      PRAGMA cache_size = -16000;
+      PRAGMA temp_store = MEMORY;
 
       CREATE TABLE IF NOT EXISTS emergency_timer_state (
         id INTEGER PRIMARY KEY CHECK (id = 1),
