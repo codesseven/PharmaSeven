@@ -191,7 +191,7 @@ Var DataDir
   WriteRegStr HKLM "Software\PharmaSeven" "InstallDir" "$INSTDIR"
   WriteRegStr HKLM "Software\PharmaSeven" "DataDir" "$DataDir"
   WriteRegStr HKLM "Software\PharmaSeven" "InstallerActivated" "1"
-  WriteRegStr HKLM "Software\PharmaSeven" "Version" "1.0.0"
+  WriteRegStr HKLM "Software\PharmaSeven" "Version" "${VERSION}"
 
   ; Run automatic silent database initialization before installer completes
   DetailPrint "Initializing PHARMA SEVEN secure data vault & integrity guards..."

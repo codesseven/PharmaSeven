@@ -853,8 +853,8 @@ const MainApp: React.FC = () => {
                 </div>
               )}
 
-              {isInstallingDesktopUpdate && desktopUpdateProgress && (
-                <div className="bg-slate-50 border border-teal-200 rounded-2xl p-3.5 space-y-2">
+              {(isInstallingDesktopUpdate || (desktopUpdateProgress && desktopUpdateProgress.percent > 0)) && desktopUpdateProgress && (
+                <div className={`border rounded-2xl p-3.5 space-y-2 ${desktopUpdateProgress.phase === 'ready' || desktopUpdateProgress.phase === 'done' ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-teal-200'}`}>
                   <div className="flex items-center justify-between text-xs font-bold text-[#003F46]">
                     <span className="truncate pr-2">{desktopUpdateProgress.message || 'Updating PHARMA SEVEN...'}</span>
                     <span className="shrink-0 font-mono text-[#008F91]">{Math.min(100, Math.max(0, desktopUpdateProgress.percent || 0))}%</span>
@@ -871,6 +871,13 @@ const MainApp: React.FC = () => {
                       {(desktopUpdateProgress.totalBytes / (1024 * 1024)).toFixed(2)} MB
                     </p>
                   )}
+                </div>
+              )}
+
+              {!isInstallingDesktopUpdate && !desktopUpdateProgress && desktopUpdateNotice.readyToInstall && (
+                <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl px-3.5 py-2.5 text-xs font-bold flex items-center justify-between">
+                  <span>v{desktopUpdateNotice.latestVersion} Auto-Downloaded &amp; SHA-256 Verified</span>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-600 text-white font-black">READY</span>
                 </div>
               )}
 
@@ -931,6 +938,10 @@ const MainApp: React.FC = () => {
                   <span>
                     {isInstallingDesktopUpdate
                       ? `Installing (${desktopUpdateProgress?.percent ?? 0}%)...`
+                      : desktopUpdateNotice.readyToInstall || desktopUpdateProgress?.phase === 'ready'
+                      ? 'Fast Reinstall & Restart Now'
+                      : desktopUpdateNotice.updateMode === 'EXE_INSTALLER'
+                      ? `Download & Install v${desktopUpdateNotice.latestVersion}`
                       : 'Update Now'}
                   </span>
                 </button>

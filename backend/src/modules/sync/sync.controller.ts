@@ -85,6 +85,16 @@ export class SyncController {
     return res.sendFile(cleanPath);
   }
 
+  @Public()
+  @Get('sync/desktop-installer/latest')
+  async downloadLatestLocalInstaller(@Res() res: any) {
+    const exePath = this.syncService.resolveLocalDesktopInstallerPath();
+    if (!exePath || !fs.existsSync(exePath)) {
+      throw new NotFoundException('No local .exe setup installer hosted on this node.');
+    }
+    return res.download(exePath, exePath.split(/[/\\]/).pop());
+  }
+
   @Get('sync/emergency-snapshot')
   async getEmergencySnapshot(@CurrentTenant() tenant: string) {
     return this.syncService.getEmergencySnapshot(tenant);

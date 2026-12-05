@@ -40,6 +40,8 @@ let lastScannerSignature = '';
 let lastCloudOnlineState = null;
 let dismissedUpdateKey = '';
 let cachedBundledBundleMeta = null;
+let activeExeDownloadTask = null;
+let lastDownloadedExeMeta = null;
 
 function queryWindowsRegKey(keyPath) {
   return new Promise((resolve) => {
@@ -646,6 +648,205 @@ function sendUpdateProgress(progress) {
   }
 }
 
+function isTrustedExeUpdateUrl(parsedUpdateUrl, cloudUrl) {
+  const cloudHost = new URL(cloudUrl).hostname;
+  const host = parsedUpdateUrl.hostname.toLowerCase();
+  if (host === cloudHost.toLowerCase() || host.endsWith('.codesseven.com')) {
+    return true;
+  }
+  const ghRepo = String(process.env.PHARMA_GITHUB_REPO || 'codesseven/PharmaSeven').trim().toLowerCase();
+  if (host === 'github.com' && parsedUpdateUrl.pathname.toLowerCase().startsWith(`/${ghRepo}/releases/download/`)) {
+    return true;
+  }
+  return false;
+}
+
+function resolveUpdateCacheDir() {
+  const dir = path.join(resolveDataDir(), 'update-cache');
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function getReadyCachedExeForVersion(version, expectedSha) {
+  try {
+    const cacheDir = resolveUpdateCacheDir();
+    const metaPath = path.join(cacheDir, 'exe-ready.json');
+    if (!fs.existsSync(metaPath)) return null;
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    if (!meta?.filePath || !fs.existsSync(meta.filePath)) return null;
+    if (String(meta.version || '') !== String(version || '')) return null;
+    const bufHeader = Buffer.alloc(2);
+    const fd = fs.openSync(meta.filePath, 'r');
+    fs.readSync(fd, bufHeader, 0, 2, 0);
+    fs.closeSync(fd);
+    if (bufHeader[0] !== 0x4d || bufHeader[1] !== 0x5a) return null;
+    const cleanExpected = String(expectedSha || '').trim().toLowerCase();
+    if (/^[a-f0-9]{64}$/.test(cleanExpected) && String(meta.sha256 || '').toLowerCase() !== cleanExpected) {
+      return null;
+    }
+    return meta;
+  } catch {
+    return null;
+  }
+}
+
+async function downloadAndCacheExeUpdate({ targetUrl, version, checksumSha256 }) {
+  const existingReady = getReadyCachedExeForVersion(version, checksumSha256);
+  if (existingReady) {
+    lastDownloadedExeMeta = existingReady;
+    sendUpdateProgress({
+      phase: 'ready',
+      percent: 100,
+      downloadedBytes: existingReady.sizeBytes || 0,
+      totalBytes: existingReady.sizeBytes || 0,
+      version,
+      readyToInstall: true,
+      message: `v${version} downloaded & verified. Ready for instant reinstall!`
+    });
+    return { status: 'ready', ...existingReady };
+  }
+
+  if (activeExeDownloadTask && activeExeDownloadTask.version === version) {
+    return activeExeDownloadTask.promise;
+  }
+
+  const cloudUrl = getCloudApiBaseUrl();
+  const parsedUpdateUrl = new URL(targetUrl, cloudUrl);
+  if (parsedUpdateUrl.protocol !== 'https:' && parsedUpdateUrl.protocol !== 'http:') {
+    throw new Error('INVALID_UPDATE_PROTOCOL: Only HTTP/HTTPS update URLs are permitted.');
+  }
+  if (!isTrustedExeUpdateUrl(parsedUpdateUrl, cloudUrl)) {
+    throw new Error('UNTRUSTED_UPDATE_HOST: Standalone .exe installer download is restricted to official PHARMA SEVEN release hosts.');
+  }
+
+  const runPromise = (async () => {
+    const resolvedUrl = parsedUpdateUrl.toString();
+    sendUpdateProgress({
+      phase: 'downloading',
+      percent: 4,
+      downloadedBytes: 0,
+      totalBytes: 0,
+      version,
+      readyToInstall: false,
+      message: `Auto-downloading PHARMA SEVEN v${version} setup...`
+    });
+
+    const res = await fetch(resolvedUrl, { redirect: 'follow' });
+    if (!res.ok) throw new Error(`Failed downloading update package (HTTP ${res.status})`);
+
+    const totalBytes = Number(res.headers.get('content-length') || 0);
+    const cacheDir = resolveUpdateCacheDir();
+    const partPath = path.join(cacheDir, `PharmaSeven_Setup_v${version}.part`);
+    const finalPath = path.join(cacheDir, `PharmaSeven_Setup_v${version}.exe`);
+    const hashObj = crypto.createHash('sha256');
+    const ws = fs.createWriteStream(partPath);
+    let downloadedBytes = 0;
+
+    try {
+      if (res.body && typeof res.body.getReader === 'function') {
+        const reader = res.body.getReader();
+        let lastReport = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            const chunk = Buffer.from(value);
+            hashObj.update(chunk);
+            ws.write(chunk);
+            downloadedBytes += chunk.length;
+            const now = Date.now();
+            if (now - lastReport > 140) {
+              lastReport = now;
+              const pct = totalBytes > 0 ? Math.min(92, Math.round(5 + (downloadedBytes / totalBytes) * 87)) : 50;
+              sendUpdateProgress({
+                phase: 'downloading',
+                percent: pct,
+                downloadedBytes,
+                totalBytes,
+                version,
+                readyToInstall: false,
+                message: totalBytes > 0
+                  ? `Auto-downloading v${version} (${(downloadedBytes / (1024 * 1024)).toFixed(1)} / ${(totalBytes / (1024 * 1024)).toFixed(1)} MB)...`
+                  : `Auto-downloading v${version} (${(downloadedBytes / (1024 * 1024)).toFixed(1)} MB)...`
+              });
+            }
+          }
+        }
+      } else {
+        const b = Buffer.from(await res.arrayBuffer());
+        hashObj.update(b);
+        ws.write(b);
+        downloadedBytes = b.length;
+      }
+
+      await new Promise((resolve, reject) => {
+        ws.on('finish', resolve);
+        ws.on('error', reject);
+        ws.end();
+      });
+
+      const actualSha = hashObj.digest('hex').toLowerCase();
+      if (downloadedBytes < 1024) {
+        fs.rmSync(partPath, { force: true });
+        return { status: 'fallback_browser', targetUrl: resolvedUrl };
+      }
+
+      const hdr = Buffer.alloc(2);
+      const fd = fs.openSync(partPath, 'r');
+      fs.readSync(fd, hdr, 0, 2, 0);
+      fs.closeSync(fd);
+      if (hdr[0] !== 0x4d || hdr[1] !== 0x5a) {
+        fs.rmSync(partPath, { force: true });
+        return { status: 'fallback_browser', targetUrl: resolvedUrl };
+      }
+
+      const expectedSha = String(checksumSha256 || '').trim().toLowerCase();
+      if (/^[a-f0-9]{64}$/.test(expectedSha) && actualSha !== expectedSha) {
+        fs.rmSync(partPath, { force: true });
+        throw new Error('CHECKSUM_MISMATCH: Downloaded .exe installer failed SHA-256 verification.');
+      }
+
+      if (fs.existsSync(finalPath)) fs.rmSync(finalPath, { force: true });
+      fs.renameSync(partPath, finalPath);
+
+      const meta = {
+        version,
+        filePath: finalPath,
+        sha256: actualSha,
+        sizeBytes: downloadedBytes,
+        downloadedAt: new Date().toISOString()
+      };
+      fs.writeFileSync(path.join(cacheDir, 'exe-ready.json'), JSON.stringify(meta, null, 2), 'utf8');
+      lastDownloadedExeMeta = meta;
+
+      sendUpdateProgress({
+        phase: 'ready',
+        percent: 100,
+        downloadedBytes,
+        totalBytes: downloadedBytes,
+        version,
+        readyToInstall: true,
+        message: `New PHARMA SEVEN v${version} ready! Click Fast Reinstall Now.`
+      });
+
+      return { status: 'ready', ...meta };
+    } catch (err) {
+      try { ws.destroy(); } catch {}
+      try { fs.rmSync(partPath, { force: true }); } catch {}
+      throw err;
+    }
+  })();
+
+  activeExeDownloadTask = { version, promise: runPromise };
+  try {
+    return await runPromise;
+  } finally {
+    if (activeExeDownloadTask && activeExeDownloadTask.version === version) {
+      activeExeDownloadTask = null;
+    }
+  }
+}
+
 async function fetchLatestCloudRelease(options = {}) {
   const cloudUrl = getCloudApiBaseUrl();
   const activeDist = resolveClientDistDir();
@@ -672,6 +873,7 @@ async function fetchLatestCloudRelease(options = {}) {
       : 'NONE';
     const updateKey = binaryUpdateAvailable ? `exe:${latestVersion}` : `ota:${cloudWebHash}`;
     const wasDismissed = !options.manual && !data.mandatory && Boolean(dismissedUpdateKey && dismissedUpdateKey === updateKey);
+    const cachedReady = binaryUpdateAvailable ? getReadyCachedExeForVersion(latestVersion, data.checksumSha256) : null;
 
     return {
       reachable: true,
@@ -681,6 +883,9 @@ async function fetchLatestCloudRelease(options = {}) {
       rawUpdateAvailable: updateAvailable,
       updateMode,
       updateKey,
+      readyToInstall: Boolean(cachedReady),
+      releaseSource: data.releaseSource || 'cloud',
+      fileSizeBytes: Number(data.fileSizeBytes || cachedReady?.sizeBytes || 0),
       localWebHash: localWebHash ? localWebHash.slice(0, 12) : '',
       webBundleHash: cloudWebHash,
       webBundleFileCount: Number(data.webBundleFileCount || 0),
@@ -693,16 +898,18 @@ async function fetchLatestCloudRelease(options = {}) {
           : data.title || `PHARMA SEVEN v${latestVersion}`,
       features:
         updateMode === 'OTA_CLOUD_BUNDLE' && (!Array.isArray(data.features) || data.features.length === 0)
-          ? ['Latest pushed Cloud features & responsive UI optimizations synced for your Windows Desktop app.']
+          ? ['Latest pushed Cloud features & UI enhancements ready for automatic install inside your Desktop app.']
           : Array.isArray(data.features)
           ? data.features
           : [],
       downloadUrl: resolvedDownloadUrl,
       mandatory: Boolean(data.mandatory),
       notice: binaryUpdateAvailable
-        ? `New Windows Installer v${latestVersion} ready! Click Update Now to automatically download & install inside the app.`
+        ? cachedReady
+          ? `PHARMA SEVEN v${latestVersion} is downloaded & verified. Click Fast Reinstall Now!`
+          : `New PHARMA SEVEN v${latestVersion} detected! Auto-downloading in background for instant reinstall.`
         : otaUpdateAvailable
-        ? `New pushed Cloud software update ready (${Number(data.webBundleFileCount || 0)} modules)! Click Update Now for instant in-app update.`
+        ? `New pushed Cloud software update ready (${Number(data.webBundleFileCount || 0)} modules)! Auto-install inside Desktop app.`
         : `Up to date (v${APP_VERSION}${localWebHash ? ` • Build ${localWebHash.slice(0, 8)}` : ''}). Emergency Data Vault is protected.`
     };
   } catch (err) {
@@ -712,6 +919,7 @@ async function fetchLatestCloudRelease(options = {}) {
       latestVersion: APP_VERSION,
       updateAvailable: false,
       updateMode: 'NONE',
+      readyToInstall: false,
       features: [],
       downloadUrl: '',
       notice: 'Unable to reach Cloud release service right now.'
@@ -736,6 +944,20 @@ async function createMainWindow() {
     const rel = await fetchLatestCloudRelease({ manual });
     if (rel.updateAvailable) {
       mainWindow.webContents.send('desktop:update-available', rel);
+      // Automatically pre-download new .exe setup in background so Fast Reinstall is instant!
+      if (rel.updateMode === 'EXE_INSTALLER' && rel.downloadUrl && !rel.readyToInstall) {
+        void downloadAndCacheExeUpdate({
+          targetUrl: rel.downloadUrl,
+          version: rel.latestVersion,
+          checksumSha256: rel.checksumSha256
+        })
+          .then((res) => {
+            if (res?.status === 'ready' && mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send('desktop:update-available', { ...rel, readyToInstall: true });
+            }
+          })
+          .catch(() => {});
+      }
     }
   };
 
@@ -818,9 +1040,9 @@ async function createMainWindow() {
   await mainWindow.loadURL(`http://127.0.0.1:${port}`);
   mainWindow.on('closed', () => { mainWindow = null; });
 
-  // Automatic background update notification to Desktop UI (startup + reconnect + every 10 mins)
-  setTimeout(() => void notifyUpdateIfFound(false), 3500);
-  updateCheckInterval = setInterval(() => void notifyUpdateIfFound(false), 10 * 60 * 1000);
+  // Automatic background update notification + pre-download to Desktop UI (startup + reconnect + every 5 mins)
+  setTimeout(() => void notifyUpdateIfFound(false), 3000);
+  updateCheckInterval = setInterval(() => void notifyUpdateIfFound(false), 5 * 60 * 1000);
 
   // Fast 1.2s hardware scanner plug/unplug watcher
   const emitScannerChangeIfNeeded = async () => {
@@ -1354,13 +1576,14 @@ ipcMain.handle('desktop:install-update', async (evt, payload) => {
   const cloudUrl = getCloudApiBaseUrl();
   const targetUrlRaw = String(reqObj.downloadUrl || '').trim();
   const requestedMode = String(reqObj.updateMode || '').trim();
+  const targetVersion = String(reqObj.latestVersion || APP_VERSION).replace(/^v/i, '');
 
   // Mode 1: Pushed Cloud Software Update (OTA Web Bundle inside .exe — no full setup needed!)
   if (requestedMode === 'OTA_CLOUD_BUNDLE' || !targetUrlRaw) {
     return applyOtaCloudBundleUpdate(String(reqObj.webBundleHash || '').trim());
   }
 
-  // Mode 2: Full Windows Desktop .exe Installer Upgrade (Silent Auto-Install & Auto-Relaunch)
+  // Mode 2: Full Windows Desktop .exe Installer Upgrade (Uses background-cached EXE if ready, else streams + silent fast reinstall!)
   let parsedUpdateUrl;
   try {
     parsedUpdateUrl = new URL(targetUrlRaw, cloudUrl);
@@ -1373,77 +1596,28 @@ ipcMain.handle('desktop:install-update', async (evt, payload) => {
 
   const targetUrl = parsedUpdateUrl.toString();
   if (/\.exe(\?.*)?$/i.test(targetUrl)) {
-    const cloudHost = new URL(cloudUrl).hostname;
-    if (parsedUpdateUrl.hostname !== cloudHost && !parsedUpdateUrl.hostname.endsWith('.codesseven.com')) {
-      throw new Error('UNTRUSTED_UPDATE_HOST: Standalone .exe installer download is restricted to configured PHARMA SEVEN release host.');
-    }
-
-    sendUpdateProgress({
-      phase: 'downloading',
-      percent: 4,
-      downloadedBytes: 0,
-      totalBytes: 0,
-      message: 'Connecting to PHARMA SEVEN release server...'
+    const dlResult = await downloadAndCacheExeUpdate({
+      targetUrl,
+      version: targetVersion,
+      checksumSha256: String(reqObj.checksumSha256 || '')
     });
 
-    const res = await fetch(targetUrl, { redirect: 'follow' });
-    if (!res.ok) throw new Error(`Failed downloading update package (HTTP ${res.status})`);
-
-    const totalBytes = Number(res.headers.get('content-length') || 0);
-    const chunks = [];
-    let downloadedBytes = 0;
-    if (res.body && typeof res.body.getReader === 'function') {
-      const reader = res.body.getReader();
-      let lastReport = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) {
-          chunks.push(Buffer.from(value));
-          downloadedBytes += value.length;
-          const now = Date.now();
-          if (now - lastReport > 120) {
-            lastReport = now;
-            const pct = totalBytes > 0 ? Math.min(86, Math.round(5 + (downloadedBytes / totalBytes) * 81)) : 45;
-            sendUpdateProgress({
-              phase: 'downloading',
-              percent: pct,
-              downloadedBytes,
-              totalBytes,
-              message: totalBytes > 0
-                ? `Downloading Desktop Update (${(downloadedBytes / (1024 * 1024)).toFixed(1)} / ${(totalBytes / (1024 * 1024)).toFixed(1)} MB)...`
-                : `Downloading Desktop Update (${(downloadedBytes / (1024 * 1024)).toFixed(1)} MB)...`
-            });
-          }
-        }
-      }
-    } else {
-      const b = Buffer.from(await res.arrayBuffer());
-      chunks.push(b);
-      downloadedBytes = b.length;
-    }
-
-    const buf = Buffer.concat(chunks);
-    if (buf.length < 1024 || buf[0] !== 0x4d || buf[1] !== 0x5a) {
-      await shell.openExternal(targetUrl);
+    if (dlResult?.status === 'fallback_browser') {
+      await shell.openExternal(dlResult.targetUrl || targetUrl);
       return { success: true, mode: 'BROWSER_OPENED', message: 'Opened update download link in browser.' };
     }
 
+    const installerPath = dlResult.filePath;
+
     sendUpdateProgress({
       phase: 'verifying',
-      percent: 90,
-      downloadedBytes: buf.length,
-      totalBytes: buf.length,
-      message: 'Verifying installer binary signature & vault safety backup...'
+      percent: 94,
+      downloadedBytes: dlResult.sizeBytes || 0,
+      totalBytes: dlResult.sizeBytes || 0,
+      version: targetVersion,
+      readyToInstall: true,
+      message: 'Backing up Emergency Data Vault & preparing silent fast reinstall...'
     });
-
-    const expectedSha = String(reqObj.checksumSha256 || '').trim().toLowerCase();
-    if (/^[a-f0-9]{64}$/.test(expectedSha)) {
-      const actualSha = crypto.createHash('sha256').update(buf).digest('hex');
-      if (actualSha !== expectedSha) {
-        throw new Error('CHECKSUM_MISMATCH: Downloaded .exe installer failed SHA-256 verification.');
-      }
-    }
 
     // Create pre-update encrypted vault backup before overwriting EXE
     try {
@@ -1453,19 +1627,18 @@ ipcMain.handle('desktop:install-update', async (evt, payload) => {
       // Do not block update if vault hasn't initialized bills yet
     }
 
-    const installerPath = path.join(app.getPath('temp'), `PharmaSeven_Update_${Date.now()}.exe`);
-    fs.writeFileSync(installerPath, buf);
-
     sendUpdateProgress({
       phase: 'installing',
-      percent: 98,
-      downloadedBytes: buf.length,
-      totalBytes: buf.length,
-      message: 'Installing PHARMA SEVEN update & restarting automatically...'
+      percent: 99,
+      downloadedBytes: dlResult.sizeBytes || 0,
+      totalBytes: dlResult.sizeBytes || 0,
+      version: targetVersion,
+      readyToInstall: true,
+      message: `Fast reinstalling PHARMA SEVEN v${targetVersion} & relaunching automatically...`
     });
 
     if (process.platform === 'win32' && app.isPackaged) {
-      // Silent NSIS upgrade (/S preserves existing DataDir & SecretKey) + auto-relaunch upon completion
+      // Silent NSIS fast upgrade (/S skips Secret Key & DataDir wizard) + auto-relaunch on new version
       const updaterBatPath = path.join(app.getPath('temp'), `ph7_self_update_${Date.now()}.cmd`);
       const batBody = [
         '@echo off',
@@ -1493,7 +1666,7 @@ ipcMain.handle('desktop:install-update', async (evt, payload) => {
     setTimeout(() => {
       isQuitting = true;
       app.quit();
-    }, 650);
+    }, 550);
     return { success: true, mode: 'INSTALLER_LAUNCHED', installerPath };
   }
 

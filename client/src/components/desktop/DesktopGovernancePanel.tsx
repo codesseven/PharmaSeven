@@ -567,7 +567,13 @@ export const DesktopGovernancePanel: React.FC = () => {
               className="px-3.5 py-2 rounded-xl bg-[#008F91] hover:bg-[#007476] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>{busy ? 'Installing...' : 'Update Now'}</span>
+              <span>
+                {busy
+                  ? 'Installing...'
+                  : updateInfo.readyToInstall
+                  ? 'Fast Reinstall Now'
+                  : 'Download & Update Now'}
+              </span>
             </button>
           ) : (
             <ShieldCheck className="w-5 h-5 text-[#008F91]" />

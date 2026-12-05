@@ -1,0 +1,76 @@
+name: Build & Publish PHARMA SEVEN Desktop (.EXE)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'package.json'
+      - 'electron/**'
+      - 'electron-builder.yml'
+      - 'installer/**'
+      - 'client/src/**'
+      - 'backend/src/**'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install root, client, and backend dependencies
+        shell: pwsh
+        run: |
+          npm ci
+          npm --prefix backend ci
+          npm --prefix client ci
+          npm --prefix backend run prisma:generate
+
+      - name: Read application version
+        id: meta
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $ver = "$($pkg.version)".Trim()
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+          echo "tag=v$ver" >> $env:GITHUB_OUTPUT
+
+      - name: Build Client, Backend & Windows NSIS Installer
+        shell: pwsh
+        run: |
+          npm run build:desktop
+
+      - name: Generate SHA-256 verification file
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem release/PharmaSeven_Setup_v*.exe | Select-Object -First 1
+          if (-not $exe) { throw "No setup exe found in release/" }
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($exe.Name)" | Out-File -FilePath release/checksums-sha256.txt -Encoding utf8
+          echo "Built $($exe.Name) ($($exe.Length) bytes) SHA256=$hash"
+
+      - name: Publish Release to GitHub Releases (Zero-Touch Auto-Update Source)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: PHARMA SEVEN v${{ steps.meta.outputs.version }}
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            release/PharmaSeven_Setup_v*.exe
+            release/PharmaSeven_Setup_v*.exe.blockmap
+            release/latest.yml
+            release/checksums-sha256.txt

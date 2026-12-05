@@ -28,6 +28,7 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
     files: Array<{ relPath: string; sha256: string; size: number }>;
     distRoot: string;
   } | null = null;
+  private githubReleaseCache: { ts: number; data: any } | null = null;
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -965,52 +966,194 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
     return resolvedTarget;
   }
 
+  private compareSemver(avStr: string, bvStr: string): number {
+    const parse = (v: string) =>
+      String(v || '0.0.0')
+        .replace(/^v/i, '')
+        .split('.')
+        .map((n) => parseInt(n.replace(/[^\d].*$/, ''), 10) || 0);
+    const a = parse(avStr);
+    const b = parse(bvStr);
+    for (let i = 0; i < 3; i++) {
+      const av = a[i] || 0;
+      const bv = b[i] || 0;
+      if (av > bv) return 1;
+      if (av < bv) return -1;
+    }
+    return 0;
+  }
+
+  private readRootPackageVersion(): string {
+    const candidates = [
+      path.resolve(process.cwd(), 'package.json'),
+      path.resolve(process.cwd(), '..', 'package.json'),
+      path.resolve(__dirname, '..', '..', '..', '..', 'package.json')
+    ];
+    for (const p of candidates) {
+      try {
+        if (fs.existsSync(p)) {
+          const pkg = JSON.parse(fs.readFileSync(p, 'utf8'));
+          if (pkg?.name === 'pharmaseven-suite' && pkg?.version) {
+            return String(pkg.version).replace(/^v/i, '').trim();
+          }
+        }
+      } catch {
+        // ignore invalid json
+      }
+    }
+    return '1.0.0';
+  }
+
+  resolveLocalDesktopInstallerPath(): string | null {
+    const releaseDirs = [
+      path.resolve(process.cwd(), 'release'),
+      path.resolve(process.cwd(), '..', 'release'),
+      path.resolve(__dirname, '..', '..', '..', '..', 'release')
+    ];
+    for (const dir of releaseDirs) {
+      try {
+        if (!fs.existsSync(dir)) continue;
+        const exes = fs
+          .readdirSync(dir)
+          .filter((f) => /^PharmaSeven_Setup_v.+\.exe$/i.test(f))
+          .sort()
+          .reverse();
+        if (exes.length > 0) return path.join(dir, exes[0]);
+      } catch {
+        // ignore
+      }
+    }
+    return null;
+  }
+
+  private async fetchGithubLatestReleaseCached() {
+    const now = Date.now();
+    if (this.githubReleaseCache && now - this.githubReleaseCache.ts < 120000) {
+      return this.githubReleaseCache.data;
+    }
+    const repo = String(process.env.PHARMA_GITHUB_REPO || 'codesseven/PharmaSeven').trim();
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
+      const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'PharmaSeven-ERP-ReleaseResolver'
+        },
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+      if (!res.ok) {
+        this.githubReleaseCache = { ts: now, data: null };
+        return null;
+      }
+      const rel: any = await res.json();
+      const assets = Array.isArray(rel?.assets) ? rel.assets : [];
+      const exeAsset = assets.find((a: any) => /\.exe$/i.test(String(a?.name || '')));
+      if (!exeAsset?.browser_download_url) {
+        this.githubReleaseCache = { ts: now, data: null };
+        return null;
+      }
+
+      let checksumSha256 = '';
+      if (typeof exeAsset.digest === 'string' && exeAsset.digest.startsWith('sha256:')) {
+        checksumSha256 = exeAsset.digest.slice('sha256:'.length).trim().toLowerCase();
+      }
+
+      const bodyLines = String(rel?.body || '')
+        .split(/\r?\n/)
+        .map((s) => s.replace(/^[-*•]\s*/, '').trim())
+        .filter((s) => s.length > 3)
+        .slice(0, 6);
+
+      const parsed = {
+        version: String(rel.tag_name || rel.name || '1.0.0').replace(/^v/i, '').trim(),
+        releaseDate: String(rel.published_at || new Date().toISOString()).split('T')[0],
+        title: String(rel.name || `PHARMA SEVEN v${String(rel.tag_name || '').replace(/^v/i, '')}`).trim(),
+        features:
+          bodyLines.length > 0
+            ? bodyLines
+            : ['Automatic desktop software release published via GitHub CI/CD.'],
+        downloadUrl: String(exeAsset.browser_download_url),
+        checksumSha256,
+        fileSizeBytes: Number(exeAsset.size || 0),
+        mandatory: false
+      };
+      this.githubReleaseCache = { ts: now, data: parsed };
+      return parsed;
+    } catch {
+      this.githubReleaseCache = { ts: now, data: null };
+      return null;
+    }
+  }
+
   async getLatestDesktopRelease() {
     const bundle = this.getCloudWebBundleSnapshot();
-    const fallback = {
+    const pkgVersion = this.readRootPackageVersion();
+    const localInstaller = this.resolveLocalDesktopInstallerPath();
+    const fallbackDownloadUrl = localInstaller ? '/api/sync/desktop-installer/latest' : '';
+
+    let best: any = {
       success: true,
-      version: '1.0.0',
+      version: pkgVersion,
       releaseDate: new Date().toISOString().split('T')[0],
-      title: 'PHARMA SEVEN Cloud & Desktop ERP Update',
+      title: `PHARMA SEVEN v${pkgVersion} Cloud & Desktop Update`,
       features: [
         'Automatic Cloud Feature & UI Sync directly inside Windows Desktop (.exe).',
-        'Verified cryptographic bundle integrity & preserved 24h Emergency POS Vault.',
-        'One-click automated update installation & seamless app restart.'
+        'Auto-download & verified in-app fast reinstall with zero manual file sharing.',
+        'Preserved Encrypted SQLite Vault & pending 24h Emergency POS bills.'
       ],
-      downloadUrl: '',
+      downloadUrl: fallbackDownloadUrl,
       checksumSha256: '',
+      fileSizeBytes: localInstaller && fs.existsSync(localInstaller) ? fs.statSync(localInstaller).size : 0,
       mandatory: false,
+      releaseSource: 'cloud_package'
+    };
+
+    const [latestAuditRes, ghRelRes] = await Promise.allSettled([
+      this.prisma.auditLog.findFirst({
+        where: { action: 'PLATFORM_RELEASE_PUBLISHED' },
+        orderBy: { createdAt: 'desc' }
+      }),
+      this.fetchGithubLatestReleaseCached()
+    ]);
+
+    if (latestAuditRes.status === 'fulfilled' && latestAuditRes.value?.details && typeof latestAuditRes.value.details === 'object') {
+      const a = latestAuditRes.value;
+      const d: any = a.details;
+      const dbVer = String(d.version || '1.0.0').replace(/^v/i, '');
+      if (this.compareSemver(dbVer, best.version) >= 0) {
+        best = {
+          success: true,
+          version: dbVer,
+          releaseDate: d.releaseDate || a.createdAt.toISOString().split('T')[0],
+          title: d.title || best.title,
+          features: Array.isArray(d.changelog) && d.changelog.length > 0 ? d.changelog : best.features,
+          downloadUrl: d.downloadUrl || best.downloadUrl,
+          checksumSha256: d.checksumSha256 || best.checksumSha256,
+          fileSizeBytes: Number(d.fileSizeBytes || best.fileSizeBytes || 0),
+          mandatory: Boolean(d.mandatory),
+          releaseSource: 'superadmin_db'
+        };
+      }
+    }
+
+    if (ghRelRes.status === 'fulfilled' && ghRelRes.value) {
+      const gh = ghRelRes.value;
+      if (this.compareSemver(gh.version, best.version) > 0 || (this.compareSemver(gh.version, best.version) === 0 && !best.downloadUrl)) {
+        best = {
+          success: true,
+          ...gh,
+          releaseSource: 'github_release'
+        };
+      }
+    }
+
+    return {
+      ...best,
       webBundleHash: bundle.webBundleHash,
       webBundleFileCount: bundle.files.length,
       webBundleTotalBytes: bundle.totalSizeBytes
     };
-
-    try {
-      const latestAudit = await this.prisma.auditLog.findFirst({
-        where: { action: 'PLATFORM_RELEASE_PUBLISHED' },
-        orderBy: { createdAt: 'desc' }
-      });
-
-      if (latestAudit && latestAudit.details && typeof latestAudit.details === 'object') {
-        const d: any = latestAudit.details;
-        return {
-          success: true,
-          version: String(d.version || '1.0.0').replace(/^v/i, ''),
-          releaseDate: d.releaseDate || latestAudit.createdAt.toISOString().split('T')[0],
-          title: d.title || fallback.title,
-          features: Array.isArray(d.changelog) && d.changelog.length > 0 ? d.changelog : fallback.features,
-          downloadUrl: d.downloadUrl || '',
-          checksumSha256: d.checksumSha256 || '',
-          mandatory: Boolean(d.mandatory),
-          webBundleHash: bundle.webBundleHash,
-          webBundleFileCount: bundle.files.length,
-          webBundleTotalBytes: bundle.totalSizeBytes
-        };
-      }
-    } catch {
-      // Fallback cleanly to current release manifest
-    }
-
-    return fallback;
   }
 }
