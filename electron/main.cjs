@@ -7,21 +7,123 @@ const fs = require('fs');
 const http = require('http');
 const net = require('net');
 const os = require('os');
-const { execSync, spawn } = require('child_process');
+const crypto = require('crypto');
+const { DatabaseSync } = require('node:sqlite');
+const { execSync, execFile, spawn } = require('child_process');
 const { EmergencyOfflineVault } = require('./emergency-offline.cjs');
-const setupEngine = require('./setup-engine.cjs');
+
+function assertLocalSender(evt) {
+  const senderUrl = evt?.senderFrame?.url || evt?.sender?.getURL?.() || '';
+  if (!senderUrl.startsWith(`http://127.0.0.1:${activeUiPort}`) && !senderUrl.startsWith(`http://localhost:${activeUiPort}`)) {
+    throw new Error('SECURITY_DENIED: IPC caller origin must be PHARMA SEVEN local runtime.');
+  }
+}
 
 let mainWindow = null;
-let setupWindow = null;
 let splashWindow = null;
-let activeSetupRunner = null;
 let tray = null;
 let localShellServer = null;
 let activeUiPort = 5177;
 let isQuitting = false;
 let simulatedOffline = false;
+let scannerAutoPickMode = false;
 let timerInterval = null;
 let updateCheckInterval = null;
+let scannerWatchInterval = null;
+let lastScannerSignature = '';
+
+function queryWindowsRegKey(keyPath) {
+  return new Promise((resolve) => {
+    if (process.platform !== 'win32') return resolve('');
+    execFile('reg.exe', ['query', keyPath], { timeout: 1000, windowsHide: true }, (err, stdout) => {
+      if (err || !stdout) return resolve('');
+      resolve(String(stdout));
+    });
+  });
+}
+
+function parseRegEnumEntries(raw) {
+  const entries = [];
+  for (const line of String(raw || '').split(/\r?\n/)) {
+    const m = line.match(/^\s+\d+\s+REG_SZ\s+(.+)$/i);
+    if (m && m[1]) entries.push(m[1].trim());
+  }
+  return entries;
+}
+
+function parseSerialCommEntries(raw) {
+  const ports = [];
+  for (const line of String(raw || '').split(/\r?\n/)) {
+    const m = line.match(/^\s+(\S+)\s+REG_SZ\s+(COM\d+)\s*$/i);
+    if (m && m[1] && m[2]) ports.push({ devicePath: m[1].trim(), comPort: m[2].trim() });
+  }
+  return ports;
+}
+
+async function probeWindowsBarcodeScanners() {
+  if (process.platform !== 'win32') {
+    return { supported: false, connected: false, count: 0, devices: [] };
+  }
+  const [kbdRaw, hidUsbRaw, mouRaw, hidBthRaw, bthLeRaw, serialRaw] = await Promise.all([
+    queryWindowsRegKey('HKLM\\SYSTEM\\CurrentControlSet\\Services\\kbdhid\\Enum'),
+    queryWindowsRegKey('HKLM\\SYSTEM\\CurrentControlSet\\Services\\HidUsb\\Enum'),
+    queryWindowsRegKey('HKLM\\SYSTEM\\CurrentControlSet\\Services\\mouhid\\Enum'),
+    queryWindowsRegKey('HKLM\\SYSTEM\\CurrentControlSet\\Services\\HidBth\\Enum'),
+    queryWindowsRegKey('HKLM\\SYSTEM\\CurrentControlSet\\Services\\BthLEEnum\\Enum'),
+    queryWindowsRegKey('HKLM\\HARDWARE\\DEVICEMAP\\SERIALCOMM')
+  ]);
+
+  const internalFilter = /intc|dell|converteddevice|acpi|msft|syn|elan|alps|root_hub/i;
+  const extractVidPid = (s) => {
+    const m = String(s || '').match(/VID_[0-9A-F]{4}(?:&PID_[0-9A-F]{4})?/i);
+    return m ? m[0].toUpperCase() : '';
+  };
+
+  const mouseVidPids = new Set(parseRegEnumEntries(mouRaw).map(extractVidPid).filter(Boolean));
+  const seenKeys = new Set();
+  const devices = [];
+
+  for (const id of parseRegEnumEntries(kbdRaw)) {
+    if (internalFilter.test(id)) continue;
+    const vp = extractVidPid(id);
+    if (!vp) continue;
+    seenKeys.add(vp);
+    devices.push({ id: vp, kind: 'USB / 2.4G HID', label: `USB/Wireless Scanner (${vp})` });
+  }
+
+  for (const id of [...parseRegEnumEntries(hidBthRaw), ...parseRegEnumEntries(bthLeRaw)]) {
+    if (internalFilter.test(id)) continue;
+    const vp = extractVidPid(id) || id.slice(0, 32);
+    if (mouseVidPids.has(vp)) continue;
+    seenKeys.add(vp);
+    devices.push({ id: vp, kind: 'Bluetooth HID', label: `Bluetooth Scanner (${vp})` });
+  }
+
+  for (const id of parseRegEnumEntries(hidUsbRaw)) {
+    if (internalFilter.test(id)) continue;
+    const vp = extractVidPid(id);
+    if (!vp || seenKeys.has(vp) || mouseVidPids.has(vp)) continue;
+    seenKeys.add(vp);
+    devices.push({ id: vp, kind: 'USB HID-POS', label: `USB HID Scanner (${vp})` });
+  }
+
+  for (const port of parseSerialCommEntries(serialRaw)) {
+    if (/usbser|vcp|bthmodem|silabser|ch34|prolific|ftdibus/i.test(port.devicePath)) {
+      devices.push({
+        id: port.comPort,
+        kind: /bth/i.test(port.devicePath) ? 'Bluetooth Serial' : 'USB Serial COM',
+        label: `${port.comPort} (${/bth/i.test(port.devicePath) ? 'Bluetooth' : 'USB'} COM)`
+      });
+    }
+  }
+
+  return {
+    supported: true,
+    connected: devices.length > 0,
+    count: devices.length,
+    devices
+  };
+}
 
 const vault = new EmergencyOfflineVault();
 const APP_VERSION = app.getVersion() || '1.0.0';
@@ -122,23 +224,10 @@ if (process.argv.includes('--init-db-only')) {
   }
 }
 
-const isSetupFlag =
-  process.argv.includes('--setup') ||
-  process.argv.includes('--repair') ||
-  process.argv.includes('--uninstall');
-const isPortableInstallerLaunch = Boolean(process.env.PORTABLE_EXECUTABLE_DIR);
-const hasInstalledMarker = fs.existsSync(path.join(path.dirname(process.execPath), 'resources', 'installed.json'));
-const isSetupMode =
-  isSetupFlag ||
-  isPortableInstallerLaunch ||
-  (app.isPackaged && !hasInstalledMarker && !process.argv.includes('--launch-app'));
-
-if (!isSetupMode) {
-  const gotLock = app.requestSingleInstanceLock();
-  if (!gotLock) {
-    app.quit();
-    process.exit(0);
-  }
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+  process.exit(0);
 }
 
 function resolveClientDistDir() {
@@ -217,6 +306,14 @@ async function startCloudProxyShellServer() {
   localShellServer = http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url || '/', `http://127.0.0.1:${activeUiPort}`);
     const pathname = reqUrl.pathname;
+
+    // Local Windows Hardware Scanner Probe (always local, never proxied to Cloud)
+    if (pathname === '/api/desktop/scanner-status') {
+      const status = await probeWindowsBarcodeScanners();
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(JSON.stringify(status));
+      return;
+    }
 
     // Proxy API requests to Central Cloud Backend cleanly (unless simulated offline)
     if (pathname.startsWith('/api')) {
@@ -489,9 +586,41 @@ async function createMainWindow() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       nodeIntegration: false,
-      contextIsolation: true
+      contextIsolation: true,
+      webSecurity: true
     },
     autoHideMenuBar: true
+  });
+
+  // Restrict external navigations & popups inside Chromium shell
+  mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
+    const clean = String(targetUrl || '');
+    if (!clean.startsWith(`http://127.0.0.1:${port}`) && !clean.startsWith(`http://localhost:${port}`)) {
+      event.preventDefault();
+    }
+  });
+  mainWindow.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
+    const clean = String(targetUrl || '');
+    if (clean.startsWith(`http://127.0.0.1:${port}`) || clean.startsWith(`http://localhost:${port}`)) {
+      return { action: 'allow' };
+    }
+    if (/^https?:\/\//i.test(clean)) {
+      shell.openExternal(clean).catch(() => {});
+    }
+    return { action: 'deny' };
+  });
+
+  // Remove default OS menu bar so F1-F12 and Alt+keys flow directly to EXE keyboard-first POS & ERP shortcuts
+  Menu.setApplicationMenu(null);
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown') {
+      const k = (input.key || '').toUpperCase();
+      // Block accidental Ctrl+R / F5 page refresh and Alt+Left/Right navigation while preserving F1-F12 POS keys
+      if ((input.control && k === 'R') || k === 'F5' || (input.alt && (k === 'ARROWLEFT' || k === 'ARROWRIGHT'))) {
+        // Let our web app handle F5 (Payment toggle) & Alt+Arrows safely without Chromium reload/navigation
+        if (input.control && k === 'R') event.preventDefault();
+      }
+    }
   });
 
   const revealMainWindow = () => {
@@ -523,6 +652,21 @@ async function createMainWindow() {
   };
   setTimeout(notifyUpdateIfFound, 4500);
   updateCheckInterval = setInterval(notifyUpdateIfFound, 30 * 60 * 1000);
+
+  // Fast 1.2s hardware scanner plug/unplug watcher
+  const emitScannerChangeIfNeeded = async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const st = await probeWindowsBarcodeScanners();
+    const sig = `${st.connected}:${st.devices.map((d) => d.id).join(',')}`;
+    if (sig !== lastScannerSignature) {
+      lastScannerSignature = sig;
+      mainWindow.webContents.send('desktop:scanner-hardware-changed', st);
+    }
+  };
+  void emitScannerChangeIfNeeded();
+  scannerWatchInterval = setInterval(() => {
+    void emitScannerChangeIfNeeded();
+  }, 1200);
 }
 
 // ============================================================================
@@ -566,7 +710,8 @@ ipcMain.handle('desktop:select-directory', async (_evt, title) => {
   return { canceled: false, path: res.filePaths[0] };
 });
 
-ipcMain.handle('desktop:migrate-data-dir', async (_evt, newDir) => {
+ipcMain.handle('desktop:migrate-data-dir', async (evt, newDir) => {
+  assertLocalSender(evt);
   if (!newDir || isInsideAppInstallFolder(newDir)) {
     throw new Error('Emergency database cannot be placed inside the application installation folder.');
   }
@@ -586,13 +731,26 @@ ipcMain.handle('desktop:migrate-data-dir', async (_evt, newDir) => {
 
 ipcMain.handle('desktop:open-data-folder', async () => shell.openPath(resolveDataDir()));
 
-ipcMain.handle('desktop:create-backup', async (_evt, customDir) => {
-  const targetDir = customDir || path.join(resolveDataDir(), 'backups');
+ipcMain.handle('desktop:create-backup', async (evt, customDir) => {
+  assertLocalSender(evt);
+  const defaultBackupDir = path.resolve(path.join(resolveDataDir(), 'backups'));
+  let targetDir = defaultBackupDir;
+  if (customDir && String(customDir).trim()) {
+    const resolved = path.resolve(String(customDir).trim());
+    if (isInsideAppInstallFolder(resolved)) {
+      throw new Error('Backups cannot be written inside the application install directory.');
+    }
+    targetDir = resolved;
+  }
   if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
   const fileName = `PharmaSeven_EmergencyVault_${new Date().toISOString().replace(/[:.]/g, '-')}.db`;
   const dest = path.join(targetDir, fileName);
-  fs.copyFileSync(vault.dbPath, dest);
-  return { fileName, filePath: dest, sizeBytes: fs.statSync(dest).size, sha256: 'ENCRYPTED_AES256GCM' };
+  const escapedDest = dest.replace(/'/g, "''");
+  vault.db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+  vault.db.exec(`VACUUM INTO '${escapedDest}';`);
+  const sha256 = crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex');
+  fs.writeFileSync(`${dest}.sha256`, sha256, 'utf8');
+  return { fileName, filePath: dest, sizeBytes: fs.statSync(dest).size, sha256 };
 });
 
 ipcMain.handle('desktop:list-backups', async () => {
@@ -608,9 +766,39 @@ ipcMain.handle('desktop:list-backups', async () => {
     });
 });
 
-ipcMain.handle('desktop:verify-backup', async (_evt, filePath) => {
-  const ok = fs.existsSync(filePath) && fs.statSync(filePath).size > 0;
-  return { valid: ok, tableCount: 4, sizeBytes: ok ? fs.statSync(filePath).size : 0, sha256: 'ENCRYPTED_VAULT_OK' };
+ipcMain.handle('desktop:verify-backup', async (evt, filePath) => {
+  assertLocalSender(evt);
+  const clean = path.resolve(String(filePath || ''));
+  if (!fs.existsSync(clean) || !clean.endsWith('.db')) {
+    return { valid: false, tableCount: 0, sizeBytes: 0, sha256: '' };
+  }
+  const st = fs.statSync(clean);
+  if (st.size === 0) {
+    return { valid: false, tableCount: 0, sizeBytes: 0, sha256: '' };
+  }
+  const sha256 = crypto.createHash('sha256').update(fs.readFileSync(clean)).digest('hex');
+  const sidecarPath = `${clean}.sha256`;
+  if (fs.existsSync(sidecarPath)) {
+    const expected = fs.readFileSync(sidecarPath, 'utf8').trim();
+    if (expected && expected !== sha256) {
+      return { valid: false, tableCount: 0, sizeBytes: st.size, sha256, error: 'SHA-256 checksum mismatch' };
+    }
+  }
+  let valid = false;
+  let tableCount = 0;
+  let checkDb;
+  try {
+    checkDb = new DatabaseSync(clean, { readOnly: true });
+    const row = checkDb.prepare('PRAGMA integrity_check;').get();
+    const tRow = checkDb.prepare("SELECT COUNT(*) as c FROM sqlite_master WHERE type='table';").get();
+    tableCount = Number(tRow?.c || 0);
+    valid = String(row?.integrity_check || '').toLowerCase() === 'ok' && tableCount >= 1;
+  } catch {
+    valid = false;
+  } finally {
+    try { checkDb?.close(); } catch {}
+  }
+  return { valid, tableCount, sizeBytes: st.size, sha256 };
 });
 
 ipcMain.handle('desktop:restore-backup', async () => {
@@ -619,7 +807,8 @@ ipcMain.handle('desktop:restore-backup', async () => {
 
 ipcMain.handle('desktop:check-updates', async () => fetchLatestCloudRelease());
 
-ipcMain.handle('desktop:install-update', async (_evt, downloadUrl) => {
+ipcMain.handle('desktop:install-update', async (evt, downloadUrl) => {
+  assertLocalSender(evt);
   const targetUrl = String(downloadUrl || '').trim();
   if (!targetUrl) {
     // Cloud-synced UI/feature refresh when no standalone installer URL is needed
@@ -629,7 +818,21 @@ ipcMain.handle('desktop:install-update', async (_evt, downloadUrl) => {
     return { success: true, mode: 'CLOUD_REFRESH', message: 'Application refreshed with latest Cloud updates.' };
   }
 
+  let parsedUpdateUrl;
+  try {
+    parsedUpdateUrl = new URL(targetUrl);
+  } catch {
+    throw new Error('INVALID_UPDATE_URL: Update URL is malformed.');
+  }
+  if (parsedUpdateUrl.protocol !== 'https:' && parsedUpdateUrl.protocol !== 'http:') {
+    throw new Error('INVALID_UPDATE_PROTOCOL: Only HTTP/HTTPS update URLs are permitted.');
+  }
+
   if (/\.exe(\?.*)?$/i.test(targetUrl)) {
+    const cloudHost = new URL(getCloudApiBaseUrl()).hostname;
+    if (parsedUpdateUrl.hostname !== cloudHost && !parsedUpdateUrl.hostname.endsWith('.codesseven.com')) {
+      throw new Error('UNTRUSTED_UPDATE_HOST: Standalone .exe installer download is restricted to configured PHARMA SEVEN release host.');
+    }
     const res = await fetch(targetUrl, { redirect: 'follow' });
     if (!res.ok) throw new Error(`Failed downloading update package (HTTP ${res.status})`);
     const buf = Buffer.from(await res.arrayBuffer());
@@ -743,13 +946,32 @@ ipcMain.handle('emergency:get-cloud-config', async () => ({
   simulatedOffline
 }));
 
-ipcMain.handle('emergency:set-cloud-url', async (_evt, url) => {
+ipcMain.handle('emergency:set-cloud-url', async (evt, url) => {
+  assertLocalSender(evt);
   if (!url) throw new Error('Cloud URL required');
-  saveConfig({ cloudApiUrl: String(url).trim().replace(/\/+$/, '') });
+  let parsed;
+  try {
+    parsed = new URL(String(url).trim());
+  } catch {
+    throw new Error('Invalid Cloud URL format.');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Cloud URL must use http:// or https://');
+  }
+  saveConfig({ cloudApiUrl: parsed.toString().replace(/\/+$/, '') });
   return { success: true, cloudApiUrl: getCloudApiBaseUrl() };
 });
 
 ipcMain.handle('emergency:get-audit-logs', async () => vault.getAuditLogs(100));
+
+ipcMain.handle('desktop:set-scanner-auto-pick', async (_evt, enabled) => {
+  scannerAutoPickMode = Boolean(enabled);
+  return { ok: true, scannerAutoPickMode };
+});
+
+ipcMain.handle('desktop:get-scanner-hardware-status', async () => {
+  return probeWindowsBarcodeScanners();
+});
 
 app.on('second-instance', () => {
   if (mainWindow) {
@@ -759,157 +981,134 @@ app.on('second-instance', () => {
   }
 });
 
-function loadAssetDataUri(fileName) {
-  const candidates = [
-    path.join(__dirname, 'build-assets', fileName),
-    path.join(process.resourcesPath || '', fileName)
-  ];
-  const found = candidates.find((p) => fs.existsSync(p));
-  if (!found) return '';
-  try {
-    return `data:image/png;base64,${fs.readFileSync(found).toString('base64')}`;
-  } catch {
-    return '';
-  }
-}
-
-function registerSetupIpcHandlers() {
-  ipcMain.handle('setup:get-initial-state', async () => {
-    const state = setupEngine.detectExistingInstallation();
-    const requestedMode = process.argv.includes('--uninstall')
-      ? 'UNINSTALL'
-      : process.argv.includes('--repair')
-        ? 'REPAIR'
-        : 'NORMAL';
-    return { ...state, requestedMode };
-  });
-
-  ipcMain.handle('setup:get-assets', async () => ({
-    whiteLogo: loadAssetDataUri('logo-white.png') || loadAssetDataUri('welcome-logo.png'),
-    colorLogo: loadAssetDataUri('logo-color.png') || loadAssetDataUri('icon.png')
-  }));
-
-  ipcMain.handle('setup:verify-secret-key', async (_evt, key) => setupEngine.verifySecretKey(key));
-
-  ipcMain.handle('setup:select-folder', async (_evt, { title, defaultPath }) => {
-    const res = await dialog.showOpenDialog(setupWindow, {
-      title: title || 'Select Directory',
-      defaultPath: defaultPath || undefined,
-      properties: ['openDirectory', 'createDirectory']
-    });
-    if (res.canceled || !res.filePaths?.length) return { canceled: true };
-    return { canceled: false, path: res.filePaths[0] };
-  });
-
-  ipcMain.handle('setup:check-disk-space', async (_evt, targetDir) => setupEngine.checkDiskSpace(targetDir));
-
-  ipcMain.handle('setup:validate-paths', async (_evt, { installDir, dataDir }) => {
-    if (!installDir || !dataDir) {
-      return { valid: false, error: 'Both Application Folder and Encrypted Storage Folder are required.' };
-    }
-    if (setupEngine.isInsideFolder(dataDir, installDir)) {
-      return {
-        valid: false,
-        error: 'Customer Encrypted Data Storage CANNOT be placed inside the Application Installation directory.'
-      };
-    }
-    return { valid: true };
-  });
-
-  ipcMain.handle('setup:test-cloud-db', async (_evt, cloudUrl) => setupEngine.testCloudConnectivity(cloudUrl));
-
-  ipcMain.handle('setup:start-install', async (_evt, options) => {
-    activeSetupRunner = new setupEngine.SetupRunner();
-    return activeSetupRunner.install(
-      options,
-      (progress) => {
-        if (setupWindow && !setupWindow.isDestroyed()) {
-          setupWindow.webContents.send('setup:progress', progress);
-        }
-      },
-      (dataDir) => {
-        try {
-          vault.init(dataDir, safeStorage);
-        } catch {
-          // ignore if elevated already created directories
-        }
-      }
-    );
-  });
-
-  ipcMain.handle('setup:cancel-install', async () => {
-    if (activeSetupRunner) activeSetupRunner.cancel();
-    return { canceled: true };
-  });
-
-  ipcMain.handle('setup:uninstall-app', async () => {
-    const st = setupEngine.detectExistingInstallation();
-    return setupEngine.performSafeUninstall(st.installDir, st.dataDir);
-  });
-
-  ipcMain.handle('setup:launch-and-exit', async (_evt, exePath) => {
-    if (exePath && fs.existsSync(exePath)) {
-      setupEngine.launchInstalledApp(exePath);
-    }
-    isQuitting = true;
-    app.quit();
-  });
-
-  ipcMain.handle('setup:open-log-file', async () => {
-    if (fs.existsSync(setupEngine.LOG_FILE_PATH)) {
-      await shell.openPath(setupEngine.LOG_FILE_PATH);
-    }
-  });
-
-  ipcMain.handle('setup:minimize', async () => {
-    setupWindow?.minimize();
-  });
-
-  ipcMain.handle('setup:close', async () => {
-    if (activeSetupRunner) activeSetupRunner.cancel();
-    isQuitting = true;
-    app.quit();
-  });
-}
-
-async function createSetupWizardWindow() {
-  registerSetupIpcHandlers();
-  const icon = resolveIconPath();
-  setupWindow = new BrowserWindow({
-    width: 900,
-    height: 600,
-    frame: false,
-    transparent: true,
-    resizable: false,
-    center: true,
-    icon,
-    title: 'PHARMA SEVEN – Enterprise Setup',
-    webPreferences: {
-      preload: path.join(__dirname, 'setup-preload.cjs'),
-      nodeIntegration: false,
-      contextIsolation: true
-    }
-  });
-  await setupWindow.loadFile(path.join(__dirname, 'setup-wizard.html'));
-  setupWindow.on('closed', () => {
-    setupWindow = null;
-  });
-}
-
 app.whenReady().then(async () => {
-  // Allow camera/media permissions for POS optical barcode scanner inside Electron shell
+  // Allow camera/media, Web Serial, WebHID & Bluetooth permissions for POS 1D/2D barcode scanners inside Electron shell
   if (session && session.defaultSession) {
     session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-      const allowed = ['media', 'mediaKeySystem', 'clipboard-read', 'notifications'];
+      const allowed = ['media', 'mediaKeySystem', 'clipboard-read', 'notifications', 'serial', 'hid', 'usb', 'bluetooth'];
       callback(allowed.includes(permission));
     });
     session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
-      return permission === 'media' || permission === 'clipboard-read' || permission === 'notifications';
+      return ['media', 'clipboard-read', 'notifications', 'serial', 'hid', 'usb', 'bluetooth'].includes(permission);
     });
-  }
-  if (isSetupMode) {
-    await createSetupWizardWindow();
-    return;
+    session.defaultSession.setDevicePermissionHandler((details) => {
+      return ['serial', 'hid', 'usb', 'bluetooth'].includes(details?.deviceType);
+    });
+
+    const isLikelyScannerSerialPort = (p) => {
+      const text = `${p?.displayName || ''} ${p?.portName || ''}`.toLowerCase();
+      return /scanner|barcode|evm|honeywell|zebra|symbol|datalogic|newland|rugtek|ch340|cp210|ftdi|pl2303|usb serial|cdc|bluetooth|spp/.test(text);
+    };
+
+    const isLikelyScannerHid = (d) => {
+      const hasScannerUsage = Array.isArray(d?.collections) && d.collections.some((c) => c.usagePage === 0x8c);
+      const name = String(d?.productName || '');
+      return hasScannerUsage || /scanner|barcode|evm|honeywell|zebra|symbol|datalogic|newland|rugtek|pos/i.test(name);
+    };
+
+    // Enable Web Serial COM Port selection (supports silent auto-connect + manual picker)
+    session.defaultSession.on('select-serial-port', (event, portList, _webContents, callback) => {
+      event.preventDefault();
+      if (!portList || portList.length === 0) {
+        callback('');
+        return;
+      }
+
+      const cfg = readConfig();
+      const savedPortName = cfg.lastScannerSerialPort;
+      const savedMatch = savedPortName ? portList.find((p) => p.portName === savedPortName) : null;
+      const scannerMatches = portList.filter(isLikelyScannerSerialPort);
+
+      if (scannerAutoPickMode) {
+        const autoTarget = savedMatch || scannerMatches[0] || (portList.length === 1 && portList[0].vendorId ? portList[0] : null);
+        if (autoTarget) {
+          saveConfig({ lastScannerSerialPort: autoTarget.portName });
+          callback(autoTarget.portId);
+        } else {
+          callback('');
+        }
+        return;
+      }
+
+      if (portList.length === 1) {
+        saveConfig({ lastScannerSerialPort: portList[0].portName });
+        callback(portList[0].portId);
+        return;
+      }
+      const labels = portList.map(
+        (p, idx) => `${idx + 1}. ${p.displayName || p.portName || 'Serial Port'}${p.vendorId ? ` (VID:${String(p.vendorId).toUpperCase()})` : ''}`
+      );
+      const choice = dialog.showMessageBoxSync(mainWindow, {
+        type: 'question',
+        title: 'Select 2D Barcode Scanner COM Port',
+        message: 'Choose the USB / Bluetooth COM port for your 2D Barcode Scanner Gun:',
+        buttons: [...labels, 'Cancel'],
+        cancelId: labels.length
+      });
+      if (choice >= 0 && choice < portList.length) {
+        saveConfig({ lastScannerSerialPort: portList[choice].portName });
+        callback(portList[choice].portId);
+      } else {
+        callback('');
+      }
+    });
+
+    // Enable WebHID selection for USB HID-POS 2D Barcode Scanners
+    session.defaultSession.on('select-hid-device', (event, details, callback) => {
+      event.preventDefault();
+      const devices = details?.deviceList || [];
+      if (devices.length === 0) {
+        callback('');
+        return;
+      }
+      const scannerDevices = devices.filter(isLikelyScannerHid);
+      if (scannerAutoPickMode) {
+        if (scannerDevices.length > 0) {
+          callback(scannerDevices[0].deviceId);
+        } else {
+          callback('');
+        }
+        return;
+      }
+
+      const candidates = scannerDevices.length > 0 ? scannerDevices : devices;
+      if (candidates.length === 1) {
+        callback(candidates[0].deviceId);
+        return;
+      }
+      const labels = candidates
+        .slice(0, 8)
+        .map((d, idx) => `${idx + 1}. ${d.productName || 'USB HID Device'} (VID:${Number(d.vendorId || 0).toString(16).toUpperCase()})`);
+      const choice = dialog.showMessageBoxSync(mainWindow, {
+        type: 'question',
+        title: 'Select USB HID 2D Barcode Scanner',
+        message: 'Choose your USB 2D Barcode Scanner device:',
+        buttons: [...labels, 'Cancel'],
+        cancelId: labels.length
+      });
+      if (choice >= 0 && choice < Math.min(candidates.length, 8)) {
+        callback(candidates[choice].deviceId);
+      } else {
+        callback('');
+      }
+    });
+
+    // Enable Bluetooth BLE device selection if a BLE-only scanner is paired
+    session.defaultSession.on('select-bluetooth-device', (event, deviceList, callback) => {
+      event.preventDefault();
+      if (!deviceList || deviceList.length === 0) {
+        callback('');
+        return;
+      }
+      const scannerBle = deviceList.find((d) =>
+        /scanner|barcode|evm|honeywell|zebra|symbol|datalogic|newland|rugtek/i.test(d.deviceName || '')
+      );
+      if (scannerBle) {
+        callback(scannerBle.deviceId);
+      } else {
+        callback(deviceList[0].deviceId);
+      }
+    });
   }
   setupTray();
   await createMainWindow();
@@ -922,8 +1121,15 @@ app.on('before-quit', () => {
   isQuitting = true;
   if (timerInterval) clearInterval(timerInterval);
   if (updateCheckInterval) clearInterval(updateCheckInterval);
+  if (scannerWatchInterval) clearInterval(scannerWatchInterval);
   if (localShellServer) {
     try { localShellServer.close(); } catch {}
+  }
+  if (vault?.db) {
+    try {
+      vault.db.exec('PRAGMA wal_checkpoint(PASSIVE);');
+      vault.db.close();
+    } catch {}
   }
 });
 
@@ -931,8 +1137,12 @@ app.on('window-all-closed', () => {
   isQuitting = true;
   if (timerInterval) clearInterval(timerInterval);
   if (updateCheckInterval) clearInterval(updateCheckInterval);
+  if (scannerWatchInterval) clearInterval(scannerWatchInterval);
   if (localShellServer) {
     try { localShellServer.close(); } catch {}
+  }
+  if (vault?.db) {
+    try { vault.db.close(); } catch {}
   }
   if (process.platform !== 'darwin') app.quit();
 });

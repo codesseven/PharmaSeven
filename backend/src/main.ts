@@ -13,6 +13,8 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
   const serverInstance = app.getHttpAdapter().getInstance();
+  serverInstance.use(express.json({ limit: '15mb' }));
+  serverInstance.use(express.urlencoded({ limit: '15mb', extended: true }));
 
   // 1. Enterprise OWASP Top 10 Security Headers Middleware
   serverInstance.use((req: any, res: any, next: any) => {
@@ -24,41 +26,54 @@ async function bootstrap() {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'geolocation=(), camera=*, microphone=()');
+    res.setHeader('Permissions-Policy', 'geolocation=(), camera=*, microphone=(self)');
     next();
   });
 
-  // 2. Sensitive Authentication Route Rate Limiting (Brute-Force Shield)
-  serverInstance.use((req: any, res: any, next: any) => {
-    const sensitivePaths = ['/api/auth/login', '/api/tenant/login', '/api/tenant/verify-otp', '/api/tenant/register/verify-otp'];
-    const pathLower = (req.path || '').toLowerCase();
-    const isSensitive = sensitivePaths.some(p => pathLower.startsWith(p));
+    // 2. Sensitive Authentication Route Rate Limiting (Brute-Force Shield + Bounded Memory Pruning)
+    serverInstance.use((req: any, res: any, next: any) => {
+      const sensitivePaths = [
+        '/api/auth/login',
+        '/api/auth/forgot-password',
+        '/api/super-admin/auth/login',
+        '/api/sub-admin/auth/login',
+        '/api/tenant/login',
+        '/api/tenant/verify-otp',
+        '/api/tenant/register/verify-otp'
+      ];
+      const pathLower = (req.path || '').toLowerCase();
+      const isSensitive = sensitivePaths.some(p => pathLower.startsWith(p));
 
-    if (isSensitive && req.method === 'POST') {
-      const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket?.remoteAddress || '127.0.0.1';
-      const key = `${clientIp}:${pathLower}`;
-      const now = Date.now();
-      const record = rateLimitMap.get(key);
+      if (isSensitive && req.method === 'POST') {
+        const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket?.remoteAddress || '127.0.0.1';
+        const key = `${clientIp}:${pathLower}`;
+        const now = Date.now();
+        if (rateLimitMap.size > 2000) {
+          for (const [k, v] of rateLimitMap.entries()) {
+            if (now - v.firstAttempt > RATE_LIMIT_WINDOW_MS) rateLimitMap.delete(k);
+          }
+        }
+        const record = rateLimitMap.get(key);
 
-      if (!record || now - record.firstAttempt > RATE_LIMIT_WINDOW_MS) {
-        rateLimitMap.set(key, { count: 1, firstAttempt: now });
-      } else {
-        record.count++;
-        if (record.count > MAX_AUTH_ATTEMPTS) {
-          const retryAfterSec = Math.ceil((RATE_LIMIT_WINDOW_MS - (now - record.firstAttempt)) / 1000);
-          res.setHeader('Retry-After', retryAfterSec);
-          return res.status(429).json({
-            statusCode: 429,
-            error: 'TOO_MANY_REQUESTS',
-            message: `Too many authentication attempts from this IP. Please wait ${retryAfterSec} seconds before retrying.`
-          });
+        if (!record || now - record.firstAttempt > RATE_LIMIT_WINDOW_MS) {
+          rateLimitMap.set(key, { count: 1, firstAttempt: now });
+        } else {
+          record.count++;
+          if (record.count > MAX_AUTH_ATTEMPTS) {
+            const retryAfterSec = Math.ceil((RATE_LIMIT_WINDOW_MS - (now - record.firstAttempt)) / 1000);
+            res.setHeader('Retry-After', retryAfterSec);
+            return res.status(429).json({
+              statusCode: 429,
+              error: 'TOO_MANY_REQUESTS',
+              message: `Too many authentication attempts from this IP. Please wait ${retryAfterSec} seconds before retrying.`
+            });
+          }
         }
       }
-    }
-    next();
-  });
+      next();
+    });
 
-  // 3. CORS Configuration
+  // 3. CORS Configuration (Strict Whitelist in Production)
   const allowedOrigins = process.env.ALLOWED_ORIGINS
     ? process.env.ALLOWED_ORIGINS.split(',').map(s => s.trim())
     : [
@@ -77,7 +92,7 @@ async function bootstrap() {
       if (!origin || allowedOrigins.includes(origin) || process.env.NODE_ENV !== 'production') {
         callback(null, true);
       } else {
-        callback(null, true); // Dev / Intranet fallback
+        callback(new Error(`Origin '${origin}' rejected by PHARMA SEVEN production CORS policy.`), false);
       }
     },
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
@@ -106,17 +121,9 @@ async function bootstrap() {
 
   if (isDesktopMode && process.env.PHARMASEVEN_INTERNAL_TOKEN) {
     serverInstance.use('/api/desktop', (req: any, res: any, next: any) => {
-      const origin = String(req.headers.origin || '');
-      const referer = String(req.headers.referer || '');
       const token = String(req.headers['x-desktop-token'] || '');
-      const fromLocalApp =
-        token === process.env.PHARMASEVEN_INTERNAL_TOKEN ||
-        origin === `http://127.0.0.1:${PORT}` ||
-        origin === `http://localhost:${PORT}` ||
-        referer.startsWith(`http://127.0.0.1:${PORT}`) ||
-        referer.startsWith(`http://localhost:${PORT}`);
-      if (!fromLocalApp) {
-        return res.status(403).json({ message: 'Forbidden: Desktop administrative service access restricted to PHARMA SEVEN desktop runtime.' });
+      if (token !== process.env.PHARMASEVEN_INTERNAL_TOKEN) {
+        return res.status(403).json({ message: 'Forbidden: Desktop administrative service access requires valid internal desktop token.' });
       }
       next();
     });

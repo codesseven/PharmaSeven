@@ -52,7 +52,7 @@ export class InventoryService {
         composition: masterMed.composition,
         category: masterMed.category || 'General',
         hsnCode: masterMed.hsnCode || '30049099',
-        gstRate: Number(masterMed.gstRate) || 12.0,
+        gstRate: masterMed.gstRate !== undefined && masterMed.gstRate !== null ? Number(masterMed.gstRate) : 12.0,
         mrp: Number(masterMed.standardMrp) || Number(dto.sellingPrice) || 100.0,
         purchasePrice: Number(dto.purchasePrice) || Number(masterMed.standardMrp) * 0.75,
         sellingPrice: Number(dto.sellingPrice) || Number(masterMed.standardMrp) || 100.0,
@@ -133,36 +133,69 @@ export class InventoryService {
   }
 
   async createMedicine(tenantCode: string, dto: any) {
-    const tenant = await this.prisma.tenant.findUnique({ where: { tenantCode } });
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { tenantCode },
+      include: { branches: true }
+    });
     if (!tenant) throw new NotFoundException('Tenant not found');
+
+    const parsedGst =
+      dto.gstRate !== undefined && dto.gstRate !== null && dto.gstRate !== ''
+        ? Number(dto.gstRate)
+        : 12.0;
 
     const medicine = await this.prisma.medicine.create({
       data: {
         tenantId: tenant.id,
         name: dto.name,
-        genericName: dto.genericName,
-        brand: dto.brand,
-        manufacturer: dto.manufacturer,
-        composition: dto.composition,
-        category: dto.category || 'General',
+        genericName: dto.genericName?.trim() || dto.category || 'General Product',
+        brand: dto.brand || '',
+        manufacturer: dto.manufacturer || '',
+        composition: dto.composition || dto.genericName?.trim() || '',
+        category: dto.category || 'General Store & FMCG',
+        salt: dto.salt || '',
         hsnCode: dto.hsnCode || '30049099',
-        gstRate: Number(dto.gstRate) || 12.0,
+        gstRate: Number.isFinite(parsedGst) ? parsedGst : 12.0,
         mrp: Number(dto.mrp) || 0,
         purchasePrice: Number(dto.purchasePrice) || 0,
         sellingPrice: Number(dto.sellingPrice) || Number(dto.mrp) || 0,
         barcode: dto.barcode || `${Date.now().toString().slice(-8)}`,
         rackNumber: dto.rackNumber || 'A1',
         prescriptionCategory: dto.prescriptionCategory || 'OTC',
+        minStockLevel: Number(dto.minStockLevel) || 10,
         unit: dto.unit || 'Strip of 10'
       }
     });
+
+    const openingQty = Number(dto.openingQty) || 0;
+    let createdBatchCount = 0;
+    if (dto.addOpeningStock && openingQty > 0) {
+      const expDate = dto.expiryDate ? new Date(dto.expiryDate) : new Date(Date.now() + 730 * 24 * 3600 * 1000);
+      await this.prisma.batch.create({
+        data: {
+          tenantId: tenant.id,
+          branchId: tenant.branches[0]?.id,
+          medicineId: medicine.id,
+          batchNumber: dto.batchNumber?.trim() || `BAT${Date.now().toString().slice(-4)}`,
+          mfgDate: new Date(),
+          expiryDate: Number.isNaN(expDate.getTime()) ? new Date(Date.now() + 730 * 24 * 3600 * 1000) : expDate,
+          quantity: openingQty,
+          purchasePrice: Number(dto.purchasePrice) || 0,
+          mrp: Number(dto.mrp) || 0,
+          status: 'Safe'
+        }
+      });
+      createdBatchCount = 1;
+    }
 
     return {
       ...medicine,
       mrp: Number(medicine.mrp),
       purchasePrice: Number(medicine.purchasePrice),
       sellingPrice: Number(medicine.sellingPrice),
-      gstRate: Number(medicine.gstRate)
+      gstRate: Number(medicine.gstRate),
+      currentStock: createdBatchCount > 0 ? openingQty : 0,
+      batchCount: createdBatchCount
     };
   }
 
@@ -228,66 +261,73 @@ export class InventoryService {
     });
     if (!tenant) throw new NotFoundException('Tenant not found');
 
-    let batch = dto.batchId
-      ? await this.prisma.batch.findFirst({ where: { id: dto.batchId, tenantId: tenant.id } })
-      : null;
+    const { updated, previous, current, totalStock } = await this.prisma.$transaction(async (tx) => {
+      let batch = dto.batchId
+        ? await tx.batch.findFirst({ where: { id: dto.batchId, tenantId: tenant.id } })
+        : null;
 
-    if (!batch && dto.medicineId) {
-      batch = await this.prisma.batch.findFirst({
-        where: { medicineId: dto.medicineId, tenantId: tenant.id }
-      });
-      if (!batch) {
-        const med = await this.prisma.medicine.findFirst({ where: { id: dto.medicineId, tenantId: tenant.id } });
-        if (med) {
-          batch = await this.prisma.batch.create({
-            data: {
-              tenantId: tenant.id,
-              branchId: tenant.branches[0]?.id,
-              medicineId: med.id,
-              batchNumber: `ADJ-${Date.now().toString().slice(-4)}`,
-              mfgDate: new Date(),
-              expiryDate: new Date(Date.now() + 365 * 24 * 3600 * 1000),
-              quantity: 0,
-              purchasePrice: med.purchasePrice,
-              mrp: med.mrp,
-              status: 'Safe'
-            }
-          });
+      if (!batch && dto.medicineId) {
+        batch = await tx.batch.findFirst({
+          where: { medicineId: dto.medicineId, tenantId: tenant.id }
+        });
+        if (!batch) {
+          const med = await tx.medicine.findFirst({ where: { id: dto.medicineId, tenantId: tenant.id } });
+          if (med) {
+            batch = await tx.batch.create({
+              data: {
+                tenantId: tenant.id,
+                branchId: tenant.branches[0]?.id,
+                medicineId: med.id,
+                batchNumber: `ADJ-${Date.now().toString().slice(-4)}`,
+                mfgDate: new Date(),
+                expiryDate: new Date(Date.now() + 365 * 24 * 3600 * 1000),
+                quantity: 0,
+                purchasePrice: med.purchasePrice,
+                mrp: med.mrp,
+                status: 'Safe'
+              }
+            });
+          }
         }
       }
-    }
 
-    if (!batch) throw new NotFoundException('Batch or Medicine record not found');
+      if (!batch) throw new NotFoundException('Batch or Medicine record not found');
 
-    const previous = batch.quantity;
-    const current = Math.max(0, batch.quantity + Number(dto.adjustmentQty));
+      const prev = batch.quantity;
+      const cur = Math.max(0, batch.quantity + Number(dto.adjustmentQty));
 
-    const updated = await this.prisma.batch.update({
-      where: { id: batch.id },
-      data: { quantity: current }
+      const upd = await tx.batch.update({
+        where: { id: batch.id },
+        data: { quantity: cur }
+      });
+
+      const med = await tx.medicine.findUnique({ where: { id: batch.medicineId } });
+      await tx.stockLedger.create({
+        data: {
+          tenantId: tenant.id,
+          movementType: 'ADJUSTMENT',
+          medicineId: batch.medicineId,
+          medicineName: med?.name || 'Medicine',
+          batchNumber: batch.batchNumber,
+          quantity: Number(dto.adjustmentQty) || 0,
+          balanceAfter: cur,
+          referenceType: 'STOCK_ADJUSTMENT',
+          referenceNumber: `ADJ-${Date.now().toString().slice(-6)}`,
+          performedBy: 'Inventory Manager',
+          notes: dto.reason || 'Manual stock adjustment'
+        }
+      });
+
+      const allMedBatches = await tx.batch.findMany({
+        where: { tenantId: tenant.id, medicineId: batch.medicineId, isQuarantined: false }
+      });
+      return {
+        updated: upd,
+        previous: prev,
+        current: cur,
+        totalStock: allMedBatches.reduce((sum, b) => sum + b.quantity, 0)
+      };
     });
-
-    const med = await this.prisma.medicine.findUnique({ where: { id: batch.medicineId } });
-    await this.prisma.stockLedger.create({
-      data: {
-        tenantId: tenant.id,
-        movementType: 'ADJUSTMENT',
-        medicineId: batch.medicineId,
-        medicineName: med?.name || 'Medicine',
-        batchNumber: batch.batchNumber,
-        quantity: Number(dto.adjustmentQty) || 0,
-        balanceAfter: current,
-        referenceType: 'STOCK_ADJUSTMENT',
-        referenceNumber: `ADJ-${Date.now().toString().slice(-6)}`,
-        performedBy: 'Inventory Manager',
-        notes: dto.reason || 'Manual stock adjustment'
-      }
-    });
-
-    const allMedBatches = await this.prisma.batch.findMany({
-      where: { tenantId: tenant.id, medicineId: batch.medicineId, isQuarantined: false }
-    });
-    const totalStock = allMedBatches.reduce((sum, b) => sum + b.quantity, 0);
 
     return {
       success: true,
@@ -438,12 +478,14 @@ export class InventoryService {
     const tenant = await this.prisma.tenant.findUnique({ where: { tenantCode } });
     if (!tenant) throw new NotFoundException('Tenant not found');
 
-    await this.prisma.batch.deleteMany({
-      where: { medicineId, tenantId: tenant.id }
-    });
+    const res = await this.prisma.$transaction(async (tx) => {
+      await tx.batch.deleteMany({
+        where: { medicineId, tenantId: tenant.id }
+      });
 
-    const res = await this.prisma.medicine.deleteMany({
-      where: { id: medicineId, tenantId: tenant.id }
+      return tx.medicine.deleteMany({
+        where: { id: medicineId, tenantId: tenant.id }
+      });
     });
 
     return {

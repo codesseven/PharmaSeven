@@ -7,6 +7,7 @@ import { Printer, X, Download, ShieldCheck, QrCode } from 'lucide-react';
 import type { Invoice } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { generateUpiQrDataUrl } from '../../utils/upiQr';
+import { isExeDesktopApp, matchesShortcut, useDesktopShortcutMap } from '../../utils/desktopShortcuts';
 
 interface StandardInvoiceModalProps {
   invoice: Invoice | null;
@@ -20,6 +21,8 @@ export const StandardInvoiceModal: React.FC<StandardInvoiceModalProps> = ({
   onClose
 }) => {
   const { storeProfile } = useAuth();
+  const isExe = isExeDesktopApp();
+  const shortcutMap = useDesktopShortcutMap();
   const [upiQrDataUrl, setUpiQrDataUrl] = useState<string>('');
 
   useEffect(() => {
@@ -71,6 +74,24 @@ export const StandardInvoiceModal: React.FC<StandardInvoiceModalProps> = ({
     }
     return list;
   }, [storeProfile.receiptCustomTerms, storeProfile.returnPolicyTerms, storeProfile.thermalFooter]);
+
+  useEffect(() => {
+    if (!isOpen || !invoice || !isExe) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || matchesShortcut(e, shortcutMap.receipt_print)) {
+        e.preventDefault();
+        e.stopPropagation();
+        window.print();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+        setTimeout(() => window.dispatchEvent(new CustomEvent('pos-focus-barcode')), 30);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [isOpen, invoice, isExe, shortcutMap, onClose]);
 
   if (!isOpen || !invoice) return null;
 

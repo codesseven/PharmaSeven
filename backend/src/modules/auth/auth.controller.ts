@@ -29,14 +29,15 @@ export class AuthController {
 
   @Post('tenant/payments/webhook')
   @HttpCode(HttpStatus.OK)
-  async paymentWebhook(@Body() body: any) {
-    return this.authService.paymentWebhook(body);
+  async paymentWebhook(@Body() body: any, @Headers('x-codesseven-signature') signature?: string) {
+    return this.authService.paymentWebhook(body, signature);
   }
 
   @Post('auth/2fa/verify')
+  @UseGuards(TenantGuard)
   @HttpCode(HttpStatus.OK)
-  async verify2FA(@Body() body: { code: string; email: string }) {
-    return { success: true, verified: true };
+  async verify2FA(@Body() body: { code: string; email?: string }, @CurrentTenant() tenantCode: string) {
+    return this.authService.verifyTwoFactorChallenge(tenantCode, body?.code, body?.email);
   }
 
   @Post('tenant/register')
@@ -45,8 +46,7 @@ export class AuthController {
     const res = await this.authService.registerTenant(body);
     return {
       ...res,
-      registrationSessionId: res.sessionId,
-      demoOtp: res.demoOtp || '789012'
+      registrationSessionId: res.sessionId
     };
   }
 

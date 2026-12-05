@@ -24,6 +24,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { escapeHtml, sanitizeCsvCell } from '../utils/securityHelpers';
 import type { User, Role } from '../types';
 
 const DEFAULT_RBAC_MATRIX: { key: string; module: string; roles: string[] }[] = [
@@ -303,17 +304,17 @@ export const AdminManagementPage: React.FC = () => {
         const win = window.open('', '_blank', 'width=360,height=480');
         if (win) {
           win.document.write(`
-            <html><head><title>80mm Test Slip - ${term.name}</title>
+            <html><head><title>80mm Test Slip - ${escapeHtml(term.name)}</title>
             <style>body{font-family:monospace;padding:16px;font-size:12px;max-width:300px;margin:auto;}h2{text-align:center;margin:0 0 6px;}hr{border:none;border-top:1px dashed #333;margin:10px 0;}</style>
             </head><body>
             <h2>PHARMA SEVEN</h2>
-            <div style="text-align:center;font-weight:bold;">${data.storeName || 'Pharmacy Counter'}</div>
+            <div style="text-align:center;font-weight:bold;">${escapeHtml(data.storeName || 'Pharmacy Counter')}</div>
             <hr/>
-            <div><b>Station:</b> ${term.name}</div>
-            <div><b>Terminal ID:</b> ${term.id}</div>
-            <div><b>Printer:</b> ${term.printerStatus}</div>
-            <div><b>Status:</b> ${term.status}</div>
-            <div><b>Timestamp:</b> ${data.printedAt || new Date().toLocaleString('en-IN')}</div>
+            <div><b>Station:</b> ${escapeHtml(term.name)}</div>
+            <div><b>Terminal ID:</b> ${escapeHtml(term.id)}</div>
+            <div><b>Printer:</b> ${escapeHtml(term.printerStatus)}</div>
+            <div><b>Status:</b> ${escapeHtml(term.status)}</div>
+            <div><b>Timestamp:</b> ${escapeHtml(data.printedAt || new Date().toLocaleString('en-IN'))}</div>
             <hr/>
             <div style="text-align:center;">80mm Thermal Alignment Verified OK</div>
             </body></html>
@@ -405,9 +406,8 @@ export const AdminManagementPage: React.FC = () => {
 
   const handleExportAuditCsv = () => {
     const headers = ['Log ID', 'Timestamp', 'Action', 'Category', 'Severity', 'Actor', 'IP Address', 'Details'];
-    const escapeCsv = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
     const rows = filteredLogs.map(l =>
-      [l.id, l.time, l.action, l.category, l.severity, l.user, l.ip, l.details].map(escapeCsv).join(',')
+      [l.id, l.time, l.action, l.category, l.severity, l.user, l.ip, l.details].map(sanitizeCsvCell).join(',')
     );
     const csvContent = [headers.join(','), ...rows].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });

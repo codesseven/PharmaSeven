@@ -30,9 +30,17 @@ import {
   CreditCard,
   Trash2,
   Check,
-  Copy
+  Copy,
+  Barcode
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { posSound } from '../utils/audioAlerts';
+import {
+  useHardwareBarcodeScanner,
+  parseScannedBarcode,
+  findMedicineByScan,
+  type ParsedBarcodePayload
+} from '../utils/barcodeScanner';
 
 export interface PurchaseItem {
   medicineId?: string;
@@ -277,6 +285,86 @@ export const PurchasePage: React.FC = () => {
     };
     setManualItems(updated);
   };
+
+  // Universal 1D + 2D Hardware Scanner (EVM EWLS-126 Ready) for Purchase / GRN Stock Inward
+  const [purchaseScanInput, setPurchaseScanInput] = useState('');
+  const handlePurchaseBarcodeScan = (rawOrParsed: string | ParsedBarcodePayload) => {
+    const parsed = typeof rawOrParsed === 'string' ? parseScannedBarcode(rawOrParsed) : rawOrParsed;
+    const scannedCode = parsed.primaryCode;
+    if (!scannedCode) return;
+
+    const matchedMed = findMedicineByScan(storeMedicines, parsed);
+
+    if (isModalOpen) {
+      const targetName = matchedMed ? matchedMed.name : `Barcode ${scannedCode}`;
+      const targetBatch = parsed.batchNumber || `BAT-${scannedCode.slice(-4)}`;
+      const targetExpiry = parsed.expiryDate || '2028-12-31';
+      const targetMfg = parsed.mfgDate || new Date().toISOString().slice(0, 10);
+
+      setManualItems(prev => {
+        // Increment if identical medicine + batch already exists
+        const existingIdx = prev.findIndex(
+          r =>
+            r.medicineName.toLowerCase() === targetName.toLowerCase() &&
+            (!parsed.batchNumber || r.batchNumber.toLowerCase() === targetBatch.toLowerCase())
+        );
+        if (existingIdx > -1) {
+          const updated = [...prev];
+          updated[existingIdx] = {
+            ...updated[existingIdx],
+            quantity: (Number(updated[existingIdx].quantity) || 0) + 1
+          };
+          return updated;
+        }
+
+        const newRow = {
+          medicineId: matchedMed?.id,
+          medicineName: targetName,
+          batchNumber: targetBatch,
+          mfgDate: targetMfg,
+          expiryDate: targetExpiry,
+          quantity: 10,
+          freeQuantity: 0,
+          purchasePrice: Number(matchedMed?.purchasePrice || matchedMed?.rate) || 80,
+          mrp: Number(matchedMed?.mrp) || 100,
+          gstRate: Number(matchedMed?.gstRate || matchedMed?.gstPercent) || 12
+        };
+
+        // Replace untouched default sample row on first scan
+        if (prev.length === 1 && prev[0].medicineName === 'Augmentin 625 Duo Tablet' && prev[0].batchNumber === 'AUG24D01') {
+          return [newRow];
+        }
+        return [...prev, newRow];
+      });
+
+      posSound.playBeepSuccess();
+      setPurchaseScanInput('');
+      setToastMessage(
+        matchedMed
+          ? `⚡ Scanned & Added: ${matchedMed.name}${parsed.batchNumber ? ` (Batch: ${parsed.batchNumber})` : ''}`
+          : `✓ Scanned New Code: ${scannedCode} — Enter medicine details`
+      );
+      setTimeout(() => setToastMessage(''), 3500);
+      return;
+    }
+
+    // Outside modal: filter GRNs by medicine name or code
+    posSound.playBeepSuccess();
+    setSearchTerm(matchedMed ? matchedMed.name : scannedCode);
+    setToastMessage(
+      matchedMed
+        ? `⚡ Filtered Purchases for: ${matchedMed.name}`
+        : `Scanned Barcode: ${scannedCode}`
+    );
+    setTimeout(() => setToastMessage(''), 3500);
+  };
+
+  useHardwareBarcodeScanner({
+    enabled: !isGrnModalOpen && !isOrderModalOpen,
+    maxInterKeyMs: 165,
+    idleFlushMs: 175,
+    onScan: (parsed) => handlePurchaseBarcodeScan(parsed)
+  });
 
   // Calculate Manual GRN Totals
   const manualTotals = useMemo(() => {
@@ -1409,6 +1497,35 @@ export const PurchasePage: React.FC = () => {
                     className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg font-bold"
                   />
                 </div>
+              </div>
+
+              {/* Fast Hardware 2D/1D Gun Bar for Quick Inwarding */}
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 p-2.5 bg-teal-50/70 border border-teal-200 rounded-xl">
+                <div className="flex items-center gap-1.5 text-teal-900 font-bold shrink-0">
+                  <Barcode className="w-4 h-4 text-[#008F91]" />
+                  <span>2D/1D Scan Inward:</span>
+                </div>
+                <div className="relative flex-1">
+                  <input
+                    data-barcode-input="true"
+                    type="text"
+                    value={purchaseScanInput}
+                    onChange={(e) => setPurchaseScanInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === 'Tab') {
+                        if (!purchaseScanInput.trim()) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        handlePurchaseBarcodeScan(purchaseScanInput);
+                      }
+                    }}
+                    placeholder="Aim EVM EWLS-126 2D/1D Gun at medicine strip or box anywhere to auto-add batch & expiry..."
+                    className="w-full px-3 py-1.5 bg-white border border-teal-300 rounded-lg font-mono text-xs text-slate-900 focus:outline-none focus:border-[#008F91]"
+                  />
+                </div>
+                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-1 rounded-md whitespace-nowrap">
+                  2D GS1 Auto-Batch Active 🟢
+                </span>
               </div>
 
               {/* Items Table */}

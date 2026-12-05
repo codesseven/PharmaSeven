@@ -923,6 +923,13 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
             <span>+ Create Stock Order</span>
           </button>
           <button
+            onClick={() => setIsConnectModalOpen(true)}
+            className="px-3.5 py-2 bg-white hover:bg-slate-50 text-[#003F46] border border-slate-200 text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Share2 className="w-4 h-4 text-[#008F91]" />
+            <span>Connect Distributor</span>
+          </button>
+          <button
             onClick={() => {
               setEditingSupplier(null);
               setSupplierFormData({ name: '', contactPerson: '', phone: '', email: '', address: '', gstin: '', drugLicence: '', paymentTerms: '30 Days Net', outstandingPayables: 0 });
@@ -1061,7 +1068,37 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
       {/* ============================================================= */}
       {/* TAB 1: SUPPLIERS DIRECTORY                                    */}
       {/* ============================================================= */}
-      {activeTab === 'suppliers' && (
+      {activeTab === 'suppliers' && viewMode === 'table' && (
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[10px]">
+              <tr>
+                <th className="py-2.5 px-4">Supplier Name</th>
+                <th className="py-2.5 px-4">Phone / Contact</th>
+                <th className="py-2.5 px-4">GSTIN / DL</th>
+                <th className="py-2.5 px-4 text-right">Outstanding Payables</th>
+                <th className="py-2.5 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredSuppliers.map(sup => (
+                <tr key={sup.id} className="hover:bg-slate-50">
+                  <td className="py-2.5 px-4 font-bold text-slate-900">{sup.name}</td>
+                  <td className="py-2.5 px-4 font-mono text-slate-600">{sup.phone || '-'}</td>
+                  <td className="py-2.5 px-4 font-mono text-slate-500">{sup.gstin || sup.drugLicence || '-'}</td>
+                  <td className="py-2.5 px-4 text-right font-bold text-amber-700">₹{(Number(sup.outstandingPayables) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                  <td className="py-2.5 px-4 text-right space-x-2">
+                    <button onClick={() => handleOpenOrderModal(sup)} className="px-2.5 py-1 bg-[#FF8A00] text-white rounded-lg font-bold text-[11px] cursor-pointer">+ Order</button>
+                    <button onClick={() => handleOpenPaymentModal(sup)} className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg font-bold text-[11px] cursor-pointer">Pay</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {activeTab === 'suppliers' && viewMode !== 'table' && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           {filteredSuppliers.map(sup => (
             <div
@@ -1906,9 +1943,9 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
 
                           {/* 5. MRP & Margin (READ-ONLY) */}
                           <td className="py-2.5 px-2 text-right">
-                            <div className="font-bold text-slate-700 text-xs">₹{item.mrp.toFixed(2)}</div>
+                            <div className="font-bold text-slate-700 text-xs">₹{Number(item.mrp || 0).toFixed(2)}</div>
                             <span className="text-[9px] font-black text-emerald-600">
-                              +{Math.round(((item.mrp - item.purchasePrice) / item.mrp) * 100)}% Margin
+                              +{item.mrp > 0 ? Math.round(((item.mrp - item.purchasePrice) / item.mrp) * 100) : 0}% Margin
                             </span>
                           </td>
 
@@ -2338,6 +2375,78 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
                 >
                   Confirm &amp; Record Payment
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ADD SUPPLIER MODAL */}
+      {isSupplierModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="bg-[#003F46] text-white px-5 py-3.5 flex items-center justify-between">
+              <h3 className="text-sm font-bold">{editingSupplier ? 'Edit Supplier' : '+ Add New Supplier'}</h3>
+              <button onClick={() => setIsSupplierModalOpen(false)} className="text-teal-200 hover:text-white cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  const res = await fetch('/api/suppliers', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      name: supplierFormData.name,
+                      contactPerson: supplierFormData.contactPerson,
+                      phone: supplierFormData.phone,
+                      email: supplierFormData.email,
+                      gstin: supplierFormData.gstin,
+                      drugLicenceNo: supplierFormData.drugLicence,
+                      outstandingPayables: Number(supplierFormData.outstandingPayables) || 0
+                    })
+                  });
+                  if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    alert(err.message || 'Failed to add supplier');
+                    return;
+                  }
+                  setIsSupplierModalOpen(false);
+                  await loadAllData();
+                  showToast('✓ Supplier added successfully.');
+                } catch (err) {
+                  alert('Network error adding supplier');
+                }
+              }}
+              className="p-5 space-y-3 text-xs"
+            >
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Supplier / Agency Name *</label>
+                <input required type="text" value={supplierFormData.name} onChange={(e) => setSupplierFormData({ ...supplierFormData, name: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Contact Person</label>
+                  <input type="text" value={supplierFormData.contactPerson} onChange={(e) => setSupplierFormData({ ...supplierFormData, contactPerson: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Mobile Phone</label>
+                  <input type="text" value={supplierFormData.phone} onChange={(e) => setSupplierFormData({ ...supplierFormData, phone: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">GSTIN</label>
+                  <input type="text" value={supplierFormData.gstin} onChange={(e) => setSupplierFormData({ ...supplierFormData, gstin: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Drug Licence No.</label>
+                  <input type="text" value={supplierFormData.drugLicence} onChange={(e) => setSupplierFormData({ ...supplierFormData, drugLicence: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />
+                </div>
+              </div>
+              <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
+                <button type="button" onClick={() => setIsSupplierModalOpen(false)} className="px-3.5 py-2 bg-slate-100 rounded-xl font-semibold text-slate-700 cursor-pointer">Cancel</button>
+                <button type="submit" className="px-4 py-2 bg-[#008F91] text-white rounded-xl font-bold cursor-pointer">Save Supplier</button>
               </div>
             </form>
           </div>

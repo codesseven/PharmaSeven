@@ -61,7 +61,7 @@ export class BranchesService {
     if (!tenant) throw new NotFoundException('Tenant not found');
 
     const license = tenant.licenses[0];
-    const maxBranches = license?.maxBranches || 3;
+    const maxBranches = license?.maxBranches ?? 1;
 
     if (tenant.branches.length >= maxBranches) {
       throw new BadRequestException(
@@ -176,10 +176,20 @@ export class BranchesService {
 
     const items = transfer.itemsJson as any[];
 
-    // Execute atomic batch movement from source to target branch
+    // Execute atomic branch movement inside transaction with idempotent status guard
     await this.prisma.$transaction(async (tx) => {
+      const claim = await tx.stockTransfer.updateMany({
+        where: { id: transfer.id, tenantId: tenant.id, status: { not: 'COMPLETED' } },
+        data: { status: 'COMPLETED', receiveDate: new Date() }
+      });
+      if (claim.count === 0) {
+        throw new BadRequestException('Transfer is already completed and received.');
+      }
+
       for (const item of items) {
-        // 1. Deduct from source branch
+        const qty = Number(item.quantity) || 0;
+        if (qty <= 0) continue;
+
         const sourceBatch = await tx.batch.findFirst({
           where: {
             tenantId: tenant.id,
@@ -187,30 +197,33 @@ export class BranchesService {
             batchNumber: item.batchNumber
           }
         });
-
-        if (sourceBatch) {
-          const newQty = Math.max(0, sourceBatch.quantity - (Number(item.quantity) || 0));
-          await tx.batch.update({
-            where: { id: sourceBatch.id },
-            data: { quantity: newQty }
-          });
+        if (!sourceBatch) {
+          throw new NotFoundException(`Source batch '${item.batchNumber}' not found.`);
         }
 
-        // 2. Add / inward to target branch
+        const decRes = await tx.batch.updateMany({
+          where: { id: sourceBatch.id, quantity: { gte: qty } },
+          data: { quantity: { decrement: qty } }
+        });
+        if (decRes.count === 0) {
+          throw new BadRequestException(`Insufficient source batch stock for '${item.batchNumber}'.`);
+        }
+
+        // Batch uniqueness is [tenantId, medicineId, batchNumber], so check existing across tenant/branch cleanly
         const targetBatch = await tx.batch.findFirst({
           where: {
             tenantId: tenant.id,
-            branchId: transfer.targetBranchId,
+            medicineId: sourceBatch.medicineId,
             batchNumber: item.batchNumber
           }
         });
 
-        if (targetBatch) {
+        if (targetBatch && targetBatch.id !== sourceBatch.id) {
           await tx.batch.update({
             where: { id: targetBatch.id },
-            data: { quantity: targetBatch.quantity + (Number(item.quantity) || 0) }
+            data: { quantity: { increment: qty }, branchId: transfer.targetBranchId }
           });
-        } else if (sourceBatch) {
+        } else if (!targetBatch) {
           await tx.batch.create({
             data: {
               tenantId: tenant.id,
@@ -219,23 +232,30 @@ export class BranchesService {
               batchNumber: sourceBatch.batchNumber,
               mfgDate: sourceBatch.mfgDate,
               expiryDate: sourceBatch.expiryDate,
-              quantity: Number(item.quantity) || 0,
+              quantity: qty,
               purchasePrice: sourceBatch.purchasePrice,
               mrp: sourceBatch.mrp,
               status: sourceBatch.status
             }
           });
         }
-      }
 
-      // Update transfer status
-      await tx.stockTransfer.update({
-        where: { id: transfer.id },
-        data: {
-          status: 'COMPLETED',
-          receiveDate: new Date()
-        }
-      });
+        await tx.stockLedger.create({
+          data: {
+            tenantId: tenant.id,
+            medicineId: sourceBatch.medicineId,
+            movementType: 'TRANSFER_OUT',
+            medicineName: item.medicineName || item.name || 'Medicine',
+            batchNumber: sourceBatch.batchNumber,
+            quantity: -qty,
+            balanceAfter: Math.max(0, sourceBatch.quantity - qty),
+            referenceType: 'BRANCH_TRANSFER',
+            referenceNumber: transfer.transferNumber,
+            performedBy: 'Branch Logistics',
+            notes: `Branch transfer out to ${transfer.targetBranchId}`
+          }
+        });
+      }
     });
 
     return {
@@ -270,9 +290,22 @@ export class BranchesService {
   async createStaff(tenantCode: string, dto: any) {
     const tenant = await this.prisma.tenant.findFirst({
       where: this.tenantWhere(tenantCode),
-      include: { branches: true }
+      include: {
+        branches: true,
+        licenses: { where: { status: 'ACTIVE' }, orderBy: { createdAt: 'desc' }, take: 1 }
+      }
     });
     if (!tenant) throw new NotFoundException('Tenant not found');
+
+    const maxUsers = tenant.licenses[0]?.maxUsers || 3;
+    const activeUserCount = await this.prisma.user.count({
+      where: { tenantId: tenant.id, isActive: true }
+    });
+    if (activeUserCount >= maxUsers) {
+      throw new BadRequestException(
+        `USER_LIMIT_REACHED: Your current plan allows maximum ${maxUsers} active staff users. Please upgrade your subscription plan.`
+      );
+    }
 
     const emailLower = (dto.email || '').trim().toLowerCase();
     if (!emailLower || !dto.name?.trim()) {
@@ -482,9 +515,22 @@ export class BranchesService {
   async createTerminal(tenantCode: string, dto: any) {
     const tenant = await this.prisma.tenant.findFirst({
       where: this.tenantWhere(tenantCode),
-      include: { branches: true }
+      include: {
+        branches: true,
+        licenses: { where: { status: 'ACTIVE' }, orderBy: { createdAt: 'desc' }, take: 1 }
+      }
     });
     if (!tenant) throw new NotFoundException('Tenant not found');
+
+    const maxDevices = tenant.licenses[0]?.maxDevices || 2;
+    const authorizedDeviceCount = await this.prisma.device.count({
+      where: { tenantId: tenant.id, status: 'AUTHORIZED' }
+    });
+    if (authorizedDeviceCount >= maxDevices) {
+      throw new BadRequestException(
+        `DEVICE_LIMIT_REACHED: Your license plan permits up to ${maxDevices} authorized POS terminals. Revoke an unused terminal or upgrade your plan.`
+      );
+    }
 
     const device = await this.prisma.device.create({
       data: {

@@ -50,9 +50,21 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const refreshLicense = async () => {
+    const token = localStorage.getItem('auth_token') || sessionStorage.getItem('auth_token');
+    if (!token) {
+      const localResult = validateOfflineEntitlement();
+      setOfflineValidation(localResult);
+      setLicenseStatus(localResult.status);
+      setCanOperateBilling(localResult.canOperateBilling);
+      setDaysRemaining(localResult.daysRemaining);
+      setGraceDaysRemaining(localResult.graceDaysRemaining);
+      return;
+    }
     const tid = getActiveTenantId();
     try {
-      const res = await fetch(`/api/tenant/my-license?tenantId=${tid}`);
+      const res = await fetch(`/api/tenant/my-license?tenantId=${encodeURIComponent(tid)}`, {
+        headers: { Authorization: `Bearer ${token}`, 'x-tenant-id': tid }
+      });
       if (res.ok) {
         const data = await res.json();
         if (data.hasLicense && data.license) {

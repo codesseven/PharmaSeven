@@ -7,6 +7,7 @@ import { Printer, X, CheckCircle, FileText, Settings2, Sparkles } from 'lucide-r
 import type { Invoice } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { generateUpiQrDataUrl } from '../../utils/upiQr';
+import { isExeDesktopApp, matchesShortcut, useDesktopShortcutMap } from '../../utils/desktopShortcuts';
 
 interface ThermalReceiptModalProps {
   invoice: Invoice | null;
@@ -20,6 +21,8 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   onClose
 }) => {
   const { storeProfile, tenantId } = useAuth();
+  const isExe = isExeDesktopApp();
+  const shortcutMap = useDesktopShortcutMap();
 
   // Paper Width Selection: 80mm (Standard POS) vs 58mm (Compact Mobile Thermal)
   const [paperWidth, setPaperWidth] = useState<'80mm' | '58mm'>(() => {
@@ -124,6 +127,24 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
     return unique;
   }, [storeProfile.receiptCustomTerms, storeProfile.returnPolicyTerms, termsMode]);
 
+  useEffect(() => {
+    if (!isOpen || !invoice || !isExe) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || matchesShortcut(e, shortcutMap.receipt_print)) {
+        e.preventDefault();
+        e.stopPropagation();
+        window.print();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+        setTimeout(() => window.dispatchEvent(new CustomEvent('pos-focus-barcode')), 30);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [isOpen, invoice, isExe, shortcutMap, onClose]);
+
   if (!isOpen || !invoice) return null;
 
   const handlePrint = () => {
@@ -156,6 +177,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
               <h3 className="font-bold text-sm leading-tight">Thermal Receipt Preview</h3>
               <p className="text-[10px] text-teal-200 truncate max-w-[200px] sm:max-w-xs">
                 {storeProfile.storeName} • Bill #{invoice.invoiceNumber}
+                {isExe && ` • [Enter/${shortcutMap.receipt_print || 'P'}] Print • [Esc] Next`}
               </p>
             </div>
           </div>

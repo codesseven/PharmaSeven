@@ -81,6 +81,7 @@ const DEFAULT_ACCOUNTS = [
 @Injectable()
 export class AccountingPostingService {
   private initializedTenants = new Set<string>();
+  private initPromises = new Map<string, Promise<void>>();
   private backfilledTenants = new Set<string>();
 
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
@@ -103,6 +104,18 @@ export class AccountingPostingService {
   }
 
   async ensureInitialized(tenantId: string): Promise<void> {
+    if (this.initializedTenants.has(tenantId)) return;
+    const inFlight = this.initPromises.get(tenantId);
+    if (inFlight) return inFlight;
+
+    const initPromise = this._runEnsureInitialized(tenantId).finally(() => {
+      this.initPromises.delete(tenantId);
+    });
+    this.initPromises.set(tenantId, initPromise);
+    return initPromise;
+  }
+
+  private async _runEnsureInitialized(tenantId: string): Promise<void> {
     if (this.initializedTenants.has(tenantId)) return;
 
     const existingGroupsCount = await this.prisma.accountGroup.count({ where: { tenantId } });
@@ -470,8 +483,10 @@ export class AccountingPostingService {
     const taxable = Number(purchase.taxableAmount) > 0
       ? Math.round(Number(purchase.taxableAmount) * 100) / 100
       : Math.max(0, Math.round((total - gstAmt) * 100) / 100);
-    const cgstIn = Math.round((gstAmt / 2) * 100) / 100;
-    const sgstIn = Math.round((gstAmt - cgstIn) * 100) / 100;
+    const isInterState = Boolean(purchase.isInterState || Number(purchase.igstAmount || purchase.igst) > 0);
+    const igstIn = isInterState ? Math.round((Number(purchase.igstAmount || purchase.igst) || gstAmt) * 100) / 100 : 0;
+    const cgstIn = isInterState ? 0 : Math.round((gstAmt / 2) * 100) / 100;
+    const sgstIn = isInterState ? 0 : Math.round((gstAmt - cgstIn) * 100) / 100;
     const creditAccount = purchase.paymentStatus === 'Paid' ? '1002' : '2001';
 
     const lines: VoucherLineInput[] = [
@@ -479,6 +494,7 @@ export class AccountingPostingService {
     ];
     if (cgstIn > 0) lines.push({ accountCode: '1301', debit: cgstIn, credit: 0, partyName: supplierName });
     if (sgstIn > 0) lines.push({ accountCode: '1302', debit: sgstIn, credit: 0, partyName: supplierName });
+    if (igstIn > 0) lines.push({ accountCode: '1303', debit: igstIn, credit: 0, partyName: supplierName });
     lines.push({ accountCode: creditAccount, debit: 0, credit: total, partyName: supplierName || 'Supplier' });
 
     return this.postVoucher(tenantId, {

@@ -299,44 +299,37 @@ export const SubAdminPortal: React.FC = () => {
             </button>
           </form>
 
-          {/* Quick-Fill Roles for Testing */}
-          <div className="mt-6 pt-5 border-t border-[#004850]">
-            <p className="text-[11px] text-teal-200/60 uppercase tracking-wider font-semibold mb-2 text-center">
-              Quick Role Demonstration Profiles
-            </p>
-            <div className="grid grid-cols-3 gap-2 text-[10px]">
-              <button
-                type="button"
-                onClick={() => {
-                  setEmailInput('support@codesseven.com');
-                  setPasswordInput('Support@Codesseven2026');
-                }}
-                className="p-2 bg-[#001F23] hover:bg-[#00383E] rounded-lg border border-[#004850] text-center text-teal-300 font-semibold"
-              >
-                Support Lead
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEmailInput('finance@codesseven.com');
-                  setPasswordInput('Finance@Codesseven2026');
-                }}
-                className="p-2 bg-[#001F23] hover:bg-[#00383E] rounded-lg border border-[#004850] text-center text-emerald-300 font-semibold"
-              >
-                Finance Lead
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setEmailInput('tech@codesseven.com');
-                  setPasswordInput('TechOps@Codesseven2026');
-                }}
-                className="p-2 bg-[#001F23] hover:bg-[#00383E] rounded-lg border border-[#004850] text-center text-cyan-300 font-semibold"
-              >
-                Tech Ops
-              </button>
+          {/* Quick-Fill Roles only in local Vite DEV mode (never shipped in production bundle) */}
+          {import.meta.env.DEV && (
+            <div className="mt-6 pt-5 border-t border-[#004850]">
+              <p className="text-[11px] text-teal-200/60 uppercase tracking-wider font-semibold mb-2 text-center">
+                Dev Quick Role Fill
+              </p>
+              <div className="grid grid-cols-3 gap-2 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => setEmailInput('support@codesseven.com')}
+                  className="p-2 bg-[#001F23] hover:bg-[#00383E] rounded-lg border border-[#004850] text-center text-teal-300 font-semibold"
+                >
+                  Support Lead
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEmailInput('finance@codesseven.com')}
+                  className="p-2 bg-[#001F23] hover:bg-[#00383E] rounded-lg border border-[#004850] text-center text-emerald-300 font-semibold"
+                >
+                  Finance Lead
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEmailInput('tech@codesseven.com')}
+                  className="p-2 bg-[#001F23] hover:bg-[#00383E] rounded-lg border border-[#004850] text-center text-cyan-300 font-semibold"
+                >
+                  Tech Ops
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     );
@@ -463,7 +456,8 @@ export const SubAdminPortal: React.FC = () => {
         {((activeTab === 'support' && !hasScope('SUPPORT_TICKETS_VIEW')) ||
           (activeTab === 'payments' && !hasScope('PAYMENTS_VIEW')) ||
           (activeTab === 'devices' && !hasScope('HARDWARE_VIEW')) ||
-          (activeTab === 'licenses' && !hasScope('LICENSES_VIEW'))) ? (
+          (activeTab === 'licenses' && !hasScope('LICENSES_VIEW')) ||
+          (activeTab === 'broadcasts' && !hasScope('SUPPORT_TICKETS_VIEW') && !hasScope('BROADCAST_VIEW'))) ? (
           <div className="bg-white rounded-2xl border border-rose-200 p-8 text-center max-w-lg mx-auto mt-12 shadow-sm">
             <div className="w-12 h-12 bg-rose-100 rounded-full flex items-center justify-center mx-auto mb-4 text-rose-600">
               <Lock className="w-6 h-6" />

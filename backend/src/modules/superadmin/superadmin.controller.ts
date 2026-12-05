@@ -417,17 +417,20 @@ export class SuperAdminController {
 
   // 8. UNIVERSAL COMMAND PALETTE OMNI-SEARCH
   @Get('search/omni')
+  @UseGuards(SuperAdminGuard)
   async omniSearch(@Query('q') query: string) {
     return this.saService.omniSearch(query);
   }
 
   // 9. TRIAL APPLICATIONS & ONBOARDING DESK
   @Get('trial-applications')
+  @UseGuards(SuperAdminGuard)
   async getTrialApplications(@Query('status') status?: string, @Query('search') search?: string) {
     return this.saService.getTrialApplications({ status, search });
   }
 
   @Post('trial-applications/:id/approve')
+  @UseGuards(SuperAdminGuard)
   async approveTrialApplication(
     @Param('id') id: string,
     @Body() dto: { approvalType?: 'FREE' | 'PAID'; durationDays?: number; trialFee?: number; adminNotes?: string; reviewerId?: string; assignPlanId?: string }
@@ -436,6 +439,7 @@ export class SuperAdminController {
   }
 
   @Post('trial-applications/:id/reject')
+  @UseGuards(SuperAdminGuard)
   async rejectTrialApplication(
     @Param('id') id: string,
     @Body() dto: { rejectionReason: string; adminNotes?: string; reviewerId?: string }
@@ -444,6 +448,7 @@ export class SuperAdminController {
   }
 
   @Post('trial-applications/:id/hold')
+  @UseGuards(SuperAdminGuard)
   async holdTrialApplication(
     @Param('id') id: string,
     @Body() dto: { adminNotes: string; reviewerId?: string }
@@ -452,6 +457,7 @@ export class SuperAdminController {
   }
 
   @Post('tenants/:id/trial-control')
+  @UseGuards(SuperAdminGuard)
   async controlTenantTrial(
     @Param('id') id: string,
     @Body() dto: { action: 'EXTEND' | 'PAUSE' | 'REVOKE' | 'ACTIVATE'; days?: number; notes?: string }

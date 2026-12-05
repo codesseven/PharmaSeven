@@ -173,6 +173,12 @@ model Tenant {
   financialYears            FinancialYearConfig[]
   gstConfigs                GstProfileConfig[]
   gstFilings                GstFilingRecord[]
+  aiConversations           AIConversation[]
+  aiKnowledgeDocuments      AIKnowledgeDocument[]
+  aiSupportTickets          AISupportTicket[]
+  aiToolExecutions          AIToolExecution[]
+  aiUsageLogs               AIUsageLog[]
+  aiFeedbacks               AIFeedback[]
 
   @@index([businessType, status])
   @@index([organizationId])
@@ -460,6 +466,11 @@ model User {
   branch              Branch?          @relation(fields: [branchId], references: [id])
   role                Role?            @relation(fields: [roleId], references: [id])
   businessMemberships BusinessMember[]
+  aiConversations     AIConversation[]
+  aiMessages          AIMessage[]
+  aiSupportTickets    AISupportTicket[]
+  aiUsageLogs         AIUsageLog[]
+  aiFeedbacks         AIFeedback[]
 
   @@unique([tenantId, email])
   @@index([tenantId, isActive])
@@ -1400,4 +1411,209 @@ model GstFilingRecord {
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, returnType, period])
+}
+
+// -------------------------------------------------------------
+// 15. ENTERPRISE AI ASSISTANT, RAG KNOWLEDGE & SUPPORT AGENT
+// -------------------------------------------------------------
+model AIAgentConfiguration {
+  id                     String   @id @default(uuid())
+  scopeKey               String   @unique @default("GLOBAL")
+  aiEnabled              Boolean  @default(true)
+  activeProvider         String   @default("openai")  // openai | claude | gemini | gateway
+  activeModel            String   @default("gpt-4o-mini")
+  fallbackProvidersJson  Json     @default("[\"claude\",\"gemini\",\"gateway\"]")
+  systemPrompt           String?
+  defaultLanguage        String   @default("en")
+  voiceEnabled           Boolean  @default(true)
+  streamingEnabled       Boolean  @default(true)
+  attachmentsEnabled     Boolean  @default(true)
+  rateLimitPerMinute     Int      @default(20)
+  dailyTokenCapPerTenant Int      @default(250000)
+  rolePermissionsJson    Json     @default("{}")
+  updatedBy              String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+}
+
+model AIConversation {
+  id            String   @id @default(uuid())
+  tenantId      String?
+  userId        String?
+  ownerEmail    String?
+  title         String   @default("New AI Support Chat")
+  businessType  String?
+  isPinned      Boolean  @default(false)
+  isArchived    Boolean  @default(false)
+  lastMessageAt DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant         Tenant?           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user           User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  messages       AIMessage[]
+  supportTickets AISupportTicket[]
+  toolExecutions AIToolExecution[]
+  usageLogs      AIUsageLog[]
+  feedbacks      AIFeedback[]
+
+  @@index([tenantId, userId, isArchived, lastMessageAt])
+  @@index([ownerEmail])
+}
+
+model AIMessage {
+  id               String   @id @default(uuid())
+  conversationId   String
+  userId           String?
+  role             String    // USER | ASSISTANT | TOOL
+  content          String
+  language         String   @default("en")
+  provider         String?
+  model            String?
+  promptTokens     Int      @default(0)
+  completionTokens Int      @default(0)
+  costUsd          Float  @default(0.000000)
+  attachmentsJson  Json     @default("[]")
+  toolCallsJson    Json     @default("[]")
+  ragCitationsJson Json     @default("[]")
+  isPartial        Boolean  @default(false)
+  createdAt        DateTime @default(now())
+
+  conversation AIConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  feedbacks    AIFeedback[]
+
+  @@index([conversationId, createdAt])
+}
+
+model AIKnowledgeDocument {
+  id           String   @id @default(uuid())
+  tenantId     String?
+  title        String
+  moduleTag    String
+  category     String   @default("GENERAL")  // MODULE_GUIDE | FAQ | TROUBLESHOOTING | RELEASE_NOTES
+  sourceType   String   @default("MANUAL")  // MANUAL | FAQ | FILE_UPLOAD | SYSTEM
+  visibility   String   @default("TENANT_SAFE")  // TENANT_SAFE | SUPER_ADMIN_ONLY
+  content      String
+  isApproved   Boolean  @default(true)
+  isActive     Boolean  @default(true)
+  createdBy    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenant Tenant?            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  chunks AIKnowledgeChunk[]
+
+  @@index([tenantId, moduleTag, isApproved, isActive])
+}
+
+model AIKnowledgeChunk {
+  id            String   @id @default(uuid())
+  documentId    String
+  chunkIndex    Int
+  content       String
+  keywords      String   @default("")
+  embeddingJson Json?
+  tokenEstimate Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  document AIKnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, chunkIndex])
+  @@index([documentId])
+}
+
+model AISupportTicket {
+  id                  String    @id @default(uuid())
+  ticketNumber        String    @unique
+  tenantId            String?
+  userId              String?
+  conversationId      String?
+  businessType        String?
+  contactName         String?
+  contactPhone        String?
+  contactEmail        String?
+  subject             String
+  issueDescription    String
+  conversationSummary String?
+  errorDetails        String?
+  attachmentsJson     Json      @default("[]")
+  diagnosticsJson     Json      @default("{}")
+  priority            String    @default("HIGH")  // LOW | MEDIUM | HIGH | CRITICAL
+  status              String    @default("OPEN")  // OPEN | IN_PROGRESS | RESOLVED | CLOSED
+  assignedAdminEmail  String?
+  resolutionHistory   Json      @default("[]")
+  createdAt           DateTime  @default(now())
+  resolvedAt          DateTime?
+
+  tenant       Tenant?         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user         User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  conversation AIConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, status, createdAt])
+  @@index([status, priority])
+}
+
+model AIToolExecution {
+  id             String   @id @default(uuid())
+  conversationId String?
+  tenantId       String?
+  userId         String?
+  userRole       String?
+  toolName       String
+  inputJson      Json     @default("{}")
+  outputSummary  String
+  status         String    // SUCCESS | DENIED | ERROR
+  durationMs     Int      @default(0)
+  createdAt      DateTime @default(now())
+
+  tenant       Tenant?         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  conversation AIConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, toolName, createdAt])
+  @@index([status])
+}
+
+model AIUsageLog {
+  id               String   @id @default(uuid())
+  tenantId         String?
+  userId           String?
+  conversationId   String?
+  provider         String
+  model            String
+  promptTokens     Int      @default(0)
+  completionTokens Int      @default(0)
+  totalTokens      Int      @default(0)
+  estimatedCostUsd Float  @default(0.000000)
+  latencyMs        Int      @default(0)
+  status           String   @default("SUCCESS")  // SUCCESS | ERROR | RATE_LIMITED | OFFLINE
+  errorMessage     String?
+  createdAt        DateTime @default(now())
+
+  tenant       Tenant?         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user         User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  conversation AIConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@index([status, createdAt])
+}
+
+model AIFeedback {
+  id             String   @id @default(uuid())
+  tenantId       String?
+  userId         String?
+  conversationId String?
+  messageId      String
+  rating         String    // THUMBS_UP | THUMBS_DOWN
+  comment        String?
+  topic          String?
+  createdAt      DateTime @default(now())
+
+  tenant       Tenant?         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user         User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  conversation AIConversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  message      AIMessage       @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, rating, createdAt])
+  @@index([messageId])
 }

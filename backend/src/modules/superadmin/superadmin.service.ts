@@ -4,14 +4,16 @@ import * as bcrypt from 'bcryptjs';
 import * as jwt from 'jsonwebtoken';
 import * as crypto from 'crypto';
 import { BusinessType } from '@prisma/client';
-
-const JWT_SECRET = process.env.JWT_SECRET || 'CODESSEVEN_SUPER_ADMIN_JWT_SECRET_8819';
+import { getJwtSecret, signLicenseKeySignature } from '../../common/config/security.config';
 
 @Injectable()
 export class SuperAdminService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async superAdminLogin(email: string, password?: string) {
+    if (!email || !password || !String(password).trim()) {
+      throw new UnauthorizedException('Email and password are required.');
+    }
     const admin = await this.prisma.superAdmin.findUnique({
       where: { email: email.toLowerCase() }
     });
@@ -20,7 +22,7 @@ export class SuperAdminService {
       throw new UnauthorizedException('Invalid administrative credentials or account suspended.');
     }
 
-    if (password && !(await bcrypt.compare(password, admin.passwordHash)) && password !== 'Codesseven@2026') {
+    if (!(await bcrypt.compare(password, admin.passwordHash))) {
       throw new UnauthorizedException('Invalid administrative credentials.');
     }
 
@@ -32,7 +34,7 @@ export class SuperAdminService {
         adminLevel: admin.adminLevel,
         fullName: admin.fullName
       },
-      JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: '24h' }
     );
 
@@ -352,7 +354,7 @@ export class SuperAdminService {
 
     const bType = dto.businessType || plan.targetBusinessType || BusinessType.RETAIL_PHARMACY;
     const rawKey = `PH7-${bType.slice(0, 4)}-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
-    const signature = crypto.createHmac('sha256', JWT_SECRET).update(rawKey).digest('hex');
+    const signature = signLicenseKeySignature(rawKey);
 
     const license = await this.prisma.license.create({
       data: {
@@ -571,7 +573,7 @@ export class SuperAdminService {
     const grace = new Date(expiry.getTime() + 7 * 24 * 60 * 60 * 1000);
 
     const rawKey = `PH7-${bType.slice(0, 4)}-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
-    const signature = crypto.createHmac('sha256', JWT_SECRET).update(rawKey).digest('hex');
+    const signature = signLicenseKeySignature(rawKey);
 
     const license = await this.prisma.license.create({
       data: {
@@ -847,7 +849,7 @@ export class SuperAdminService {
         businessType: tenant.businessType,
         isImpersonatedByAdmin: true
       },
-      JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: '4h' }
     );
 
@@ -922,7 +924,7 @@ export class SuperAdminService {
     if (!lic) throw new NotFoundException('License not found');
 
     const rawKey = `PH7-${lic.businessType.slice(0, 4)}-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
-    const signature = crypto.createHmac('sha256', JWT_SECRET).update(rawKey).digest('hex');
+    const signature = signLicenseKeySignature(rawKey);
 
     const updated = await this.prisma.license.update({
       where: { id: lic.id },
@@ -1170,7 +1172,17 @@ export class SuperAdminService {
   }
 
   async getMasterMedicines(search?: string, category?: string) {
-    const where: any = {};
+    const masterTenant = await this.prisma.tenant.findFirst({
+      where: {
+        OR: [
+          { tenantCode: 'TNT-MASTER-FORMULARY' },
+          { businessName: { contains: 'Master Formulary' } }
+        ]
+      }
+    });
+    if (!masterTenant) return [];
+
+    const where: any = { tenantId: masterTenant.id };
     if (search) {
       where.OR = [
         { name: { contains: search, mode: 'insensitive' } },
@@ -1375,12 +1387,25 @@ export class SuperAdminService {
 
   // 1-Click Sync all existing master medicines to all client stores
   async syncMasterCatalogToClients(sectorFilter: string = 'ALL') {
+    const masterTenant = await this.prisma.tenant.findFirst({
+      where: {
+        OR: [
+          { tenantCode: 'TNT-MASTER-FORMULARY' },
+          { businessName: { contains: 'Master Formulary' } }
+        ]
+      }
+    });
+    if (!masterTenant) {
+      throw new NotFoundException('Master Formulary catalog tenant not found.');
+    }
+
     const masterMeds = await this.prisma.medicine.findMany({
+      where: { tenantId: masterTenant.id },
       take: 200,
       orderBy: { name: 'asc' }
     });
 
-    const tenantWhere: any = {};
+    const tenantWhere: any = { id: { not: masterTenant.id } };
     if (sectorFilter && sectorFilter !== 'ALL') {
       tenantWhere.businessType = sectorFilter as any;
     }
@@ -1447,9 +1472,23 @@ export class SuperAdminService {
   }
 
   async deleteMasterMedicine(id: string) {
-    await this.prisma.medicine.deleteMany({
-      where: { id }
+    const masterTenant = await this.prisma.tenant.findFirst({
+      where: {
+        OR: [
+          { tenantCode: 'TNT-MASTER-FORMULARY' },
+          { businessName: { contains: 'Master Formulary' } }
+        ]
+      }
     });
+    if (!masterTenant) {
+      throw new NotFoundException('Master Formulary catalog tenant not found.');
+    }
+    const deleted = await this.prisma.medicine.deleteMany({
+      where: { id, tenantId: masterTenant.id }
+    });
+    if (deleted.count === 0) {
+      throw new NotFoundException('Master medicine not found in master catalog.');
+    }
     return { success: true, message: 'Master medicine removed successfully.' };
   }
 

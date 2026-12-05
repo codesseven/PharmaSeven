@@ -4,6 +4,7 @@ import { AccountingPostingService } from '../accounts/accounting-posting.service
 import * as path from 'path';
 import * as fs from 'fs';
 import { DatabaseSync } from 'node:sqlite';
+import { execFile } from 'child_process';
 import {
   resolveDesktopDataRoot,
   resolveSqliteDbPath,
@@ -335,8 +336,8 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
       }
 
       if (txRecord.type === 'INVOICE' || recordData.invoiceNumber || Array.isArray(recordData.items)) {
-        // 1. Check duplicate idempotencyKey OR existing invoiceNumber
-        const existingByKey = await this.prisma.invoice.findFirst({ where: { idempotencyKey: recKey } });
+        // 1. Check duplicate idempotencyKey scoped strictly to this tenant OR existing invoiceNumber
+        const existingByKey = await this.prisma.invoice.findFirst({ where: { tenantId: tenant.id, idempotencyKey: recKey } });
         if (existingByKey) {
           duplicateSkipped++;
           reportItems.push({
@@ -371,8 +372,12 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
               const cloudBatch = await this.prisma.batch.findFirst({
                 where: it.batchId
                   ? { id: it.batchId, tenantId: tenant.id }
-                  : { tenantId: tenant.id, batchNumber: it.batchNumber }
+                  : { tenantId: tenant.id, batchNumber: it.batchNumber, ...(it.medicineId ? { medicineId: it.medicineId } : {}) }
               });
+              if (cloudBatch && cloudBatch.isQuarantined) {
+                stockConflictMsg = `Quarantined batch '${cloudBatch.batchNumber}' (${it.name || 'Medicine'}) cannot be dispensed on cloud.`;
+                break;
+              }
               if (cloudBatch && cloudBatch.quantity < reqQty) {
                 stockConflictMsg = `Stock conflict on batch '${cloudBatch.batchNumber}' (${it.name || 'Medicine'}): Cloud has ${cloudBatch.quantity} left, offline bill sold ${reqQty}.`;
                 break;
@@ -404,10 +409,29 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
         // 3. Atomic commit to PostgreSQL Cloud + StockLedger + Accounting
         try {
           const created = await this.prisma.$transaction(async (tx) => {
+            // Handle customer lookup & Credit balance update for offline Credit bills
+            let customerId: string | null = null;
+            if (recordData.customerPhone) {
+              let cust = await tx.customer.findFirst({ where: { tenantId: tenant.id, phone: String(recordData.customerPhone) } });
+              if (!cust && recordData.customerName) {
+                cust = await tx.customer.create({
+                  data: { tenantId: tenant.id, name: String(recordData.customerName), phone: String(recordData.customerPhone) }
+                });
+              }
+              customerId = cust?.id || null;
+              if (customerId && recordData.paymentMethod === 'Credit') {
+                await tx.customer.update({
+                  where: { id: customerId },
+                  data: { outstandingBalance: { increment: Number(recordData.grandTotal) || 0 } }
+                });
+              }
+            }
+
             const inv = await tx.invoice.create({
               data: {
                 tenantId: tenant.id,
                 branchId: tenant.branches?.[0]?.id || null,
+                customerId,
                 invoiceNumber: invNo,
                 idempotencyKey: recKey,
                 date: recordData.date ? new Date(recordData.date) : new Date(),
@@ -424,6 +448,7 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
                 roundOff: Number(recordData.roundOff) || 0,
                 grandTotal: Number(recordData.grandTotal) || 0,
                 paymentMethod: recordData.paymentMethod || 'Cash',
+                paymentStatus: recordData.paymentMethod === 'Credit' ? 'Credit' : 'Paid',
                 cashierName: recordData.cashierName || 'Emergency Offline Counter',
                 itemsJson: recordData.items || []
               }
@@ -436,7 +461,7 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
                   const b = await tx.batch.findFirst({
                     where: it.batchId
                       ? { id: it.batchId, tenantId: tenant.id }
-                      : { tenantId: tenant.id, batchNumber: it.batchNumber }
+                      : { tenantId: tenant.id, batchNumber: it.batchNumber, ...(it.medicineId ? { medicineId: it.medicineId } : {}) }
                   });
                   if (b) {
                     const newQty = Math.max(0, b.quantity - deductQty);
@@ -444,6 +469,7 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
                     await tx.stockLedger.create({
                       data: {
                         tenantId: tenant.id,
+                        medicineId: b.medicineId,
                         movementType: 'SALE',
                         medicineName: it.name || 'Medicine',
                         batchNumber: b.batchNumber,
@@ -456,6 +482,22 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
                       }
                     });
                   }
+                }
+                if (it.prescriptionCategory === 'Schedule H' || it.prescriptionCategory === 'Schedule H1' || it.schedule === 'H' || it.schedule === 'H1') {
+                  await tx.scheduleHRegister.create({
+                    data: {
+                      tenantId: tenant.id,
+                      invoiceNumber: inv.invoiceNumber,
+                      patientName: recordData.customerName || 'Walk-in Patient',
+                      patientAddress: 'Local Address',
+                      doctorName: recordData.doctorName || 'Registered Medical Practitioner',
+                      doctorRegNo: recordData.doctorRegNo || 'REG-OFFLINE',
+                      drugName: it.name || 'Medicine',
+                      batchNumber: it.batchNumber || 'N/A',
+                      quantity: deductQty,
+                      pharmacistSign: 'Offline Verified'
+                    }
+                  });
                 }
               }
             }
@@ -532,7 +574,15 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
   }
 
   createBackup(tag = 'MANUAL', customTargetDir?: string) {
-    const destDir = customTargetDir && customTargetDir.trim() ? path.resolve(customTargetDir.trim()) : this.backupDir;
+    let destDir = this.backupDir;
+    if (customTargetDir && customTargetDir.trim()) {
+      const candidate = path.resolve(customTargetDir.trim());
+      const baseRoot = path.resolve(this.backupDir);
+      if (!candidate.startsWith(baseRoot)) {
+        throw new BadRequestException('INVALID_BACKUP_PATH: Backup destination must remain inside the managed PHARMA SEVEN backup directory.');
+      }
+      destDir = candidate;
+    }
     if (!fs.existsSync(this.sqlitePath)) {
       throw new BadRequestException('SQLite local database file not initialized yet.');
     }
@@ -568,7 +618,12 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
   }
 
   verifyBackup(filePath: string) {
-    return verifySqliteBackupFile(filePath);
+    const clean = path.resolve(String(filePath || ''));
+    const baseRoot = path.resolve(this.backupDir);
+    if (!clean.startsWith(baseRoot)) {
+      throw new BadRequestException('INVALID_BACKUP_PATH: Only files inside the managed backup directory can be verified.');
+    }
+    return verifySqliteBackupFile(clean);
   }
 
   async getDatabaseStatus() {
@@ -605,6 +660,108 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
       syncQueue: await this.getSyncStatus(),
       dualRedundancyActive: true
     };
+  }
+
+  private scannerProbeCache: { ts: number; data: any } | null = null;
+
+  private queryWinReg(keyPath: string): Promise<string> {
+    return new Promise((resolve) => {
+      if (process.platform !== 'win32') return resolve('');
+      execFile('reg.exe', ['query', keyPath], { timeout: 1000, windowsHide: true }, (err, stdout) => {
+        if (err || !stdout) return resolve('');
+        resolve(String(stdout));
+      });
+    });
+  }
+
+  async getScannerHardwareStatus() {
+    if (process.platform !== 'win32') {
+      return { supported: false, connected: false, count: 0, devices: [] };
+    }
+    const now = Date.now();
+    if (this.scannerProbeCache && now - this.scannerProbeCache.ts < 800) {
+      return this.scannerProbeCache.data;
+    }
+
+    const parseEnum = (raw: string) => {
+      const list: string[] = [];
+      for (const line of String(raw || '').split(/\r?\n/)) {
+        const m = line.match(/^\s+\d+\s+REG_SZ\s+(.+)$/i);
+        if (m && m[1]) list.push(m[1].trim());
+      }
+      return list;
+    };
+
+    const parseSerial = (raw: string) => {
+      const ports: Array<{ devicePath: string; comPort: string }> = [];
+      for (const line of String(raw || '').split(/\r?\n/)) {
+        const m = line.match(/^\s+(\S+)\s+REG_SZ\s+(COM\d+)\s*$/i);
+        if (m && m[1] && m[2]) ports.push({ devicePath: m[1].trim(), comPort: m[2].trim() });
+      }
+      return ports;
+    };
+
+    const [kbdRaw, hidUsbRaw, mouRaw, hidBthRaw, bthLeRaw, serialRaw] = await Promise.all([
+      this.queryWinReg('HKLM\\SYSTEM\\CurrentControlSet\\Services\\kbdhid\\Enum'),
+      this.queryWinReg('HKLM\\SYSTEM\\CurrentControlSet\\Services\\HidUsb\\Enum'),
+      this.queryWinReg('HKLM\\SYSTEM\\CurrentControlSet\\Services\\mouhid\\Enum'),
+      this.queryWinReg('HKLM\\SYSTEM\\CurrentControlSet\\Services\\HidBth\\Enum'),
+      this.queryWinReg('HKLM\\SYSTEM\\CurrentControlSet\\Services\\BthLEEnum\\Enum'),
+      this.queryWinReg('HKLM\\HARDWARE\\DEVICEMAP\\SERIALCOMM')
+    ]);
+
+    const internalFilter = /intc|dell|converteddevice|acpi|msft|syn|elan|alps|root_hub/i;
+    const extractVidPid = (s: string) => {
+      const m = String(s || '').match(/VID_[0-9A-F]{4}(?:&PID_[0-9A-F]{4})?/i);
+      return m ? m[0].toUpperCase() : '';
+    };
+
+    const mouseVidPids = new Set(parseEnum(mouRaw).map(extractVidPid).filter(Boolean));
+    const seen = new Set<string>();
+    const devices: Array<{ id: string; kind: string; label: string }> = [];
+
+    for (const id of parseEnum(kbdRaw)) {
+      if (internalFilter.test(id)) continue;
+      const vp = extractVidPid(id);
+      if (!vp) continue;
+      seen.add(vp);
+      devices.push({ id: vp, kind: 'USB / 2.4G HID', label: `USB/Wireless Scanner (${vp})` });
+    }
+
+    for (const id of [...parseEnum(hidBthRaw), ...parseEnum(bthLeRaw)]) {
+      if (internalFilter.test(id)) continue;
+      const vp = extractVidPid(id) || id.slice(0, 32);
+      if (mouseVidPids.has(vp)) continue;
+      seen.add(vp);
+      devices.push({ id: vp, kind: 'Bluetooth HID', label: `Bluetooth Scanner (${vp})` });
+    }
+
+    for (const id of parseEnum(hidUsbRaw)) {
+      if (internalFilter.test(id)) continue;
+      const vp = extractVidPid(id);
+      if (!vp || seen.has(vp) || mouseVidPids.has(vp)) continue;
+      seen.add(vp);
+      devices.push({ id: vp, kind: 'USB HID-POS', label: `USB HID Scanner (${vp})` });
+    }
+
+    for (const port of parseSerial(serialRaw)) {
+      if (/usbser|vcp|bthmodem|silabser|ch34|prolific|ftdibus/i.test(port.devicePath)) {
+        devices.push({
+          id: port.comPort,
+          kind: /bth/i.test(port.devicePath) ? 'Bluetooth Serial' : 'USB Serial COM',
+          label: `${port.comPort} (${/bth/i.test(port.devicePath) ? 'Bluetooth' : 'USB'} COM)`
+        });
+      }
+    }
+
+    const result = {
+      supported: true,
+      connected: devices.length > 0,
+      count: devices.length,
+      devices
+    };
+    this.scannerProbeCache = { ts: now, data: result };
+    return result;
   }
 
   async getLatestDesktopRelease() {

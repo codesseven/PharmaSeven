@@ -13,6 +13,8 @@ import { SyncModule } from './modules/sync/sync.module';
 import { SectorsModule } from './modules/sectors/sectors.module';
 import { BranchesModule } from './modules/branches/branches.module';
 import { DistributorModule } from './modules/distributor/distributor.module';
+import { SupportModule } from './modules/support/support.module';
+import { AiModule } from './modules/ai/ai.module';
 
 @Module({
   imports: [
@@ -29,7 +31,9 @@ import { DistributorModule } from './modules/distributor/distributor.module';
     SyncModule,
     SectorsModule,
     BranchesModule,
-    DistributorModule
+    DistributorModule,
+    SupportModule,
+    AiModule
   ],
 })
 export class AppModule {}

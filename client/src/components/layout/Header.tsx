@@ -31,7 +31,8 @@ import {
   Package,
   MapPin,
   FileCheck2,
-  Cloud
+  Cloud,
+  Bot
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSync } from '../../context/SyncContext';
@@ -45,13 +46,15 @@ interface HeaderProps {
   openGlobalSearch?: () => void;
   onNavigate?: (tab: string) => void;
   onOpenMobileMenu?: () => void;
+  onOpenAiSupport?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   onSearch,
   openGlobalSearch,
   onNavigate,
-  onOpenMobileMenu
+  onOpenMobileMenu,
+  onOpenAiSupport
 }) => {
   const { user, activeRole, baseRole, switchRole, logout, tenantId, storeProfile, switchTenant, is2FAVerified } = useAuth();
   const canSwitchRoles = baseRole === 'Owner' || baseRole === 'Super Admin';
@@ -417,6 +420,19 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
             <span>Sync ({pendingRecords.length})</span>
+          </button>
+        )}
+
+        {/* AI Technical Support Trigger */}
+        {onOpenAiSupport && (
+          <button
+            type="button"
+            onClick={onOpenAiSupport}
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#003F46] border border-teal-200 text-xs font-bold transition-colors cursor-pointer shrink-0"
+            title="Open Aria AI Technical Support Engineer"
+          >
+            <Bot className="w-3.5 h-3.5 text-[#008F91]" />
+            <span>AI Support</span>
           </button>
         )}
 

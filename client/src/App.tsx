@@ -19,6 +19,9 @@ import { SuperAdminPortal } from './components/superadmin/SuperAdminPortal';
 import { SubAdminPortal } from './components/superadmin/SubAdminPortal';
 import { CommandPalette } from './components/common/CommandPalette';
 import { GlobalDialogHost } from './components/common/GlobalDialogHost';
+import { AiSupportWidget } from './components/common/AiSupportWidget';
+import { DesktopShortcutsModal } from './components/modals/DesktopShortcutsModal';
+import { DESKTOP_SHORTCUT_DEFINITIONS, matchesShortcut, useDesktopShortcutMap } from './utils/desktopShortcuts';
 import type { Invoice } from './types';
 import { AlertTriangle, KeyRound, ShieldAlert, WifiOff, RefreshCw, Clock, Lock, Download, Sparkles, X } from 'lucide-react';
 
@@ -44,6 +47,8 @@ import { SubscriptionLicenseCenter } from './pages/SubscriptionLicenseCenter';
 import { PublicLicenseVerificationPage } from './pages/PublicLicenseVerificationPage';
 import { DistributorDashboard } from './components/business-dashboards/DistributorDashboard';
 import { DoctorPortal } from './components/business-dashboards/DoctorPortal';
+
+const AiAssistantPage = React.lazy(() => import('./pages/AiAssistantPage'));
 
 const MainApp: React.FC = () => {
   const { isAuthenticated, user, tenantId, activeRole, hasPermission } = useAuth();
@@ -77,6 +82,9 @@ const MainApp: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
+  const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState<boolean>(false);
+  const [aiSupportOpenSignal, setAiSupportOpenSignal] = useState<number>(0);
+  const shortcutMap = useDesktopShortcutMap();
 
   const [isTrialExpiredModalOpen, setIsTrialExpiredModalOpen] = useState<boolean>(false);
   const [desktopUpdateNotice, setDesktopUpdateNotice] = useState<any>(null);
@@ -196,28 +204,191 @@ const MainApp: React.FC = () => {
   const [activeReceiptModalInvoice, setActiveReceiptModalInvoice] = useState<Invoice | null>(null);
   const [activeStandardInvoiceModal, setActiveStandardInvoiceModal] = useState<Invoice | null>(null);
 
-  // Keyboard shortcut listener (F2 for POS, Ctrl+K / Cmd+K for Command Palette)
+  // Windows Desktop (.EXE) EXCLUSIVE Full-Software Keyboard-First Shortcut Engine
+  // Strictly disabled on Web & Mobile browsers per deployment policy
   useEffect(() => {
+    if (!isDesktopElectron) return;
+
+    const desktopTabsOrder = [
+      'dashboard',
+      'pos',
+      'sales',
+      'purchase',
+      'inventory',
+      'medicines',
+      'batches',
+      'customers',
+      'suppliers',
+      'accounts',
+      'reports',
+      'settings',
+      'sync'
+    ];
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'F2') {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        Boolean(target) &&
+        (target!.tagName === 'INPUT' || target!.tagName === 'TEXTAREA' || target!.tagName === 'SELECT' || target!.isContentEditable);
+
+      // Help Cheat-Sheet & Customizer
+      if (matchesShortcut(e, shortcutMap.global_help)) {
         e.preventDefault();
-        setCurrentTab('pos');
+        setIsShortcutsModalOpen(prev => !prev);
+        return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+
+      // Jump directly to POS Billing & focus Barcode Input
+      if (matchesShortcut(e, shortcutMap.pos_focus_barcode)) {
+        e.preventDefault();
+        const isDist = localStorage.getItem('tenant_business_type') === 'WHOLESALE_DISTRIBUTOR';
+        setCurrentTab(isDist ? 'wholesale_pos' : 'pos');
+        setTimeout(() => window.dispatchEvent(new CustomEvent('pos-focus-barcode')), 40);
+        return;
+      }
+
+      // Command Palette
+      if (matchesShortcut(e, shortcutMap.global_command_palette)) {
         e.preventDefault();
         setIsCommandPaletteOpen(prev => !prev);
+        return;
+      }
+
+      // Dynamic Module Navigation Shortcuts
+      const matchedNavDef = DESKTOP_SHORTCUT_DEFINITIONS.find(
+        (d) => d.navTab && d.id !== 'pos_focus_barcode' && matchesShortcut(e, shortcutMap[d.id])
+      );
+      if (matchedNavDef?.navTab) {
+        e.preventDefault();
+        const targetTab = matchedNavDef.navTab;
+        const isDist = localStorage.getItem('tenant_business_type') === 'WHOLESALE_DISTRIBUTOR';
+        if (targetTab === 'sales' && isDist) {
+          setCurrentTab('b2b_orders');
+        } else {
+          setCurrentTab(targetTab);
+        }
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'PageDown' || e.key === 'PageUp')) {
+        e.preventDefault();
+        setCurrentTab(prev => {
+          const idx = desktopTabsOrder.indexOf(prev);
+          const safeIdx = idx === -1 ? 0 : idx;
+          const delta = e.key === 'PageDown' ? 1 : -1;
+          const nextIdx = (safeIdx + delta + desktopTabsOrder.length) % desktopTabsOrder.length;
+          return desktopTabsOrder[nextIdx];
+        });
+        return;
+      }
+
+      // Trigger primary Add / New button on active page
+      if (matchesShortcut(e, shortcutMap.global_add_new)) {
+        e.preventDefault();
+        const candidates = Array.from(document.querySelectorAll('main button, button')) as HTMLButtonElement[];
+        const addBtn = candidates.find(
+          btn =>
+            !btn.disabled &&
+            btn.offsetParent !== null &&
+            (/^(add|new)\b/i.test(btn.textContent?.trim() || '') ||
+              /(add new|add medicine|add product|new purchase|new grn|add customer|add supplier)/i.test(btn.textContent || ''))
+        );
+        addBtn?.click();
+        return;
+      }
+
+      // Trigger Print / Print Stickers on active page when no receipt modal is open
+      if (!activeReceiptModalInvoice && !activeStandardInvoiceModal && matchesShortcut(e, shortcutMap.global_print_page)) {
+        e.preventDefault();
+        const candidates = Array.from(document.querySelectorAll('button')) as HTMLButtonElement[];
+        const printBtn = candidates.find(
+          btn =>
+            !btn.disabled &&
+            btn.offsetParent !== null &&
+            /(print stickers|print label|print audit|print)/i.test(btn.textContent || '')
+        );
+        printBtn?.click();
+        return;
+      }
+
+      // Focus main search box on active page when not typing
+      if (!isTyping && matchesShortcut(e, shortcutMap.global_focus_search)) {
+        const searchInputs = Array.from(
+          document.querySelectorAll('input[type="text"], input[type="search"]')
+        ) as HTMLInputElement[];
+        const targetSearch = searchInputs.find(
+          inp =>
+            inp.offsetParent !== null &&
+            !inp.readOnly &&
+            /search|scan|find|filter/i.test(inp.placeholder || '')
+        );
+        if (targetSearch) {
+          e.preventDefault();
+          targetSearch.focus();
+          targetSearch.select();
+        }
+        return;
+      }
+
+      // Escape: Close top-most open modal cleanly
+      if (e.key === 'Escape') {
+        if (isShortcutsModalOpen) {
+          e.preventDefault();
+          setIsShortcutsModalOpen(false);
+          return;
+        }
+        if (isCommandPaletteOpen) {
+          e.preventDefault();
+          setIsCommandPaletteOpen(false);
+          return;
+        }
+        if (activeReceiptModalInvoice) {
+          e.preventDefault();
+          setActiveReceiptModalInvoice(null);
+          setTimeout(() => window.dispatchEvent(new CustomEvent('pos-focus-barcode')), 40);
+          return;
+        }
+        if (activeStandardInvoiceModal) {
+          e.preventDefault();
+          setActiveStandardInvoiceModal(null);
+          setTimeout(() => window.dispatchEvent(new CustomEvent('pos-focus-barcode')), 40);
+          return;
+        }
+        if (isUpgradeModalOpen) {
+          e.preventDefault();
+          setIsUpgradeModalOpen(false);
+          return;
+        }
+        if (isTrialExpiredModalOpen) {
+          e.preventDefault();
+          setIsTrialExpiredModalOpen(false);
+        }
       }
     };
+
     const handleOpenPalette = () => setIsCommandPaletteOpen(true);
+    const handleOpenShortcuts = () => setIsShortcutsModalOpen(true);
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('open-command-palette', handleOpenPalette);
+    window.addEventListener('open-desktop-shortcuts', handleOpenShortcuts);
 
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('open-command-palette', handleOpenPalette);
+      window.removeEventListener('open-desktop-shortcuts', handleOpenShortcuts);
     };
-  }, []);
+  }, [
+    isDesktopElectron,
+    shortcutMap,
+    isShortcutsModalOpen,
+    isCommandPaletteOpen,
+    activeReceiptModalInvoice,
+    activeStandardInvoiceModal,
+    isUpgradeModalOpen,
+    isTrialExpiredModalOpen,
+    setIsUpgradeModalOpen
+  ]);
 
   // Strict Tenant Role Isolation & Live RBAC Redirect
   const activeBusinessType = localStorage.getItem('tenant_business_type');
@@ -275,18 +446,32 @@ const MainApp: React.FC = () => {
     return <PublicLicenseVerificationPage />;
   }
 
+  // Shared AI Technical Support Chatbot (available across Login, Plans, Offline Lock, and all ERP modules)
+  const renderSupportChatbot = () => (
+    <AiSupportWidget
+      currentTab={currentTab}
+      routePath={routePath}
+      onNavigateTab={(tab) => setCurrentTab(tab)}
+      onOpenShortcuts={isDesktopElectron ? () => setIsShortcutsModalOpen(true) : undefined}
+      externalOpenSignal={aiSupportOpenSignal}
+    />
+  );
+
   // Dedicated Public Showcase, Features & Plans Portal (/plans, #/plans, /pricing, #/features)
   // Accessible to prospective clients, new customers, chemists, and distributors
   if (routePath === 'plans') {
     return (
-      <PublicShowcasePage
-        onBackToLogin={() => {
-          window.location.hash = '#/login';
-        }}
-        onSelectPlan={(planId) => {
-          window.location.hash = '#/login?register=true';
-        }}
-      />
+      <>
+        <PublicShowcasePage
+          onBackToLogin={() => {
+            window.location.hash = '#/login';
+          }}
+          onSelectPlan={(planId) => {
+            window.location.hash = '#/login?register=true';
+          }}
+        />
+        {renderSupportChatbot()}
+      </>
     );
   }
 
@@ -306,55 +491,66 @@ const MainApp: React.FC = () => {
   if (!isAuthenticated || routePath === 'login') {
     if (requiresCloudLockScreen) {
       return (
-        <div className="min-h-screen bg-[#003F46] text-white flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white text-slate-900 rounded-2xl p-6 shadow-2xl space-y-4 text-center">
-            <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
-              <WifiOff className="w-7 h-7" />
+        <>
+          <div className="min-h-screen bg-[#003F46] text-white flex items-center justify-center p-6">
+            <div className="max-w-md w-full bg-white text-slate-900 rounded-2xl p-6 shadow-2xl space-y-4 text-center">
+              <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+                <WifiOff className="w-7 h-7" />
+              </div>
+              <h2 className="text-lg font-black text-[#003F46]">Cloud Connectivity Required</h2>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {isMobileClient
+                  ? 'PHARMA SEVEN Android & iOS applications are 100% cloud-dependent. Emergency offline POS billing is only supported on authorized Windows Desktop terminals.'
+                  : 'PHARMA SEVEN Web ERP requires an active connection to the Central Cloud Server. Connect to internet or use the Windows Desktop Terminal for 24-hour Emergency Offline POS.'}
+              </p>
+              <button
+                onClick={() => window.location.reload()}
+                className="w-full py-2.5 bg-[#008F91] hover:bg-[#007476] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                <span>Retry Cloud Connection</span>
+              </button>
             </div>
-            <h2 className="text-lg font-black text-[#003F46]">Cloud Connectivity Required</h2>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              {isMobileClient
-                ? 'PHARMA SEVEN Android & iOS applications are 100% cloud-dependent. Emergency offline POS billing is only supported on authorized Windows Desktop terminals.'
-                : 'PHARMA SEVEN Web ERP requires an active connection to the Central Cloud Server. Connect to internet or use the Windows Desktop Terminal for 24-hour Emergency Offline POS.'}
-            </p>
-            <button
-              onClick={() => window.location.reload()}
-              className="w-full py-2.5 bg-[#008F91] hover:bg-[#007476] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <RefreshCw className="w-4 h-4" />
-              <span>Retry Cloud Connection</span>
-            </button>
           </div>
-        </div>
+          {renderSupportChatbot()}
+        </>
       );
     }
-    return <AuthLoginPage />;
+    return (
+      <>
+        <AuthLoginPage />
+        {renderSupportChatbot()}
+      </>
+    );
   }
 
   // Mobile (Android/iOS) & Web Non-Desktop strictly blocked whenever internet/cloud is lost
   if (requiresCloudLockScreen) {
     return (
-      <div className="min-h-screen bg-[#003F46] text-white flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-white text-slate-900 rounded-2xl p-7 shadow-2xl space-y-4 text-center">
-          <div className="w-16 h-16 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
-            <WifiOff className="w-8 h-8" />
+      <>
+        <div className="min-h-screen bg-[#003F46] text-white flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white text-slate-900 rounded-2xl p-7 shadow-2xl space-y-4 text-center">
+            <div className="w-16 h-16 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+              <WifiOff className="w-8 h-8" />
+            </div>
+            <span className="px-3 py-1 rounded-full bg-rose-100 text-rose-800 text-[10px] font-extrabold uppercase tracking-wider inline-block">
+              {isMobileClient ? 'Mobile Cloud-Only Policy' : 'Cloud Connectivity Lost'}
+            </span>
+            <h1 className="text-xl font-black text-[#003F46]">Internet Connection Unavailable</h1>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              PHARMA SEVEN ERP operations require an active Cloud server connection. Offline ERP and Mobile offline billing are disabled by security policy. Please restore internet connectivity to continue.
+            </p>
+            <button
+              onClick={() => triggerManualSync()}
+              className="w-full py-2.5 bg-[#008F91] hover:bg-[#007476] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Check Cloud Connection</span>
+            </button>
           </div>
-          <span className="px-3 py-1 rounded-full bg-rose-100 text-rose-800 text-[10px] font-extrabold uppercase tracking-wider inline-block">
-            {isMobileClient ? 'Mobile Cloud-Only Policy' : 'Cloud Connectivity Lost'}
-          </span>
-          <h1 className="text-xl font-black text-[#003F46]">Internet Connection Unavailable</h1>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            PHARMA SEVEN ERP operations require an active Cloud server connection. Offline ERP and Mobile offline billing are disabled by security policy. Please restore internet connectivity to continue.
-          </p>
-          <button
-            onClick={() => triggerManualSync()}
-            className="w-full py-2.5 bg-[#008F91] hover:bg-[#007476] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <RefreshCw className="w-4 h-4" />
-            <span>Check Cloud Connection</span>
-          </button>
         </div>
-      </div>
+        {renderSupportChatbot()}
+      </>
     );
   }
 
@@ -385,6 +581,7 @@ const MainApp: React.FC = () => {
           }}
           onNavigate={(tab) => setCurrentTab(tab)}
           onOpenMobileMenu={() => setMobileNavOpen(true)}
+          onOpenAiSupport={() => setAiSupportOpenSignal(prev => prev + 1)}
         />
 
         {/* Persistent 24-Hour Desktop Emergency Offline Banner OR Recovery Sync Gate */}
@@ -523,7 +720,8 @@ const MainApp: React.FC = () => {
             />
           )}
 
-          {currentTab === 'purchase' && <PurchasePage />}
+          {(currentTab === 'purchase' || currentTab === 'purchases') && <PurchasePage />}
+          {currentTab === 'pharmacies' && <SuppliersPage onNavigate={(tab) => setCurrentTab(tab)} />}
           {currentTab === 'inventory' && <InventoryPage />}
           {currentTab === 'medicines' && <MedicineMasterPage />}
           {currentTab === 'batches' && <BatchExpiryPage />}
@@ -535,6 +733,17 @@ const MainApp: React.FC = () => {
           {currentTab === 'sync' && <SyncCenterPage />}
           {currentTab === 'admin' && hasPermission('admin') && <AdminManagementPage />}
           {currentTab === 'settings' && hasPermission('settings') && <SettingsPage />}
+          {currentTab === 'ai_assistant' && (
+            <React.Suspense
+              fallback={
+                <div className="p-10 text-center text-xs text-slate-500 font-semibold">
+                  Loading PHARMA SEVEN Enterprise AI Workspace...
+                </div>
+              }
+            >
+              <AiAssistantPage onNavigate={(tab) => setCurrentTab(tab)} />
+            </React.Suspense>
+          )}
           {currentTab === 'subscription' && hasPermission('subscription') && <SubscriptionLicenseCenter />}
         </main>
       </div>
@@ -660,6 +869,14 @@ const MainApp: React.FC = () => {
         onNavigateTab={(tab) => setCurrentTab(tab)}
       />
 
+      {/* Windows Desktop (.exe) Exclusive Keyboard Shortcuts Cheat-Sheet (F1) */}
+      {isDesktopElectron && (
+        <DesktopShortcutsModal
+          isOpen={isShortcutsModalOpen}
+          onClose={() => setIsShortcutsModalOpen(false)}
+        />
+      )}
+
       {/* Mobile Bottom Navigation Bar (< 768px) */}
       <MobileBottomNav
         currentTab={currentTab}
@@ -667,6 +884,9 @@ const MainApp: React.FC = () => {
         onOpenMobileMenu={() => setMobileNavOpen(true)}
         isDistributor={activeBusinessType === 'WHOLESALE_DISTRIBUTOR'}
       />
+
+      {/* Global AI Technical Support Engineer ("Aria") */}
+      {renderSupportChatbot()}
     </div>
   );
 };

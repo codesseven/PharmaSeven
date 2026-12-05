@@ -104,6 +104,23 @@ export class PosService {
       throw new BadRequestException('Checkout must contain at least one item');
     }
 
+    const numericAmounts = [subTotal, discountTotal, taxableAmount, cgst, sgst, igst, grandTotal];
+    if (numericAmounts.some((v) => v !== undefined && (!Number.isFinite(Number(v)) || Number(v) < 0))) {
+      throw new BadRequestException('INVALID_BILL_AMOUNTS: Subtotal, tax, discount, and grand total must be valid non-negative numbers.');
+    }
+
+    // Recompute server-side sanity check when item prices are supplied
+    const serverSubTotalCheck = items.reduce((s: number, it: any) => {
+      const q = Number(it.quantity) || 0;
+      const p = Number(it.rate ?? it.sellingPrice ?? it.mrp ?? 0);
+      if (q <= 0) throw new BadRequestException('INVALID_ITEM_QTY: Item quantity must be positive.');
+      if (p < 0) throw new BadRequestException('INVALID_ITEM_PRICE: Item price cannot be negative.');
+      return s + q * p;
+    }, 0);
+    if (Number(grandTotal) === 0 && serverSubTotalCheck > 0 && Number(discountTotal || 0) < serverSubTotalCheck) {
+      throw new BadRequestException('INVALID_GRAND_TOTAL: Invoice grand total cannot be zero for chargeable cart.');
+    }
+
     // Indian Drugs and Cosmetics Act validation: Schedule H / H1 drugs mandate Doctor Name & Reg No
     const hasScheduleDrug = items.some(
       (it: any) =>
@@ -146,13 +163,15 @@ export class PosService {
           // 1. Process batch deductions
           for (const item of items) {
             if (item.batchNumber) {
-              // Find batch in branch first, fallback to tenant
+              // Find non-quarantined batch in branch first, scoped by medicineId if supplied
+              const medFilter = item.medicineId ? { medicineId: item.medicineId } : {};
               let batch = branch
                 ? await tx.batch.findFirst({
                     where: {
                       tenantId: tenant.id,
                       branchId: branch.id,
-                      batchNumber: item.batchNumber
+                      batchNumber: item.batchNumber,
+                      ...medFilter
                     }
                   })
                 : null;
@@ -161,12 +180,18 @@ export class PosService {
                 batch = await tx.batch.findFirst({
                   where: {
                     tenantId: tenant.id,
-                    batchNumber: item.batchNumber
+                    batchNumber: item.batchNumber,
+                    ...medFilter
                   }
                 });
               }
 
               if (batch) {
+                if (batch.isQuarantined) {
+                  throw new BadRequestException(
+                    `QUARANTINED_BATCH_PROHIBITED: Batch '${item.batchNumber}' is under Quarantine and cannot be sold.`
+                  );
+                }
                 // Check expired batch lock
                 if (batch.expiryDate) {
                   const today = new Date();
@@ -181,22 +206,24 @@ export class PosService {
                 }
 
                 const deductQty = (Number(item.quantity) || 1) + (Number(item.freeQuantity) || 0);
-                if (batch.quantity < deductQty) {
+                // Atomic conditional stock decrement eliminates race condition double-sell
+                const decRes = await tx.batch.updateMany({
+                  where: { id: batch.id, quantity: { gte: deductQty } },
+                  data: { quantity: { decrement: deductQty } }
+                });
+                if (decRes.count === 0) {
                   throw new BadRequestException(
                     `INSUFFICIENT_STOCK: Batch '${item.batchNumber}' has only ${batch.quantity} units in stock. Requested: ${deductQty}.`
                   );
                 }
 
                 const newQty = batch.quantity - deductQty;
-                await tx.batch.update({
-                  where: { id: batch.id },
-                  data: { quantity: newQty }
-                });
 
                 // Log in StockLedger
                 await tx.stockLedger.create({
                   data: {
                     tenantId: tenant.id,
+                    medicineId: batch.medicineId,
                     movementType: 'SALE',
                     medicineName: item.name || 'Medicine',
                     batchNumber: item.batchNumber,
@@ -229,8 +256,16 @@ export class PosService {
             }
             customerId = cust ? cust.id : null;
 
-            // If credit billing, update customer's outstanding balance
+            // If credit billing, enforce credit limit & update customer's outstanding balance
             if (paymentMethod === 'Credit' && customerId) {
+              const custRecord = await tx.customer.findUnique({ where: { id: customerId } });
+              const curBal = Number(custRecord?.outstandingBalance) || 0;
+              const limit = Number(custRecord?.creditLimit) || 50000;
+              if (custRecord && curBal + (Number(grandTotal) || 0) > limit) {
+                throw new BadRequestException(
+                  `CUSTOMER_CREDIT_LIMIT_EXCEEDED: Outstanding ₹${curBal.toFixed(2)} + bill ₹${Number(grandTotal).toFixed(2)} exceeds limit ₹${limit.toFixed(2)}.`
+                );
+              }
               await tx.customer.update({
                 where: { id: customerId },
                 data: {
@@ -379,12 +414,18 @@ export class PosService {
 
     const rawItems = Array.isArray(invoice.itemsJson) ? (invoice.itemsJson as any[]) : [];
     const {
-      itemsToReturn: providedItems = [],
+      itemsToReturn: providedItemsToReturn,
+      items: providedItemsAlt,
       reason = 'Customer request',
       condition = 'Saleable',
       refundMode = 'Cash',
       refundAmount: providedRefund = 0
     } = returnData || {};
+    const providedItems = Array.isArray(providedItemsToReturn) && providedItemsToReturn.length > 0
+      ? providedItemsToReturn
+      : Array.isArray(providedItemsAlt) && providedItemsAlt.length > 0
+        ? providedItemsAlt
+        : [];
 
     const itemsToReturn = providedItems.length > 0 ? providedItems : rawItems.map((it: any) => ({
       name: it.name,
@@ -394,9 +435,53 @@ export class PosService {
       refundAmount: Number(it.amount) || (Number(it.quantity) || 1) * (Number(it.rate) || Number(it.mrp) || 0)
     }));
 
-    const refundAmount = Number(providedRefund) > 0
+    // Guard against duplicate/over-returns on the same invoice
+    const priorReturns = await this.prisma.salesReturn.findMany({
+      where: { tenantId: tenant.id, invoiceId: invoice.id }
+    });
+    const priorRefundSum = priorReturns.reduce((s, r) => s + (Number(r.refundAmount) || 0), 0);
+    const invoiceTotal = Number(invoice.grandTotal) || 0;
+
+    if (priorRefundSum >= invoiceTotal && invoiceTotal > 0) {
+      throw new BadRequestException(`RETURN_LIMIT_REACHED: Invoice #${invoice.invoiceNumber} has already been fully returned.`);
+    }
+
+    const billedQtyByBatch = new Map<string, number>();
+    const billedQtyOnlyBatch = new Map<string, number>();
+    for (const orig of rawItems) {
+      const k = `${String(orig.name || '').toLowerCase()}::${String(orig.batchNumber || '')}`;
+      billedQtyByBatch.set(k, (billedQtyByBatch.get(k) || 0) + (Number(orig.quantity) || 0));
+      const bk = String(orig.batchNumber || '');
+      billedQtyOnlyBatch.set(bk, (billedQtyOnlyBatch.get(bk) || 0) + (Number(orig.quantity) || 0));
+    }
+    for (const pr of priorReturns) {
+      const pItems = Array.isArray(pr.itemsJson) ? (pr.itemsJson as any[]) : [];
+      for (const pi of pItems) {
+        const k = `${String(pi.name || '').toLowerCase()}::${String(pi.batchNumber || '')}`;
+        billedQtyByBatch.set(k, (billedQtyByBatch.get(k) || 0) - (Number(pi.quantity) || 0));
+        const bk = String(pi.batchNumber || '');
+        billedQtyOnlyBatch.set(bk, (billedQtyOnlyBatch.get(bk) || 0) - (Number(pi.quantity) || 0));
+      }
+    }
+    for (const ret of itemsToReturn) {
+      const k = `${String(ret.name || '').toLowerCase()}::${String(ret.batchNumber || '')}`;
+      const bk = String(ret.batchNumber || '');
+      const remainingQty = billedQtyByBatch.has(k) ? billedQtyByBatch.get(k) : billedQtyOnlyBatch.get(bk);
+      const reqRetQty = Number(ret.quantity) || 1;
+      if (remainingQty === undefined && rawItems.length > 0) {
+        throw new BadRequestException(`RETURN_ITEM_MISMATCH: Item '${ret.name || ret.batchNumber}' was not part of invoice #${invoice.invoiceNumber}.`);
+      }
+      if (remainingQty !== undefined && reqRetQty > remainingQty) {
+        throw new BadRequestException(
+          `OVER_RETURN_REJECTED: Cannot return ${reqRetQty} units of '${ret.name || ret.batchNumber}' — only ${Math.max(0, remainingQty)} unit(s) remain returnable on invoice #${invoice.invoiceNumber}.`
+        );
+      }
+    }
+
+    const rawRefundReq = Number(providedRefund) > 0
       ? Number(providedRefund)
-      : Number(invoice.grandTotal) || itemsToReturn.reduce((s: number, it: any) => s + (Number(it.refundAmount) || 0), 0);
+      : Math.max(0, invoiceTotal - priorRefundSum) || itemsToReturn.reduce((s: number, it: any) => s + (Number(it.refundAmount) || 0), 0);
+    const refundAmount = Number(Math.min(rawRefundReq, Math.max(0.01, invoiceTotal - priorRefundSum || rawRefundReq)).toFixed(2));
 
     const returnNumber = `RET-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
 

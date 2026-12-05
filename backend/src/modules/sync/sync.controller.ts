@@ -65,6 +65,12 @@ export class SyncController {
   }
 
   @Public()
+  @Get('desktop/scanner-status')
+  async getDesktopScannerStatus() {
+    return this.syncService.getScannerHardwareStatus();
+  }
+
+  @Public()
   @Post('desktop/backup')
   async createDesktopBackup(@Body() body: { tag?: string; targetDir?: string }) {
     return this.syncService.createBackup(body?.tag || 'MANUAL', body?.targetDir);

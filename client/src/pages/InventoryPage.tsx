@@ -3,6 +3,7 @@
 // Supports Live Valuation, Barcode Gun Scanning, Inline Batch Inspector, WhatsApp PO, Audit Sheets & Fast Reconcile
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { sanitizeCsvCell } from '../utils/securityHelpers';
 import {
   Boxes,
   Plus,
@@ -40,6 +41,13 @@ import {
 import { useBranch } from '../context/BranchContext';
 import { useAuth } from '../context/AuthContext';
 import { posSound } from '../utils/audioAlerts';
+import {
+  useHardwareBarcodeScanner,
+  parseScannedBarcode,
+  findMedicineByScan,
+  type ParsedBarcodePayload
+} from '../utils/barcodeScanner';
+import { BarcodeLabelPrintStudioModal, type PrintableBarcodeItem } from '../components/modals/BarcodeLabelPrintStudioModal';
 
 // Crisp Vector SVG Barcode Renderer for Thermal Printing & UI
 const SvgBarcode: React.FC<{ code: string; height?: number; className?: string }> = ({
@@ -145,6 +153,7 @@ export const InventoryPage: React.FC = () => {
   const [barcodeLabelItem, setBarcodeLabelItem] = useState<InventoryItem | null>(null);
   const [labelBatchNo, setLabelBatchNo] = useState('BAT26B01');
   const [labelExpDate, setLabelExpDate] = useState('12/28');
+  const [isBulkLabelStudioOpen, setIsBulkLabelStudioOpen] = useState(false);
 
   // 5. Physical Audit Checklist Print Modal
   const [isAuditSheetOpen, setIsAuditSheetOpen] = useState(false);
@@ -221,59 +230,37 @@ export const InventoryPage: React.FC = () => {
   }, [tenantId]);
 
   // -------------------------------------------------------------
-  // HARDWARE BARCODE SCANNER LISTENER (USB / Bluetooth Laser Gun)
+  // UNIVERSAL 1D + 2D HARDWARE BARCODE SCANNER (EVM EWLS-126 READY)
   // -------------------------------------------------------------
-  useEffect(() => {
-    let buffer = '';
-    let lastKeyTime = Date.now();
+  const handleBarcodeScanned = (rawOrParsed: string | ParsedBarcodePayload) => {
+    const parsed = typeof rawOrParsed === 'string' ? parseScannedBarcode(rawOrParsed) : rawOrParsed;
+    const scannedCode = parsed.primaryCode;
+    if (!scannedCode) return;
 
-    const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.altKey || e.metaKey || e.key.startsWith('F')) return;
-
-      const now = Date.now();
-      const timeDiff = now - lastKeyTime;
-      lastKeyTime = now;
-
-      if (e.key === 'Enter') {
-        if (buffer.length >= 4 && timeDiff < 100) {
-          e.preventDefault();
-          e.stopPropagation();
-          const scanned = buffer.trim();
-          buffer = '';
-          handleBarcodeScanned(scanned);
-        } else {
-          buffer = '';
-        }
-        return;
-      }
-
-      if (e.key.length === 1) {
-        if (timeDiff > 110) buffer = '';
-        buffer += e.key;
-      }
-    };
-
-    window.addEventListener('keydown', handleGlobalKeyDown, true);
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown, true);
-  }, [items]);
-
-  const handleBarcodeScanned = (scannedCode: string) => {
     posSound.playBeepSuccess();
-    const found = items.find(
-      i => (i.barcode || '').toLowerCase() === scannedCode.toLowerCase() || i.id.toLowerCase() === scannedCode.toLowerCase()
-    );
+    const found = findMedicineByScan(items, parsed);
 
     if (found) {
       setSearchQuery(found.name);
       setHighlightedItemId(found.id);
       setExpandedItemId(found.id);
-      showToast(`⚡ Scanned: ${found.name} (Stock: ${found.currentStock} | Rack: ${found.rackNumber})`, 'success');
+      showToast(
+        `⚡ Scanned${parsed.batchNumber ? ` [Batch: ${parsed.batchNumber}]` : ''}: ${found.name} (Stock: ${found.currentStock} | Rack: ${found.rackNumber})`,
+        'success'
+      );
       setTimeout(() => setHighlightedItemId(null), 4000);
     } else {
       setSearchQuery(scannedCode);
-      showToast(`Scanned barcode: ${scannedCode}`, 'info');
+      showToast(`Scanned barcode: ${scannedCode} (Not found in inventory)`, 'info');
     }
   };
+
+  useHardwareBarcodeScanner({
+    enabled: !barcodeLabelItem,
+    maxInterKeyMs: 165,
+    idleFlushMs: 175,
+    onScan: (parsed) => handleBarcodeScanned(parsed)
+  });
 
   // Keyboard shortcut '/' to focus search
   useEffect(() => {
@@ -532,19 +519,19 @@ export const InventoryPage: React.FC = () => {
     ];
 
     const rows = filteredItems.map(i => [
-      `"${i.name.replace(/"/g, '""')}"`,
-      `"${i.genericName.replace(/"/g, '""')}"`,
-      `"${i.category}"`,
-      `"${i.rackNumber}"`,
+      sanitizeCsvCell(i.name),
+      sanitizeCsvCell(i.genericName),
+      sanitizeCsvCell(i.category),
+      sanitizeCsvCell(i.rackNumber),
       i.currentStock,
-      `"${i.unit}"`,
+      sanitizeCsvCell(i.unit),
       i.minLevel,
-      i.costPrice.toFixed(2),
-      i.mrp.toFixed(2),
-      (i.currentStock * i.costPrice).toFixed(2),
-      (i.currentStock * i.mrp).toFixed(2),
-      `"${i.status}"`,
-      `"${i.barcode}"`
+      Number(i.costPrice || 0).toFixed(2),
+      Number(i.mrp || 0).toFixed(2),
+      (Number(i.currentStock || 0) * Number(i.costPrice || 0)).toFixed(2),
+      (Number(i.currentStock || 0) * Number(i.mrp || 0)).toFixed(2),
+      sanitizeCsvCell(i.status),
+      sanitizeCsvCell(i.barcode)
     ]);
 
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
@@ -659,7 +646,17 @@ export const InventoryPage: React.FC = () => {
             <span>Branch Transfer</span>
           </button>
 
-          {/* 4. Physical Stock Audit Checklist */}
+          {/* 4. Advanced Barcode Sticker Print Studio */}
+          <button
+            onClick={() => setIsBulkLabelStudioOpen(true)}
+            className="px-3 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="Print customizable Thermal / A4 Barcode & 2D QR Stickers"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Print Stickers</span>
+          </button>
+
+          {/* 5. Physical Stock Audit Checklist */}
           <button
             onClick={() => setIsAuditSheetOpen(true)}
             className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -1527,95 +1524,65 @@ export const InventoryPage: React.FC = () => {
       )}
 
       {/* ============================================================= */}
-      {/* MODAL 4: THERMAL BARCODE LABEL PRINT (50x25mm / 38x25mm) */}
+      {/* MODAL 4: ADVANCED BARCODE & 2D STICKER PRINT STUDIO */}
       {/* ============================================================= */}
-      {barcodeLabelItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
-            <div className="px-5 py-3.5 bg-[#003F46] text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Printer className="w-4 h-4 text-teal-300" />
-                <h3 className="font-bold text-sm">Print Barcode Sticker (Thermal)</h3>
-              </div>
-              <button
-                onClick={() => setBarcodeLabelItem(null)}
-                className="text-slate-300 hover:text-white cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4 text-xs">
-              {/* Thermal Sticker Label Preview Box */}
-              <div className="p-4 bg-slate-50 border-2 border-dashed border-slate-300 rounded-2xl flex flex-col items-center text-center">
-                <p className="text-[10px] uppercase tracking-wider font-black text-slate-800">
-                  {storeProfile.storeName || 'SAI SAMARTH MEDICAL'}
-                </p>
-                <p className="font-black text-sm text-slate-900 mt-1 max-w-[260px] truncate">
-                  {barcodeLabelItem.name}
-                </p>
-                <p className="text-[10px] text-slate-500 truncate max-w-[240px]">
-                  {barcodeLabelItem.genericName}
-                </p>
-
-                {/* SVG Barcode */}
-                <div className="my-2.5 p-2 bg-white rounded-lg border border-slate-200 shadow-2xs">
-                  <SvgBarcode code={barcodeLabelItem.barcode || '8901030829145'} height={40} />
-                </div>
-
-                <div className="w-full flex items-center justify-between text-[11px] font-bold text-slate-700 px-2 pt-1 border-t border-slate-200">
-                  <span>Batch: {labelBatchNo}</span>
-                  <span>Exp: {labelExpDate}</span>
-                  <span className="text-[#008F91] font-black">MRP: ₹{barcodeLabelItem.mrp.toFixed(2)}</span>
-                </div>
-              </div>
-
-              {/* Editable Label Parameters */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Batch Number</label>
-                  <input
-                    type="text"
-                    value={labelBatchNo}
-                    onChange={(e) => setLabelBatchNo(e.target.value)}
-                    className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-mono font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Expiry (MM/YY)</label>
-                  <input
-                    type="text"
-                    value={labelExpDate}
-                    onChange={(e) => setLabelExpDate(e.target.value)}
-                    className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-mono font-bold"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-2 border-t border-slate-200">
-                <span className="text-slate-500 text-[11px]">Format: Thermal 50mm x 25mm</span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setBarcodeLabelItem(null)}
-                    className="px-3.5 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
-                  >
-                    Close
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="px-4 py-2 text-xs font-bold text-white bg-[#008F91] hover:bg-[#007A7C] rounded-lg shadow-sm flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Printer className="w-4 h-4" />
-                    <span>Print Label</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <BarcodeLabelPrintStudioModal
+        isOpen={Boolean(barcodeLabelItem) || isBulkLabelStudioOpen}
+        onClose={() => {
+          setBarcodeLabelItem(null);
+          setIsBulkLabelStudioOpen(false);
+        }}
+        storeName={storeProfile.storeName || 'SAI SAMARTH MEDICAL'}
+        initialItems={
+          barcodeLabelItem
+            ? [
+                {
+                  id: barcodeLabelItem.id,
+                  name: barcodeLabelItem.name,
+                  genericName: barcodeLabelItem.genericName,
+                  barcode: barcodeLabelItem.barcode || '8901030829145',
+                  batchNumber: labelBatchNo,
+                  expiryDate: labelExpDate,
+                  mrp: Number(barcodeLabelItem.mrp || 0),
+                  sellingPrice: barcodeLabelItem.sellingPrice,
+                  rackNumber: barcodeLabelItem.rackNumber,
+                  stockQty: barcodeLabelItem.currentStock,
+                  copies: 1
+                }
+              ]
+            : items.slice(0, 1).map((it): PrintableBarcodeItem => {
+                const firstBatch = batches.find((b) => b.medicineId === it.id);
+                return {
+                  id: it.id,
+                  name: it.name,
+                  genericName: it.genericName,
+                  barcode: it.barcode || '8901030829145',
+                  batchNumber: firstBatch?.batchNumber || 'BAT26B01',
+                  expiryDate: firstBatch?.expiryDate || '12/28',
+                  mrp: Number(it.mrp || 0),
+                  sellingPrice: it.sellingPrice,
+                  rackNumber: it.rackNumber,
+                  stockQty: it.currentStock,
+                  copies: 1
+                };
+              })
+        }
+        catalogItems={items.map((it) => {
+          const firstBatch = batches.find((b) => b.medicineId === it.id);
+          return {
+            id: it.id,
+            name: it.name,
+            genericName: it.genericName,
+            barcode: it.barcode,
+            batchNumber: firstBatch?.batchNumber,
+            expiryDate: firstBatch?.expiryDate,
+            mrp: Number(it.mrp || 0),
+            sellingPrice: it.sellingPrice,
+            rackNumber: it.rackNumber,
+            stockQty: it.currentStock
+          };
+        })}
+      />
 
       {/* ============================================================= */}
       {/* MODAL 5: PHYSICAL STOCK AUDIT CHECKLIST (A4 PRINTABLE) */}

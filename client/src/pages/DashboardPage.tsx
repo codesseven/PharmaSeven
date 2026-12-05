@@ -23,12 +23,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onOpenStandardInvoice
 }) => {
   const [businessType, setBusinessType] = useState<string>(() => {
-    return localStorage.getItem('tenant_business_type') || 'RETAIL_PHARMACY';
+    return localStorage.getItem('tenant_business_type') || sessionStorage.getItem('tenant_business_type') || 'RETAIL_PHARMACY';
   });
 
   useEffect(() => {
     const handleStorageChange = () => {
-      const saved = localStorage.getItem('tenant_business_type');
+      const saved = localStorage.getItem('tenant_business_type') || sessionStorage.getItem('tenant_business_type');
       if (saved && saved !== businessType) {
         setBusinessType(saved);
       }
@@ -48,8 +48,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         <DistributorDashboard onNavigate={onNavigate} />
       )}
 
-      {/* 2. Dedicated Retail Pharmacy / Chemist POS Dashboard */}
-      {businessType === 'RETAIL_PHARMACY' && (
+      {/* 2. Dedicated Retail & Generic Pharmacy POS Dashboard */}
+      {(businessType === 'RETAIL_PHARMACY' || businessType === 'GENERIC_PHARMACY') && (
         <RetailPharmacyDashboard
           onNavigate={onNavigate}
           onOpenReceipt={onOpenReceipt}

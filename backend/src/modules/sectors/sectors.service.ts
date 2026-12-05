@@ -1,12 +1,17 @@
-import { Injectable, NotFoundException, BadRequestException, Inject } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Inject } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { masterMedicinesCatalog } from '../../data/masterMedicines';
 import { BusinessType, TenantStatus } from '@prisma/client';
 import * as crypto from 'crypto';
 import * as jwt from 'jsonwebtoken';
-
-const MASTER_SIGNING_SECRET = process.env.LICENSE_MASTER_SECRET || 'CODESSEVEN_ENTERPRISE_PHARMA_OFFLINE_SECRET_KEY_9921';
-const JWT_SECRET = process.env.JWT_SECRET || 'CODESSEVEN_SUPER_ADMIN_JWT_SECRET_8819';
+import {
+  getJwtSecret,
+  getLicenseSecret,
+  signLicenseKeySignature,
+  verifyLicenseKeySignature,
+  generateSecureRandomToken,
+  isProductionRuntime
+} from '../../common/config/security.config';
 
 @Injectable()
 export class SectorsService {
@@ -38,7 +43,7 @@ export class SectorsService {
     };
 
     const payloadString = Buffer.from(JSON.stringify(entitlementData)).toString('base64url');
-    const signature = crypto.createHmac('sha256', MASTER_SIGNING_SECRET).update(payloadString).digest('hex');
+    const signature = crypto.createHmac('sha256', getLicenseSecret()).update(payloadString).digest('hex');
 
     return {
       token: `${payloadString}.${signature}`,
@@ -59,40 +64,18 @@ export class SectorsService {
     });
     if (!tenant) throw new NotFoundException(`Tenant ${tenantCode} not found`);
 
-    let license = tenant.licenses[0];
+    const license = tenant.licenses[0];
 
-    // Auto-provision trial if none exists
     if (!license) {
-      let defaultPlan = await this.prisma.subscriptionPlan.findFirst({
-        where: { targetBusinessType: tenant.businessType }
-      });
-      if (!defaultPlan) {
-        defaultPlan = await this.prisma.subscriptionPlan.findFirst();
-      }
-
-      const randomSuffix = Math.random().toString(36).substring(2, 6).toUpperCase();
-      const licKey = `PH7-${tenant.businessType.slice(0, 3)}-2026-${randomSuffix}`;
-      const signature = crypto.createHmac('sha256', MASTER_SIGNING_SECRET).update(licKey).digest('hex');
-
-      license = await this.prisma.license.create({
-        data: {
-          licenseId: `LIC-${Date.now().toString().slice(-6)}`,
-          licenseKey: licKey,
-          keySignature: signature,
-          tenantId: tenant.id,
-          planId: defaultPlan!.id,
-          businessType: tenant.businessType,
-          status: 'ACTIVE',
-          activationDate: new Date(),
-          expiryDate: new Date(Date.now() + 365 * 86400000),
-          graceEndDate: new Date(Date.now() + 372 * 86400000),
-          gracePeriodDays: 7,
-          maxBranches: defaultPlan?.maxBranches || 1,
-          maxDevices: defaultPlan?.maxDevices || 2,
-          maxUsers: defaultPlan?.maxUsers || 5
-        },
-        include: { plan: true }
-      });
+      return {
+        hasLicense: false,
+        license: null,
+        planCode: null,
+        daysRemaining: 0,
+        graceDaysRemaining: 0,
+        isGracePeriod: false,
+        offlineEntitlement: null
+      };
     }
 
     const now = new Date();
@@ -159,44 +142,45 @@ export class SectorsService {
       throw new BadRequestException('Invalid license key format. Keys must start with PH7-');
     }
 
-    const defaultPlan = (await this.prisma.subscriptionPlan.findFirst({
-      where: { targetBusinessType: tenant.businessType }
-    })) || (await this.prisma.subscriptionPlan.findFirst());
-
-    const signature = crypto.createHmac('sha256', MASTER_SIGNING_SECRET).update(cleanKey).digest('hex');
-
-    const updatedLicense = await this.prisma.license.upsert({
+    const registeredLicense = await this.prisma.license.findUnique({
       where: { licenseKey: cleanKey },
-      update: {
+      include: { plan: true }
+    });
+    if (!registeredLicense) {
+      throw new ForbiddenException('INVALID_LICENSE_KEY: License key was not issued by CODESSEVEN Licensing Authority.');
+    }
+    if (registeredLicense.tenantId !== tenant.id) {
+      throw new ForbiddenException('LICENSE_KEY_TENANT_MISMATCH: This license key is registered to a different business account.');
+    }
+    if (registeredLicense.status === 'REVOKED' || registeredLicense.status === 'SUSPENDED') {
+      throw new ForbiddenException(`LICENSE_${registeredLicense.status}: This license key has been ${registeredLicense.status.toLowerCase()} by administration.`);
+    }
+    if (new Date() > new Date(registeredLicense.graceEndDate)) {
+      throw new ForbiddenException('LICENSE_EXPIRED: This license key has expired. Please renew your subscription plan.');
+    }
+    if (registeredLicense.keySignature && !verifyLicenseKeySignature(cleanKey, registeredLicense.keySignature)) {
+      throw new ForbiddenException('LICENSE_TAMPERED: Cryptographic license signature check failed.');
+    }
+
+    const updatedLicense = await this.prisma.license.update({
+      where: { id: registeredLicense.id },
+      data: {
         status: 'ACTIVE',
-        activationDate: new Date(),
-        expiryDate: new Date(Date.now() + 365 * 86400000),
-        graceEndDate: new Date(Date.now() + 372 * 86400000)
-      },
-      create: {
-        licenseId: `LIC-${Date.now().toString().slice(-6)}`,
-        licenseKey: cleanKey,
-        keySignature: signature,
-        tenantId: tenant.id,
-        planId: defaultPlan!.id,
-        businessType: tenant.businessType,
-        status: 'ACTIVE',
-        activationDate: new Date(),
-        expiryDate: new Date(Date.now() + 365 * 86400000),
-        graceEndDate: new Date(Date.now() + 372 * 86400000),
-        gracePeriodDays: 7,
-        maxBranches: defaultPlan?.maxBranches || 3,
-        maxDevices: defaultPlan?.maxDevices || 5,
-        maxUsers: defaultPlan?.maxUsers || 10
+        activationDate: registeredLicense.activationDate || new Date()
       },
       include: { plan: true }
+    });
+
+    await this.prisma.tenant.update({
+      where: { id: tenant.id },
+      data: { status: TenantStatus.ACTIVE }
     });
 
     const offlineEntitlement = this.generateOfflineToken(updatedLicense, tenant, tenant.pharmacyProfile);
 
     return {
       success: true,
-      message: 'License key activated successfully for 365 days!',
+      message: 'Verified license key activated successfully!',
       license: updatedLicense,
       offlineEntitlement
     };
@@ -209,16 +193,23 @@ export class SectorsService {
     });
     if (!tenant) throw new NotFoundException('Tenant not found');
 
+    const priorLicenseCount = await this.prisma.license.count({
+      where: { tenantId: tenant.id }
+    });
+    if (priorLicenseCount > 0) {
+      throw new ForbiddenException('TRIAL_ALREADY_CONSUMED: An evaluation trial or license was already issued for this store.');
+    }
+
     const defaultPlan = (await this.prisma.subscriptionPlan.findFirst({
       where: { targetBusinessType: tenant.businessType }
     })) || (await this.prisma.subscriptionPlan.findFirst());
 
-    const trialKey = `PH7-TRIAL-${Date.now().toString().slice(-6)}`;
-    const signature = crypto.createHmac('sha256', MASTER_SIGNING_SECRET).update(trialKey).digest('hex');
+    const trialKey = `PH7-TRIAL-${generateSecureRandomToken(3)}`;
+    const signature = signLicenseKeySignature(trialKey);
 
     const license = await this.prisma.license.create({
       data: {
-        licenseId: `LIC-TR-${Date.now().toString().slice(-4)}`,
+        licenseId: `LIC-TR-${generateSecureRandomToken(2)}`,
         licenseKey: trialKey,
         keySignature: signature,
         tenantId: tenant.id,
@@ -226,7 +217,7 @@ export class SectorsService {
         businessType: tenant.businessType,
         status: 'ACTIVE',
         activationDate: new Date(),
-        expiryDate: new Date(Date.now() + 14 * 86400000), // 14-day trial
+        expiryDate: new Date(Date.now() + 14 * 86400000),
         graceEndDate: new Date(Date.now() + 17 * 86400000),
         gracePeriodDays: 3,
         maxBranches: 1,
@@ -278,7 +269,7 @@ export class SectorsService {
       currency: 'INR',
       tenantId: tenant.tenantCode
     });
-    const gatewaySignature = crypto.createHmac('sha256', MASTER_SIGNING_SECRET).update(rawPayload).digest('hex');
+    const gatewaySignature = crypto.createHmac('sha256', getLicenseSecret()).update(rawPayload).digest('hex');
 
     return {
       success: true,
@@ -294,13 +285,16 @@ export class SectorsService {
         amount: Number(plan.priceInr),
         currency: 'INR',
         signature: gatewaySignature,
-        keyId: 'rzp_live_CODESSEVEN_PHARMASEVEN'
+        keyId: process.env.PAYMENT_GATEWAY_KEY_ID || 'rzp_live_CODESSEVEN_PHARMASEVEN'
       }
     };
   }
 
   async handlePaymentWebhook(body: any, incomingSignature?: string) {
-    const { orderId, tenantId, planId, paymentMode = 'UPI', bankRef, isSimulatedVerified } = body;
+    const { orderId, tenantId, planId, paymentMode = 'UPI', bankRef, isSimulatedVerified } = body || {};
+    if (!tenantId || !orderId) {
+      throw new BadRequestException('MISSING_FIELDS: orderId and tenantId are required.');
+    }
 
     const tenant = await this.prisma.tenant.findFirst({
       where: this.tenantWhere(tenantId),
@@ -313,38 +307,40 @@ export class SectorsService {
       where: isPlanUuid ? { id: planId } : { planCode: planId }
     })) || (await this.prisma.subscriptionPlan.findFirst());
 
-    // Verify HMAC signature unless simulated demo
-    if (!isSimulatedVerified && incomingSignature) {
-      const rawPayload = JSON.stringify({
-        orderId,
-        amount: plan ? Number(plan.priceInr) : 12999,
-        currency: 'INR',
-        tenantId
-      });
-      const expected = crypto.createHmac('sha256', MASTER_SIGNING_SECRET).update(rawPayload).digest('hex');
-      if (expected !== incomingSignature) {
-        throw new BadRequestException('INVALID_WEBHOOK_SIGNATURE: Webhook signature verification failed');
-      }
+    const rawPayload = JSON.stringify({
+      orderId,
+      amount: plan ? Number(plan.priceInr) : 12999,
+      currency: 'INR',
+      tenantId
+    });
+    const expected = crypto.createHmac('sha256', getLicenseSecret()).update(rawPayload).digest('hex');
+    const provided = String(incomingSignature || '').trim();
+    const validSig =
+      provided.length === expected.length &&
+      crypto.timingSafeEqual(Buffer.from(provided, 'utf8'), Buffer.from(expected, 'utf8'));
+
+    if (!validSig && (isProductionRuntime() || isSimulatedVerified !== true)) {
+      throw new ForbiddenException('INVALID_WEBHOOK_SIGNATURE: Webhook HMAC signature verification failed.');
     }
 
     // Record success payment
     const payment = await this.prisma.payment.create({
       data: {
-        paymentReference: `PAY-WH-${Date.now().toString().slice(-6)}`,
+        paymentReference: `PAY-WH-${generateSecureRandomToken(3)}`,
         tenantId: tenant.id,
         planId: plan?.id,
         amount: plan?.priceInr || 12999,
         currency: 'INR',
         paymentMode,
         paymentStatus: 'SUCCESS',
-        bankReferenceNumber: bankRef || `BANK-${Date.now().toString().slice(-6)}`,
+        bankReferenceNumber: bankRef || `BANK-${generateSecureRandomToken(3)}`,
         verifiedAt: new Date()
       }
     });
 
     // Extend or provision active license
-    const newLicKey = `PH7-${(plan?.targetBusinessType || tenant.businessType).slice(0, 3)}-${Date.now().toString().slice(-6)}`;
-    const sig = crypto.createHmac('sha256', MASTER_SIGNING_SECRET).update(newLicKey).digest('hex');
+    const newLicKey = `PH7-${(plan?.targetBusinessType || tenant.businessType).slice(0, 3)}-${generateSecureRandomToken(2)}-${generateSecureRandomToken(2)}`;
+    const sig = signLicenseKeySignature(newLicKey);
 
     const license = await this.prisma.license.create({
       data: {
@@ -569,7 +565,7 @@ export class SectorsService {
     const hex1 = Math.random().toString(36).substring(2, 6).toUpperCase();
     const hex2 = Math.random().toString(36).substring(2, 6).toUpperCase();
     const licenseKey = `PH7-${sectorPrefix}-${hex1}-${hex2}`;
-    const sig = crypto.createHmac('sha256', MASTER_SIGNING_SECRET).update(licenseKey).digest('hex');
+    const sig = signLicenseKeySignature(licenseKey);
 
     const now = new Date();
     const expiryDate = new Date(now.getTime() + durationDays * 86400000);
@@ -767,10 +763,16 @@ export class SectorsService {
 
     const now = new Date();
     const isExpired = now > license.graceEndDate;
+    const tenantBlocked =
+      license.tenant.status === 'SUSPENDED' ||
+      license.tenant.status === 'REVOKED' ||
+      license.tenant.status === 'TERMINATED';
+    const isSignatureValid = !license.keySignature || verifyLicenseKeySignature(license.licenseKey, license.keySignature);
+    const isValid = !isExpired && !tenantBlocked && isSignatureValid && license.status === 'ACTIVE';
 
     return {
-      isValid: !isExpired && license.status === 'ACTIVE',
-      status: isExpired ? 'EXPIRED' : license.status,
+      isValid,
+      status: tenantBlocked ? license.tenant.status : (isExpired ? 'EXPIRED' : (!isSignatureValid ? 'TAMPERED' : license.status)),
       licenseKey: license.licenseKey,
       storeName: license.tenant.businessName,
       ownerName: license.tenant.ownerName,
@@ -782,7 +784,11 @@ export class SectorsService {
       expiryDate: license.expiryDate,
       graceEndDate: license.graceEndDate,
       authoritySeal: 'VERIFIED_BY_CODESSEVEN_PLATFORM_AUTHORITY',
-      message: isExpired ? 'License validity has expired' : 'Official Authorized PHARMA SEVEN Cloud License'
+      message: isValid
+        ? 'Official Authorized PHARMA SEVEN Cloud License'
+        : tenantBlocked
+          ? `Account is currently ${license.tenant.status.toLowerCase()}`
+          : 'License validity has expired or is inactive'
     };
   }
 
@@ -893,17 +899,39 @@ export class SectorsService {
     });
     if (!targetTenant) throw new NotFoundException(`Target business ${targetTenantCode} not found`);
 
+    // Verify user authorization on targetTenant (unless SUPER_ADMIN)
+    const userId = userPayload.userId || userPayload.id;
+    const isSuper = userPayload.role === 'SUPER_ADMIN' || userPayload.role === 'SUB_ADMIN';
+    if (!isSuper) {
+      const userInDb = userId
+        ? await this.prisma.user.findUnique({ where: { id: userId } })
+        : await this.prisma.user.findFirst({ where: { email: String(userPayload.email || '').toLowerCase() } });
+      if (!userInDb || !userInDb.isActive) {
+        throw new ForbiddenException('User session is inactive.');
+      }
+      const isDirect = userInDb.tenantId === targetTenant.id;
+      const isSameOrg = Boolean(userInDb.organizationId && targetTenant.organizationId && userInDb.organizationId === targetTenant.organizationId);
+      const membership = isDirect || isSameOrg
+        ? true
+        : Boolean(await this.prisma.businessMember.findFirst({
+            where: { userId: userInDb.id, tenantId: targetTenant.id, isActive: true }
+          }));
+      if (!membership) {
+        throw new ForbiddenException(`FORBIDDEN_BUSINESS_SWITCH: You do not belong to business ${targetTenantCode}.`);
+      }
+    }
+
     // Generate fresh JWT token with target tenant context
     const token = jwt.sign(
       {
-        userId: userPayload.userId || userPayload.id,
+        userId,
         email: userPayload.email,
         role: userPayload.role || 'Owner',
         tenantId: targetTenant.tenantCode,
         tenantDbId: targetTenant.id,
         businessType: targetTenant.businessType
       },
-      JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: '7d' }
     );
 
@@ -1474,7 +1502,7 @@ export class SectorsService {
     const isTrial = dto.isTrial ?? false;
     const durationDays = isTrial ? 7 : (dto.billingCycle === 'MONTHLY' ? 30 : dto.billingCycle === 'QUARTERLY' ? 90 : 365);
     const licKey = `PH7-${typePrefix}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const signature = crypto.createHmac('sha256', MASTER_SIGNING_SECRET).update(licKey).digest('hex');
+    const signature = signLicenseKeySignature(licKey);
 
     if (defaultPlan) {
       await this.prisma.license.create({
@@ -1562,7 +1590,7 @@ export class SectorsService {
         tenantDbId: newTenant.id,
         businessType: newTenant.businessType
       },
-      JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: '7d' }
     );
 
@@ -1584,6 +1612,7 @@ export class SectorsService {
 
   async interBusinessTransfer(userPayload: any, dto: any) {
     const userEmail = (userPayload.email || '').toLowerCase();
+    const userId = userPayload.userId || userPayload.id;
     const { sourceTenantCode, targetTenantCode, batchNumber, medicineName, quantity, notes } = dto;
 
     if (!sourceTenantCode || !targetTenantCode) {
@@ -1610,133 +1639,169 @@ export class SectorsService {
       throw new NotFoundException('Source or destination business workspace not found.');
     }
 
-    // Locate source batch
-    let sourceBatch = await this.prisma.batch.findFirst({
-      where: {
-        tenantId: sourceTenant.id,
-        batchNumber: batchNumber
-      },
-      include: { medicine: true }
-    });
+    // Verify caller owns or is member of BOTH source and target workspaces
+    if (userPayload.role !== 'SUPER_ADMIN') {
+      const callerUser = userId
+        ? await this.prisma.user.findUnique({ where: { id: userId } })
+        : await this.prisma.user.findFirst({ where: { email: userEmail } });
+      if (!callerUser || !callerUser.isActive) {
+        throw new ForbiddenException('Inactive or unverified user.');
+      }
+      const checkOwnership = async (t: any) => {
+        if (callerUser.tenantId === t.id) return true;
+        if (callerUser.organizationId && t.organizationId && callerUser.organizationId === t.organizationId) return true;
+        const m = await this.prisma.businessMember.findFirst({ where: { userId: callerUser.id, tenantId: t.id, isActive: true } });
+        return Boolean(m);
+      };
+      if (!(await checkOwnership(sourceTenant)) || !(await checkOwnership(targetTenant))) {
+        throw new ForbiddenException('FORBIDDEN_INTER_TENANT_TRANSFER: Caller must belong to both source and destination workspaces.');
+      }
+    }
 
-    if (!sourceBatch && medicineName) {
-      const med = await this.prisma.medicine.findFirst({
-        where: {
+    // Execute full stock transfer atomically inside a Prisma $transaction
+    const stnNumber = `STN-${new Date().getFullYear()}-${generateSecureRandomToken(3)}`;
+    const txResult = await this.prisma.$transaction(async (tx) => {
+      let sourceBatch = await tx.batch.findFirst({
+        where: { tenantId: sourceTenant.id, batchNumber },
+        include: { medicine: true }
+      });
+
+      if (!sourceBatch && medicineName) {
+        const med = await tx.medicine.findFirst({
+          where: { tenantId: sourceTenant.id, name: { contains: medicineName, mode: 'insensitive' } },
+          include: { batches: true }
+        });
+        if (med && med.batches.length > 0) {
+          sourceBatch = med.batches[0] as any;
+          (sourceBatch as any).medicine = med;
+        }
+      }
+
+      if (!sourceBatch) {
+        throw new NotFoundException(`Batch '${batchNumber}' or medicine '${medicineName}' not found in source workspace.`);
+      }
+
+      // Atomic conditional stock decrement prevents negative inventory under concurrency
+      const decRes = await tx.batch.updateMany({
+        where: { id: sourceBatch.id, quantity: { gte: transferQty } },
+        data: { quantity: { decrement: transferQty } }
+      });
+      if (decRes.count === 0) {
+        throw new BadRequestException(`Insufficient stock in ${sourceTenant.businessName}. Available: ${sourceBatch.quantity}, Requested: ${transferQty}`);
+      }
+
+      const medName = sourceBatch.medicine?.name || medicineName || 'Transferred Medicine';
+      let targetMed = await tx.medicine.findFirst({
+        where: { tenantId: targetTenant.id, name: { equals: medName, mode: 'insensitive' } }
+      });
+
+      if (!targetMed) {
+        targetMed = await tx.medicine.create({
+          data: {
+            tenantId: targetTenant.id,
+            name: medName,
+            genericName: sourceBatch.medicine?.genericName || '',
+            brand: sourceBatch.medicine?.brand || 'Transferred',
+            manufacturer: sourceBatch.medicine?.manufacturer || 'PharmaSeven Supply',
+            composition: sourceBatch.medicine?.composition || '',
+            category: sourceBatch.medicine?.category || 'General',
+            hsnCode: sourceBatch.medicine?.hsnCode || '3004',
+            gstRate: sourceBatch.medicine?.gstRate || 12.0,
+            mrp: sourceBatch.medicine?.mrp || sourceBatch.mrp || 100,
+            purchasePrice: sourceBatch.medicine?.purchasePrice || sourceBatch.purchasePrice || 80,
+            sellingPrice: sourceBatch.medicine?.sellingPrice || sourceBatch.mrp || 100
+          }
+        });
+      }
+
+      const targetBranch = targetTenant.branches[0];
+      const existingTargetBatch = await tx.batch.findFirst({
+        where: { tenantId: targetTenant.id, medicineId: targetMed.id, batchNumber: sourceBatch.batchNumber }
+      });
+
+      if (existingTargetBatch) {
+        await tx.batch.update({
+          where: { id: existingTargetBatch.id },
+          data: { quantity: { increment: transferQty } }
+        });
+      } else {
+        await tx.batch.create({
+          data: {
+            tenantId: targetTenant.id,
+            branchId: targetBranch?.id,
+            medicineId: targetMed.id,
+            batchNumber: sourceBatch.batchNumber,
+            mfgDate: sourceBatch.mfgDate || new Date(),
+            expiryDate: sourceBatch.expiryDate || new Date(Date.now() + 365 * 24 * 3600 * 1000),
+            quantity: transferQty,
+            purchasePrice: sourceBatch.purchasePrice || 80,
+            mrp: sourceBatch.mrp || 100,
+            status: 'Safe'
+          }
+        });
+      }
+
+      const remainingSourceStock = Math.max(0, sourceBatch.quantity - transferQty);
+      await tx.stockLedger.create({
+        data: {
           tenantId: sourceTenant.id,
-          name: { contains: medicineName, mode: 'insensitive' }
-        },
-        include: { batches: true }
-      });
-      if (med && med.batches.length > 0) {
-        sourceBatch = med.batches[0] as any;
-        (sourceBatch as any).medicine = med;
-      }
-    }
-
-    if (!sourceBatch) {
-      throw new NotFoundException(`Batch '${batchNumber}' or medicine '${medicineName}' not found in source workspace.`);
-    }
-
-    if (sourceBatch.quantity < transferQty) {
-      throw new BadRequestException(`Insufficient stock in ${sourceTenant.businessName}. Available: ${sourceBatch.quantity}, Requested: ${transferQty}`);
-    }
-
-    // 1. Decrement source batch
-    await this.prisma.batch.update({
-      where: { id: sourceBatch.id },
-      data: { quantity: sourceBatch.quantity - transferQty }
-    });
-
-    // 2. Locate or create destination medicine
-    const medName = sourceBatch.medicine?.name || medicineName || 'Transferred Medicine';
-    let targetMed = await this.prisma.medicine.findFirst({
-      where: {
-        tenantId: targetTenant.id,
-        name: { equals: medName, mode: 'insensitive' }
-      }
-    });
-
-    if (!targetMed) {
-      targetMed = await this.prisma.medicine.create({
-        data: {
-          tenantId: targetTenant.id,
-          name: medName,
-          genericName: sourceBatch.medicine?.genericName || '',
-          brand: sourceBatch.medicine?.brand || 'Transferred',
-          manufacturer: sourceBatch.medicine?.manufacturer || 'PharmaSeven Supply',
-          composition: sourceBatch.medicine?.composition || '',
-          category: sourceBatch.medicine?.category || 'General',
-          hsnCode: sourceBatch.medicine?.hsnCode || '3004',
-          gstRate: sourceBatch.medicine?.gstRate || 12.0,
-          mrp: sourceBatch.medicine?.mrp || sourceBatch.mrp || 100,
-          purchasePrice: sourceBatch.medicine?.purchasePrice || sourceBatch.purchasePrice || 80,
-          sellingPrice: sourceBatch.medicine?.sellingPrice || sourceBatch.mrp || 100
-        }
-      });
-    }
-
-    // 3. Upsert destination batch
-    const targetBranch = targetTenant.branches[0];
-    const existingTargetBatch = await this.prisma.batch.findFirst({
-      where: {
-        tenantId: targetTenant.id,
-        medicineId: targetMed.id,
-        batchNumber: sourceBatch.batchNumber
-      }
-    });
-
-    if (existingTargetBatch) {
-      await this.prisma.batch.update({
-        where: { id: existingTargetBatch.id },
-        data: { quantity: existingTargetBatch.quantity + transferQty }
-      });
-    } else {
-      await this.prisma.batch.create({
-        data: {
-          tenantId: targetTenant.id,
-          branchId: targetBranch?.id,
-          medicineId: targetMed.id,
+          medicineId: sourceBatch.medicineId,
+          movementType: 'TRANSFER_OUT',
+          medicineName: medName,
           batchNumber: sourceBatch.batchNumber,
-          mfgDate: sourceBatch.mfgDate || new Date(),
-          expiryDate: sourceBatch.expiryDate || new Date(Date.now() + 365 * 24 * 3600 * 1000),
-          quantity: transferQty,
-          purchasePrice: sourceBatch.purchasePrice || 80,
-          mrp: sourceBatch.mrp || 100,
-          status: 'Safe'
+          quantity: -transferQty,
+          balanceAfter: remainingSourceStock,
+          referenceType: 'INTER_BUSINESS_TRANSFER',
+          referenceNumber: stnNumber,
+          performedBy: userEmail || 'Owner',
+          notes: `Inter-business transfer to ${targetTenant.tenantCode}`
         }
       });
-    }
-
-    // 4. Generate STN Document Reference
-    const stnNumber = `STN-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
-
-    // 5. Audit Log Entry
-    await this.prisma.auditLog.create({
-      data: {
-        tenantId: sourceTenant.id,
-        actorEmail: userEmail || 'system@pharmaseven.com',
-        actorType: 'OWNER',
-        action: 'INTER_BUSINESS_STOCK_TRANSFER',
-        module: 'INTER_BUSINESS_LOGISTICS',
-        details: {
-          transferNumber: stnNumber,
-          sourceTenantCode: sourceTenant.tenantCode,
-          sourceBusinessName: sourceTenant.businessName,
-          targetTenantCode: targetTenant.tenantCode,
-          targetBusinessName: targetTenant.businessName,
+      await tx.stockLedger.create({
+        data: {
+          tenantId: targetTenant.id,
+          medicineId: targetMed.id,
+          movementType: 'TRANSFER_IN',
           medicineName: medName,
           batchNumber: sourceBatch.batchNumber,
           quantity: transferQty,
-          remainingSourceStock: sourceBatch.quantity - transferQty,
-          notes: notes || 'Direct Inter-Business Stock Transfer',
-          transferDate: new Date().toISOString()
+          balanceAfter: (existingTargetBatch?.quantity || 0) + transferQty,
+          referenceType: 'INTER_BUSINESS_TRANSFER',
+          referenceNumber: stnNumber,
+          performedBy: userEmail || 'Owner',
+          notes: `Inter-business receipt from ${sourceTenant.tenantCode}`
         }
-      }
+      });
+
+      await tx.auditLog.create({
+        data: {
+          tenantId: sourceTenant.id,
+          actorEmail: userEmail || 'owner@pharmaseven.com',
+          actorType: 'OWNER',
+          action: 'INTER_BUSINESS_STOCK_TRANSFER',
+          module: 'INTER_BUSINESS_LOGISTICS',
+          details: {
+            transferNumber: stnNumber,
+            sourceTenantCode: sourceTenant.tenantCode,
+            sourceBusinessName: sourceTenant.businessName,
+            targetTenantCode: targetTenant.tenantCode,
+            targetBusinessName: targetTenant.businessName,
+            medicineName: medName,
+            batchNumber: sourceBatch.batchNumber,
+            quantity: transferQty,
+            remainingSourceStock,
+            notes: notes || 'Direct Inter-Business Stock Transfer',
+            transferDate: new Date().toISOString()
+          }
+        }
+      });
+
+      return { medName, batchNumber: sourceBatch.batchNumber, remainingSourceStock };
     });
 
     return {
       success: true,
-      message: `Successfully transferred ${transferQty} units of ${medName} (${sourceBatch.batchNumber}) from ${sourceTenant.businessName} to ${targetTenant.businessName}.`,
+      message: `Successfully transferred ${transferQty} units of ${txResult.medName} (${txResult.batchNumber}) from ${sourceTenant.businessName} to ${targetTenant.businessName}.`,
       stnNumber,
       transferDetails: {
         stnNumber,
@@ -1744,30 +1809,39 @@ export class SectorsService {
         sourceTenantCode: sourceTenant.tenantCode,
         targetBusiness: targetTenant.businessName,
         targetTenantCode: targetTenant.tenantCode,
-        medicineName: medName,
-        batchNumber: sourceBatch.batchNumber,
+        medicineName: txResult.medName,
+        batchNumber: txResult.batchNumber,
         quantity: transferQty,
-        remainingSourceStock: sourceBatch.quantity - transferQty,
+        remainingSourceStock: txResult.remainingSourceStock,
         transferDate: new Date().toISOString()
       }
     };
   }
 
   async getInterBusinessTransfers(userPayload: any) {
+    const tenantCode = userPayload.tenantId;
+    const tenantDbId = userPayload.tenantDbId;
     const logs = await this.prisma.auditLog.findMany({
       where: {
-        action: 'INTER_BUSINESS_STOCK_TRANSFER'
+        action: 'INTER_BUSINESS_STOCK_TRANSFER',
+        ...(tenantDbId ? { tenantId: tenantDbId } : {})
       },
       orderBy: { createdAt: 'desc' },
       take: 50
     });
 
-    return logs.map(l => ({
-      id: l.id,
-      createdAt: l.createdAt,
-      actorEmail: l.actorEmail,
-      details: l.details
-    }));
+    return logs
+      .filter((l: any) => {
+        if (!tenantCode) return true;
+        const d = l.details || {};
+        return l.tenantId === tenantDbId || d.sourceTenantCode === tenantCode || d.targetTenantCode === tenantCode;
+      })
+      .map(l => ({
+        id: l.id,
+        createdAt: l.createdAt,
+        actorEmail: l.actorEmail,
+        details: l.details
+      }));
   }
 
   async getBatchesForTransfer(tenantCode: string) {

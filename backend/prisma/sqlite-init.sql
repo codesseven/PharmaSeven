@@ -1,4 +1,4 @@
--- CreateTable
+﻿-- CreateTable
 CREATE TABLE "SuperAdmin" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "email" TEXT NOT NULL,
@@ -1104,6 +1104,180 @@ CREATE TABLE "GstFilingRecord" (
     CONSTRAINT "GstFilingRecord_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
+-- CreateTable
+CREATE TABLE "AIAgentConfiguration" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "scopeKey" TEXT NOT NULL DEFAULT 'GLOBAL',
+    "aiEnabled" BOOLEAN NOT NULL DEFAULT true,
+    "activeProvider" TEXT NOT NULL DEFAULT 'openai',
+    "activeModel" TEXT NOT NULL DEFAULT 'gpt-4o-mini',
+    "fallbackProvidersJson" JSONB NOT NULL DEFAULT ["claude","gemini","gateway"],
+    "systemPrompt" TEXT,
+    "defaultLanguage" TEXT NOT NULL DEFAULT 'en',
+    "voiceEnabled" BOOLEAN NOT NULL DEFAULT true,
+    "streamingEnabled" BOOLEAN NOT NULL DEFAULT true,
+    "attachmentsEnabled" BOOLEAN NOT NULL DEFAULT true,
+    "rateLimitPerMinute" INTEGER NOT NULL DEFAULT 20,
+    "dailyTokenCapPerTenant" INTEGER NOT NULL DEFAULT 250000,
+    "rolePermissionsJson" JSONB NOT NULL DEFAULT {},
+    "updatedBy" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL
+);
+
+-- CreateTable
+CREATE TABLE "AIConversation" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "tenantId" TEXT,
+    "userId" TEXT,
+    "ownerEmail" TEXT,
+    "title" TEXT NOT NULL DEFAULT 'New AI Support Chat',
+    "businessType" TEXT,
+    "isPinned" BOOLEAN NOT NULL DEFAULT false,
+    "isArchived" BOOLEAN NOT NULL DEFAULT false,
+    "lastMessageAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "AIConversation_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "AIConversation_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "AIMessage" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "conversationId" TEXT NOT NULL,
+    "userId" TEXT,
+    "role" TEXT NOT NULL,
+    "content" TEXT NOT NULL,
+    "language" TEXT NOT NULL DEFAULT 'en',
+    "provider" TEXT,
+    "model" TEXT,
+    "promptTokens" INTEGER NOT NULL DEFAULT 0,
+    "completionTokens" INTEGER NOT NULL DEFAULT 0,
+    "costUsd" REAL NOT NULL DEFAULT 0.000000,
+    "attachmentsJson" JSONB NOT NULL DEFAULT [],
+    "toolCallsJson" JSONB NOT NULL DEFAULT [],
+    "ragCitationsJson" JSONB NOT NULL DEFAULT [],
+    "isPartial" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "AIMessage_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "AIConversation" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "AIMessage_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "AIKnowledgeDocument" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "tenantId" TEXT,
+    "title" TEXT NOT NULL,
+    "moduleTag" TEXT NOT NULL,
+    "category" TEXT NOT NULL DEFAULT 'GENERAL',
+    "sourceType" TEXT NOT NULL DEFAULT 'MANUAL',
+    "visibility" TEXT NOT NULL DEFAULT 'TENANT_SAFE',
+    "content" TEXT NOT NULL,
+    "isApproved" BOOLEAN NOT NULL DEFAULT true,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "createdBy" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "AIKnowledgeDocument_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "AIKnowledgeChunk" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "documentId" TEXT NOT NULL,
+    "chunkIndex" INTEGER NOT NULL,
+    "content" TEXT NOT NULL,
+    "keywords" TEXT NOT NULL DEFAULT '',
+    "embeddingJson" JSONB,
+    "tokenEstimate" INTEGER NOT NULL DEFAULT 0,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "AIKnowledgeChunk_documentId_fkey" FOREIGN KEY ("documentId") REFERENCES "AIKnowledgeDocument" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "AISupportTicket" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "ticketNumber" TEXT NOT NULL,
+    "tenantId" TEXT,
+    "userId" TEXT,
+    "conversationId" TEXT,
+    "businessType" TEXT,
+    "contactName" TEXT,
+    "contactPhone" TEXT,
+    "contactEmail" TEXT,
+    "subject" TEXT NOT NULL,
+    "issueDescription" TEXT NOT NULL,
+    "conversationSummary" TEXT,
+    "errorDetails" TEXT,
+    "attachmentsJson" JSONB NOT NULL DEFAULT [],
+    "diagnosticsJson" JSONB NOT NULL DEFAULT {},
+    "priority" TEXT NOT NULL DEFAULT 'HIGH',
+    "status" TEXT NOT NULL DEFAULT 'OPEN',
+    "assignedAdminEmail" TEXT,
+    "resolutionHistory" JSONB NOT NULL DEFAULT [],
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "resolvedAt" DATETIME,
+    CONSTRAINT "AISupportTicket_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "AISupportTicket_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT "AISupportTicket_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "AIConversation" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "AIToolExecution" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "conversationId" TEXT,
+    "tenantId" TEXT,
+    "userId" TEXT,
+    "userRole" TEXT,
+    "toolName" TEXT NOT NULL,
+    "inputJson" JSONB NOT NULL DEFAULT {},
+    "outputSummary" TEXT NOT NULL,
+    "status" TEXT NOT NULL,
+    "durationMs" INTEGER NOT NULL DEFAULT 0,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "AIToolExecution_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "AIToolExecution_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "AIConversation" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "AIUsageLog" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "tenantId" TEXT,
+    "userId" TEXT,
+    "conversationId" TEXT,
+    "provider" TEXT NOT NULL,
+    "model" TEXT NOT NULL,
+    "promptTokens" INTEGER NOT NULL DEFAULT 0,
+    "completionTokens" INTEGER NOT NULL DEFAULT 0,
+    "totalTokens" INTEGER NOT NULL DEFAULT 0,
+    "estimatedCostUsd" REAL NOT NULL DEFAULT 0.000000,
+    "latencyMs" INTEGER NOT NULL DEFAULT 0,
+    "status" TEXT NOT NULL DEFAULT 'SUCCESS',
+    "errorMessage" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "AIUsageLog_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "AIUsageLog_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT "AIUsageLog_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "AIConversation" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "AIFeedback" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "tenantId" TEXT,
+    "userId" TEXT,
+    "conversationId" TEXT,
+    "messageId" TEXT NOT NULL,
+    "rating" TEXT NOT NULL,
+    "comment" TEXT,
+    "topic" TEXT,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "AIFeedback_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "AIFeedback_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT "AIFeedback_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "AIConversation" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT "AIFeedback_messageId_fkey" FOREIGN KEY ("messageId") REFERENCES "AIMessage" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
 -- CreateIndex
 CREATE UNIQUE INDEX "SuperAdmin_email_key" ON "SuperAdmin"("email");
 
@@ -1409,4 +1583,52 @@ CREATE UNIQUE INDEX "GstProfileConfig_tenantId_gstin_key" ON "GstProfileConfig"(
 
 -- CreateIndex
 CREATE INDEX "GstFilingRecord_tenantId_returnType_period_idx" ON "GstFilingRecord"("tenantId", "returnType", "period");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "AIAgentConfiguration_scopeKey_key" ON "AIAgentConfiguration"("scopeKey");
+
+-- CreateIndex
+CREATE INDEX "AIConversation_tenantId_userId_isArchived_lastMessageAt_idx" ON "AIConversation"("tenantId", "userId", "isArchived", "lastMessageAt");
+
+-- CreateIndex
+CREATE INDEX "AIConversation_ownerEmail_idx" ON "AIConversation"("ownerEmail");
+
+-- CreateIndex
+CREATE INDEX "AIMessage_conversationId_createdAt_idx" ON "AIMessage"("conversationId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "AIKnowledgeDocument_tenantId_moduleTag_isApproved_isActive_idx" ON "AIKnowledgeDocument"("tenantId", "moduleTag", "isApproved", "isActive");
+
+-- CreateIndex
+CREATE INDEX "AIKnowledgeChunk_documentId_idx" ON "AIKnowledgeChunk"("documentId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "AIKnowledgeChunk_documentId_chunkIndex_key" ON "AIKnowledgeChunk"("documentId", "chunkIndex");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "AISupportTicket_ticketNumber_key" ON "AISupportTicket"("ticketNumber");
+
+-- CreateIndex
+CREATE INDEX "AISupportTicket_tenantId_status_createdAt_idx" ON "AISupportTicket"("tenantId", "status", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "AISupportTicket_status_priority_idx" ON "AISupportTicket"("status", "priority");
+
+-- CreateIndex
+CREATE INDEX "AIToolExecution_tenantId_toolName_createdAt_idx" ON "AIToolExecution"("tenantId", "toolName", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "AIToolExecution_status_idx" ON "AIToolExecution"("status");
+
+-- CreateIndex
+CREATE INDEX "AIUsageLog_tenantId_createdAt_idx" ON "AIUsageLog"("tenantId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "AIUsageLog_status_createdAt_idx" ON "AIUsageLog"("status", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "AIFeedback_tenantId_rating_createdAt_idx" ON "AIFeedback"("tenantId", "rating", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "AIFeedback_messageId_idx" ON "AIFeedback"("messageId");
 

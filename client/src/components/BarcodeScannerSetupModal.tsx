@@ -14,15 +14,45 @@ import {
   RotateCcw,
   Sparkles,
   ShieldCheck,
-  Check
+  Check,
+  Usb,
+  Bluetooth,
+  Wifi,
+  RefreshCw
 } from 'lucide-react';
 import { posSound, type BarcodeSoundTone } from '../utils/audioAlerts';
+import { RealBarcodeSvg } from '../utils/barcodeGenerator';
+import {
+  useHardwareBarcodeScanner,
+  parseScannedBarcode,
+  findMedicineByScan,
+  connectSerialScanner,
+  disconnectSerialScanner,
+  subscribeSerialStatus,
+  connectHidScanner,
+  disconnectHidScanner,
+  subscribeHidStatus,
+  connectBluetoothBleScanner,
+  disconnectBluetoothBleScanner,
+  subscribeBleStatus,
+  subscribeScannerActivity,
+  autoConnectAllScanners,
+  useScannerConnectionStatus,
+  refreshScannerConnectionNow,
+  getSavedSerialBaudRate,
+  saveSerialBaudRate,
+  type ParsedBarcodePayload,
+  type SerialScannerStatus,
+  type HidScannerStatus,
+  type BleScannerStatus,
+  type ScannerActivitySnapshot
+} from '../utils/barcodeScanner';
 
 export interface ScannerConfig {
   autoAddCart: boolean;
   duplicateAction: 'increment' | 'keep';
   autoRefocus: boolean;
-  sensitivityMs: number; // 45, 70, 95
+  sensitivityMs: number; // 60, 160 (EVM EWLS-126 2D), 220
   soundTone: BarcodeSoundTone;
   soundVolume: number;
   autoAddEan13: boolean;
@@ -32,7 +62,7 @@ export const DEFAULT_SCANNER_CONFIG: ScannerConfig = {
   autoAddCart: true,
   duplicateAction: 'increment',
   autoRefocus: true,
-  sensitivityMs: 65,
+  sensitivityMs: 160,
   soundTone: 'chime',
   soundVolume: 0.4,
   autoAddEan13: true
@@ -68,15 +98,61 @@ export const BarcodeScannerSetupModal: React.FC<BarcodeScannerSetupModalProps> =
   // Live Test State
   const [testInput, setTestInput] = useState('');
   const [lastScannedCode, setLastScannedCode] = useState<string | null>(null);
+  const [parsedPreview, setParsedPreview] = useState<ParsedBarcodePayload | null>(null);
   const [scanMetrics, setScanMetrics] = useState<{
     charCount: number;
     durationMs: number;
     avgInterKeyMs: number;
     isHardwareGun: boolean;
+    suffix: string;
     timestamp: string;
   } | null>(null);
   const [matchedMedicine, setMatchedMedicine] = useState<any | null>(null);
+  const [serialStatus, setSerialStatus] = useState<SerialScannerStatus>({
+    supported: false,
+    connected: false,
+    portLabel: ''
+  });
+  const [hidStatus, setHidStatus] = useState<HidScannerStatus>({
+    supported: false,
+    connected: false,
+    deviceLabel: ''
+  });
+  const [bleStatus, setBleStatus] = useState<BleScannerStatus>({
+    supported: false,
+    connected: false,
+    deviceLabel: ''
+  });
+  const [scannerActivity, setScannerActivity] = useState<ScannerActivitySnapshot>({
+    lastTransport: null,
+    lastCode: '',
+    lastAvgGapMs: 0,
+    lastScanAt: '',
+    totalScans: 0
+  });
+  const [isAutoScanning, setIsAutoScanning] = useState(false);
+  const [serialBaudRate, setSerialBaudRate] = useState<number>(() => getSavedSerialBaudRate());
+  const scannerConn = useScannerConnectionStatus();
   const testInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const unsubSerial = subscribeSerialStatus(setSerialStatus);
+    const unsubHid = subscribeHidStatus(setHidStatus);
+    const unsubBle = subscribeBleStatus(setBleStatus);
+    const unsubAct = subscribeScannerActivity(setScannerActivity);
+    return () => {
+      unsubSerial();
+      unsubHid();
+      unsubBle();
+      unsubAct();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      void autoConnectAllScanners(serialBaudRate);
+    }
+  }, [isOpen, serialBaudRate]);
 
   useEffect(() => {
     setLocalConfig(config);
@@ -90,74 +166,70 @@ export const BarcodeScannerSetupModal: React.FC<BarcodeScannerSetupModalProps> =
     }
   }, [isOpen, activeTab]);
 
-  // Live test keyboard capture to measure real hardware scanner gun speed
-  const keyTimestampsRef = useRef<number[]>([]);
-  const handleTestKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    const now = Date.now();
+  const applyDiagnosticScan = (
+    parsed: ParsedBarcodePayload,
+    avgGap: number,
+    duration: number,
+    suffix: string
+  ) => {
+    setParsedPreview(parsed);
+    setLastScannedCode(parsed.primaryCode);
+    setScanMetrics({
+      charCount: parsed.raw.length,
+      durationMs: duration,
+      avgInterKeyMs: avgGap,
+      isHardwareGun: avgGap < 95 && parsed.raw.length >= 4,
+      suffix,
+      timestamp: new Date().toLocaleTimeString()
+    });
 
-    if (e.key === 'Enter') {
-      e.preventDefault();
+    const matched = findMedicineByScan(sampleMedicines, parsed);
+    setMatchedMedicine(matched || null);
+
+    if (matched) {
+      posSound.playBeepSuccess();
+    } else {
+      posSound.playBeepError();
+    }
+    setTestInput('');
+  };
+
+  // Universal 2D/1D Listener right inside Diagnostics Arena (handles Enter, Tab, IdleBurst, Serial & GS1 2D)
+  useHardwareBarcodeScanner({
+    enabled: isOpen && activeTab === 'test',
+    maxInterKeyMs: Math.max(localConfig.sensitivityMs || 160, 240),
+    idleFlushMs: 170,
+    onScan: (parsed, meta) => {
+      applyDiagnosticScan(parsed, meta.avgGapMs, meta.durationMs, meta.suffix);
+    }
+  });
+
+  // Fallback manual Enter/Tab handler on Test Input
+  const handleTestKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' || e.key === 'Tab') {
       const code = testInput.trim();
       if (!code) return;
-
-      const timestamps = keyTimestampsRef.current;
-      const count = timestamps.length;
-      let duration = 0;
-      let avgGap = 0;
-      let isGun = false;
-
-      if (count >= 2) {
-        duration = timestamps[count - 1] - timestamps[0];
-        avgGap = Math.round(duration / (count - 1));
-        // Real hardware barcode guns emit keystrokes at < 75ms intervals
-        isGun = avgGap < 75 && count >= 4;
-      } else {
-        // Fallback for fast single burst scan
-        isGun = true;
-        avgGap = 12;
-      }
-
-      setScanMetrics({
-        charCount: code.length,
-        durationMs: duration,
-        avgInterKeyMs: avgGap,
-        isHardwareGun: isGun,
-        timestamp: new Date().toLocaleTimeString()
-      });
-
-      setLastScannedCode(code);
-
-      // Check match in active inventory
-      const matched = sampleMedicines.find(m => m.barcode === code);
-      setMatchedMedicine(matched || null);
-
-      if (matched) {
-        posSound.playBeepSuccess();
-      } else {
-        posSound.playBeepError();
-      }
-
-      keyTimestampsRef.current = [];
-      setTestInput('');
-      return;
-    }
-
-    if (e.key.length === 1) {
-      keyTimestampsRef.current.push(now);
+      e.preventDefault();
+      e.stopPropagation();
+      const parsed = parseScannedBarcode(code);
+      applyDiagnosticScan(parsed, 14, 120, e.key);
     }
   };
 
   const handleSimulateScan = (code: string) => {
-    setLastScannedCode(code);
+    const parsed = parseScannedBarcode(code);
+    setParsedPreview(parsed);
+    setLastScannedCode(parsed.primaryCode);
     setScanMetrics({
       charCount: code.length,
       durationMs: 140,
       avgInterKeyMs: 11,
       isHardwareGun: true,
+      suffix: 'Enter',
       timestamp: new Date().toLocaleTimeString()
     });
 
-    const matched = sampleMedicines.find(m => m.barcode === code);
+    const matched = findMedicineByScan(sampleMedicines, parsed);
     setMatchedMedicine(matched || null);
     posSound.playBeepSuccess();
   };
@@ -213,8 +285,16 @@ export const BarcodeScannerSetupModal: React.FC<BarcodeScannerSetupModalProps> =
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="font-bold text-base">Barcode Scanner Setup &amp; Diagnostics</h3>
-                <span className="text-[10px] bg-emerald-500/30 text-emerald-300 border border-emerald-400/30 font-mono px-2 py-0.5 rounded font-black">
-                  100% REAL HARDWARE READY
+                <span
+                  className={`text-[10px] border font-mono px-2 py-0.5 rounded font-black ${
+                    scannerConn.connected
+                      ? 'bg-emerald-500/30 text-emerald-200 border-emerald-400/40'
+                      : 'bg-rose-500/30 text-rose-200 border-rose-400/40'
+                  }`}
+                >
+                  {scannerConn.connected
+                    ? `CONNECTED (${scannerConn.deviceCount})`
+                    : 'DISCONNECTED'}
                 </span>
               </div>
               <p className="text-xs text-teal-200/80">
@@ -270,7 +350,7 @@ export const BarcodeScannerSetupModal: React.FC<BarcodeScannerSetupModalProps> =
                     <span>Hardware Barcode Gun Live Testing Arena:</span>
                   </span>
                   <span className="text-[10px] bg-teal-200 text-teal-900 font-bold px-2 py-0.5 rounded">
-                    Laser / 2D Scanner Ready
+                    EVM EWLS-126 / 2D + 1D Gun Ready
                   </span>
                 </div>
 
@@ -278,11 +358,19 @@ export const BarcodeScannerSetupModal: React.FC<BarcodeScannerSetupModalProps> =
                   <Barcode className="w-5 h-5 text-teal-700 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     ref={testInputRef}
+                    data-barcode-input="true"
                     type="text"
                     value={testInput}
                     onChange={(e) => setTestInput(e.target.value)}
                     onKeyDown={handleTestKeyDown}
-                    placeholder="Aim handheld scanner gun at medicine box & pull trigger..."
+                    onPaste={(e) => {
+                      const pasted = e.clipboardData?.getData('text')?.trim();
+                      if (pasted && pasted.length >= 3) {
+                        e.preventDefault();
+                        applyDiagnosticScan(parseScannedBarcode(pasted), 4, 15, 'Enter');
+                      }
+                    }}
+                    placeholder="Aim EVM EWLS-126 2D gun at any medicine box / QR / barcode & pull trigger..."
                     className="w-full pl-11 pr-24 py-3 bg-white border-2 border-teal-400 rounded-xl text-sm font-mono text-slate-900 placeholder-teal-600/60 focus:outline-none focus:ring-2 focus:ring-[#008F91] shadow-inner"
                   />
                   <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-teal-700 font-mono bg-teal-100 px-2 py-1 rounded font-bold">
@@ -290,8 +378,182 @@ export const BarcodeScannerSetupModal: React.FC<BarcodeScannerSetupModalProps> =
                   </span>
                 </div>
                 <p className="text-[11px] text-teal-800">
-                  ⚡ <strong>Tip:</strong> Aim your handheld barcode scanner gun at any medicine box or test code and pull the trigger. Scan speed, barcode value, and verified medicine details will appear below.
+                  ⚡ <strong>Tip:</strong> Aim your EVM EWLS-126 2D gun at any medicine box or test code and pull the trigger. Scan speed, barcode value, and 2D Batch/Expiry details appear instantly below.
                 </p>
+
+                {/* Universal Auto-Connect Connectors: Wired USB, 2.4G Wireless, Bluetooth HID/SPP/BLE & HID-POS */}
+                <div className="pt-2.5 border-t border-teal-200/80 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-bold border ${
+                          scannerConn.connected
+                            ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                            : 'bg-rose-100 text-rose-800 border-rose-300'
+                        }`}
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-full ${
+                            scannerConn.connected ? 'bg-emerald-600 animate-pulse' : 'bg-rose-600'
+                          }`}
+                        />
+                        <Usb className="w-3 h-3" />
+                        <span>
+                          {scannerConn.connected
+                            ? `${scannerConn.label}`
+                            : 'No USB / Wireless / Bluetooth Scanner Connected'}
+                        </span>
+                      </span>
+                      {serialStatus.connected && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600 text-white font-bold">
+                          <Wifi className="w-3 h-3" />
+                          <span>COM: {serialStatus.portLabel} ({serialStatus.baudRate || serialBaudRate})</span>
+                        </span>
+                      )}
+                      {hidStatus.connected && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-600 text-white font-bold">
+                          <span>HID-POS: {hidStatus.deviceLabel}</span>
+                        </span>
+                      )}
+                      {bleStatus.connected && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-600 text-white font-bold">
+                          <Bluetooth className="w-3 h-3" />
+                          <span>BLE: {bleStatus.deviceLabel}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={isAutoScanning}
+                      onClick={async () => {
+                        setIsAutoScanning(true);
+                        try {
+                          await autoConnectAllScanners(serialBaudRate);
+                          await refreshScannerConnectionNow();
+                        } finally {
+                          setIsAutoScanning(false);
+                        }
+                      }}
+                      className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold cursor-pointer transition-colors flex items-center gap-1 shadow-2xs"
+                      title="Automatically scan and reconnect USB, Wireless, COM & HID-POS guns"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${isAutoScanning ? 'animate-spin' : ''}`} />
+                      <span>{isAutoScanning ? 'Detecting...' : 'Auto-Detect All Scanners'}</span>
+                    </button>
+                  </div>
+
+                  {scannerActivity.totalScans > 0 && (
+                    <div className="px-2.5 py-1.5 bg-emerald-50 border border-emerald-200 rounded-lg text-[10px] text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        ✓ <strong>Live Gun Signal Detected:</strong>{' '}
+                        {scannerActivity.lastTransport === 'HID_KEYBOARD'
+                          ? 'USB / Wireless / Bluetooth HID Keyboard'
+                          : scannerActivity.lastTransport === 'SERIAL_COM'
+                          ? 'USB / Bluetooth Serial COM'
+                          : scannerActivity.lastTransport === 'USB_HID_POS'
+                          ? 'USB HID-POS'
+                          : 'Bluetooth BLE'}
+                      </span>
+                      <span className="font-mono font-bold">
+                        {scannerActivity.lastAvgGapMs}ms/char • {scannerActivity.lastScanAt}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {serialStatus.supported && (
+                      <>
+                        {!serialStatus.connected && (
+                          <select
+                            value={serialBaudRate}
+                            onChange={(e) => {
+                              const b = Number(e.target.value);
+                              setSerialBaudRate(b);
+                              saveSerialBaudRate(b);
+                            }}
+                            className="px-1.5 py-1 bg-white border border-teal-300 rounded-lg text-[10px] font-bold text-teal-900 cursor-pointer"
+                            title="Baud Rate for USB COM / Bluetooth SPP 2D Gun"
+                          >
+                            <option value={9600}>9600 baud</option>
+                            <option value={115200}>115200 baud</option>
+                            <option value={38400}>38400 baud</option>
+                            <option value={57600}>57600 baud</option>
+                          </select>
+                        )}
+                        {serialStatus.connected ? (
+                          <button
+                            type="button"
+                            onClick={() => void disconnectSerialScanner()}
+                            className="px-2.5 py-1 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded-lg text-[10px] font-bold cursor-pointer transition-colors"
+                          >
+                            Disconnect COM
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void connectSerialScanner(serialBaudRate)}
+                            className="px-2.5 py-1 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-[10px] font-bold cursor-pointer transition-colors flex items-center gap-1"
+                            title="Pair USB Virtual COM or Bluetooth SPP COM scanner"
+                          >
+                            <Usb className="w-3 h-3" />
+                            <span>Pair USB / BT COM Port</span>
+                          </button>
+                        )}
+                      </>
+                    )}
+                    {hidStatus.supported && (
+                      hidStatus.connected ? (
+                        <button
+                          type="button"
+                          onClick={() => void disconnectHidScanner()}
+                          className="px-2.5 py-1 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded-lg text-[10px] font-bold cursor-pointer transition-colors"
+                        >
+                          Disconnect HID-POS
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void connectHidScanner()}
+                          className="px-2.5 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-[10px] font-bold cursor-pointer transition-colors flex items-center gap-1"
+                          title="Pair USB HID-POS 2D scanner (if not in Keyboard mode)"
+                        >
+                          <Usb className="w-3 h-3" />
+                          <span>Pair USB HID-POS</span>
+                        </button>
+                      )
+                    )}
+                    {bleStatus.supported && (
+                      bleStatus.connected ? (
+                        <button
+                          type="button"
+                          onClick={() => void disconnectBluetoothBleScanner()}
+                          className="px-2.5 py-1 bg-rose-100 hover:bg-rose-200 text-rose-800 rounded-lg text-[10px] font-bold cursor-pointer transition-colors"
+                        >
+                          Disconnect BLE
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void connectBluetoothBleScanner()}
+                          className="px-2.5 py-1 bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg text-[10px] font-bold cursor-pointer transition-colors flex items-center gap-1"
+                          title="Pair Bluetooth Low Energy (BLE GATT) 2D scanner"
+                        >
+                          <Bluetooth className="w-3 h-3" />
+                          <span>Pair Bluetooth BLE</span>
+                        </button>
+                      )
+                    )}
+                  </div>
+
+                  {(serialStatus.error || hidStatus.error || bleStatus.error) && (
+                    <div className="p-2 bg-amber-50 border border-amber-300 rounded-lg text-[10px] text-amber-900 font-semibold space-y-0.5">
+                      {serialStatus.error && <p>{serialStatus.error}</p>}
+                      {hidStatus.error && <p>{hidStatus.error}</p>}
+                      {bleStatus.error && <p>{bleStatus.error}</p>}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Real Hardware Detection Results */}
@@ -319,17 +581,19 @@ export const BarcodeScannerSetupModal: React.FC<BarcodeScannerSetupModalProps> =
                     </div>
 
                     <div className="p-2.5 bg-slate-800/80 rounded-xl border border-slate-700">
-                      <span className="text-[10px] text-slate-400 uppercase font-semibold block">Gun Type</span>
+                      <span className="text-[10px] text-slate-400 uppercase font-semibold block">Gun Type &amp; Suffix</span>
                       <span className="text-xs font-bold text-teal-300">
-                        {scanMetrics.isHardwareGun ? 'High-Speed USB/2.4G' : 'Keyboard Wedge'}
+                        {parsedPreview?.symbology || '1D'} • {scanMetrics.suffix}
                       </span>
                     </div>
 
                     <div className="p-2.5 bg-slate-800/80 rounded-xl border border-slate-700">
-                      <span className="text-[10px] text-slate-400 uppercase font-semibold block">Verification</span>
+                      <span className="text-[10px] text-slate-400 uppercase font-semibold block">2D Metadata</span>
                       <span className="text-xs font-bold text-emerald-400 flex items-center justify-center gap-1">
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>100% REAL</span>
+                        <span>
+                          {parsedPreview?.batchNumber ? `Batch: ${parsedPreview.batchNumber}` : '100% READY'}
+                        </span>
                       </span>
                     </div>
                   </div>
@@ -421,9 +685,9 @@ export const BarcodeScannerSetupModal: React.FC<BarcodeScannerSetupModalProps> =
                         <span className="font-bold text-teal-700">{item.price}</span>
                       </div>
 
-                      {/* Real SVG Barcode */}
-                      <div className="bg-white p-1 rounded border border-slate-100 flex items-center justify-center">
-                        {renderSvgBarcode(item.code)}
+                      {/* Real Scannable Code-128 Barcode */}
+                      <div className="bg-white p-1.5 rounded border border-slate-100 flex items-center justify-center">
+                        <RealBarcodeSvg code={item.code} height={44} barWidth={1.35} fontSize={10} />
                       </div>
 
                       <button
@@ -602,9 +866,9 @@ export const BarcodeScannerSetupModal: React.FC<BarcodeScannerSetupModalProps> =
                 </h4>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { ms: 45, label: 'Fast Laser (45ms)', desc: 'USB Wired Laser Gun' },
-                    { ms: 65, label: 'Standard (65ms)', desc: '2.4GHz Wireless / BT' },
-                    { ms: 95, label: 'High Compat (95ms)', desc: 'Slow BT / Tablets' }
+                    { ms: 60, label: 'Wired Laser (60ms)', desc: 'USB Cable 1D Gun' },
+                    { ms: 160, label: 'EVM EWLS-126 / 2D (160ms)', desc: 'Recommended: 2.4G Wireless & 2D QR' },
+                    { ms: 220, label: 'High Compat (220ms)', desc: 'Long GS1 DataMatrix / BT' }
                   ].map((s) => (
                     <button
                       key={s.ms}

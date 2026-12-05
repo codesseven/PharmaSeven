@@ -70,12 +70,15 @@ import {
   Pencil,
   MoreVertical,
   LayoutGrid,
-  Table2
+  Table2,
+  Bot
 } from 'lucide-react';
 import type { Tenant, License, SubscriptionPlan, RegisteredDevice, SaaSPayment, AuditLogEntry, MasterMedicine, PrescriptionCategory } from '../../types';
 import { SuperAdminGstReportsModule } from './SuperAdminGstReportsModule';
 import { CommandPalette } from '../common/CommandPalette';
 import { SaaSInvoiceModal } from '../modals/SaaSInvoiceModal';
+import { AiBrainConfigCard } from './AiBrainConfigCard';
+import { SuperAdminAiManagement } from './SuperAdminAiManagement';
 
 type AdvEntityKind =
   | 'tenant'
@@ -482,7 +485,7 @@ const AdvRowActions: React.FC<{
 
 export const SuperAdminPortal: React.FC = () => {
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'leaderboard' | 'allClients' | 'pharmacies' | 'distributors' | 'hospitals' | 'stockists' | 'manufacturing' | 'multiBusiness' | 'licenses' | 'plans' | 'devices' | 'payments' | 'accountsGst' | 'subadmins' | 'support' | 'audit' | 'system' | 'masterMedicines' | 'compliance' | 'syncMonitoring' | 'infrastructure' | 'apiIntegrations' | 'releases' | 'reportsExport' | 'trialApplications'
+    'overview' | 'leaderboard' | 'allClients' | 'pharmacies' | 'distributors' | 'hospitals' | 'stockists' | 'manufacturing' | 'multiBusiness' | 'licenses' | 'plans' | 'devices' | 'payments' | 'accountsGst' | 'subadmins' | 'support' | 'audit' | 'system' | 'masterMedicines' | 'compliance' | 'syncMonitoring' | 'infrastructure' | 'apiIntegrations' | 'aiManagement' | 'releases' | 'reportsExport' | 'trialApplications'
   >('overview');
   const [planSectorFilter, setPlanSectorFilter] = useState<string>('ALL');
 
@@ -1685,30 +1688,7 @@ export const SuperAdminPortal: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Auto-login root Super Admin if token not found
-  useEffect(() => {
-    if (!token || !isLoggedIn) {
-      const autoAuth = async () => {
-        try {
-          const res = await fetch('/api/super-admin/auth/login', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: 'admin@codesseven.com', password: 'Codesseven@2026' })
-          });
-          const data = await res.json();
-          if (data.success && data.token) {
-            setToken(data.token);
-            localStorage.setItem('superadmin_token', data.token);
-            setIsLoggedIn(true);
-          }
-        } catch (err) {
-          console.error('Auto login failed:', err);
-        }
-      };
-      autoAuth();
-    }
-  }, [token, isLoggedIn]);
-
+  // Enforce explicit Super Admin authentication (never auto-login root admin)
   useEffect(() => {
     if (isLoggedIn && token) {
       loadAllData();
@@ -1758,6 +1738,7 @@ export const SuperAdminPortal: React.FC = () => {
         { id: 'syncMonitoring', label: 'Offline Edge Sync Monitor', icon: HardDrive, badge: syncTelemetry?.summary?.onlineNodes || 0 },
         { id: 'infrastructure', label: 'Database & Infrastructure', icon: Database },
         { id: 'apiIntegrations', label: 'API & Webhooks Bridge', icon: Webhook, badge: integrationsList.length },
+        { id: 'aiManagement', label: 'Enterprise AI Management', icon: Bot, badge: 'RAG' },
         { id: 'releases', label: 'Software Release Center', icon: Download },
         { id: 'system', label: 'Platform Engine', icon: Settings },
       ]
@@ -6080,6 +6061,9 @@ export const SuperAdminPortal: React.FC = () => {
               </div>
             </div>
 
+            {/* AI Technical Support Brain Studio (Claude / ChatGPT / Gemini / Gateway) */}
+            <AiBrainConfigCard token={token} />
+
             {/* Integrations Table */}
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
               <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
@@ -6144,6 +6128,12 @@ export const SuperAdminPortal: React.FC = () => {
               </div>
             </div>
           </div>
+        )}
+
+        {/* TAB 19B: ENTERPRISE AI MANAGEMENT CONSOLE                           */}
+        {/* ==================================================================== */}
+        {activeTab === 'aiManagement' && token && (
+          <SuperAdminAiManagement token={token} />
         )}
 
         {/* ==================================================================== */}

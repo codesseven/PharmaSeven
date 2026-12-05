@@ -106,7 +106,12 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [isSyncing]);
 
   const getActiveTenantId = () => localStorage.getItem('tenant_id') || sessionStorage.getItem('tenant_id') || '';
-  const getAuthToken = () => localStorage.getItem('pharmaseven_token') || sessionStorage.getItem('pharmaseven_token') || '';
+  const getAuthToken = () =>
+    localStorage.getItem('auth_token') ||
+    sessionStorage.getItem('auth_token') ||
+    localStorage.getItem('pharmaseven_token') ||
+    sessionStorage.getItem('pharmaseven_token') ||
+    '';
 
   const refreshEmergencySnapshotFromCloud = async () => {
     if (!isDesktopElectron || simulatedOfflineState) return;

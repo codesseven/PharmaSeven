@@ -18,17 +18,27 @@ async function ensureDatabaseReady() {
     process.exit(1);
   }
 
-  runSync('npx prisma db push --skip-generate', backendDir);
+  if (process.env.USE_PRISMA_DB_PUSH === 'true') {
+    runSync('npx prisma db push --skip-generate', backendDir);
+  } else {
+    try {
+      runSync('npx prisma migrate deploy', backendDir);
+    } catch {
+      console.warn('[CLOUD-BOOT] prisma migrate deploy deferred/unbaselined; synchronizing schema via db push...');
+      runSync('npx prisma db push --skip-generate', backendDir);
+    }
+  }
 
   const { PrismaClient } = require(path.join(backendDir, 'node_modules', '@prisma/client'));
   const prisma = new PrismaClient();
   try {
     const tenantCount = await prisma.tenant.count();
-    if (tenantCount === 0) {
-      console.log('[CLOUD-BOOT] Empty cloud database detected. Seeding initial PHARMA SEVEN workspaces...');
+    const allowSeed = process.env.ENABLE_DEMO_SEED === 'true' || process.env.NODE_ENV !== 'production';
+    if (tenantCount === 0 && allowSeed) {
+      console.log('[CLOUD-BOOT] Empty database detected with seeding enabled. Seeding initial workspaces...');
       runSync('npx tsx prisma/seed.ts', backendDir);
     } else {
-      console.log(`[CLOUD-BOOT] Existing cloud database verified (${tenantCount} tenants). Skipping seed.`);
+      console.log(`[CLOUD-BOOT] Existing database verified (${tenantCount} tenants). Skipping demo seed.`);
     }
   } finally {
     await prisma.$disconnect();

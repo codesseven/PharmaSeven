@@ -33,6 +33,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { escapeHtml } from '../utils/securityHelpers';
 import { useBranch } from '../context/BranchContext';
 import { UpiQrCode } from '../components/common/UpiQrCode';
 import { DesktopGovernancePanel } from '../components/desktop/DesktopGovernancePanel';
@@ -203,17 +204,17 @@ export const SettingsPage: React.FC = () => {
     const win = window.open('', '_blank', 'width=380,height=480');
     if (win) {
       win.document.write(`
-        <html><head><title>Printer Test - ${thermalPaperSize}</title>
+        <html><head><title>Printer Test - ${escapeHtml(thermalPaperSize)}</title>
         <style>body{font-family:monospace;padding:14px;font-size:12px;max-width:${widthCss};margin:auto;}h2{text-align:center;margin:0 0 4px;}hr{border:none;border-top:1px dashed #333;margin:8px 0;}</style>
         </head><body>
-        <h2>${storeName || 'PHARMA SEVEN'}</h2>
-        <div style="text-align:center;">Counter Printer Test (${thermalPaperSize})</div>
+        <h2>${escapeHtml(storeName || 'PHARMA SEVEN')}</h2>
+        <div style="text-align:center;">Counter Printer Test (${escapeHtml(thermalPaperSize)})</div>
         <hr/>
-        <div><b>Operator:</b> ${user?.name || activeRole} (${activeRole === 'Branch Manager' ? 'Store Manager' : activeRole})</div>
-        <div><b>Paper Roll:</b> ${thermalPaperSize} Thermal</div>
+        <div><b>Operator:</b> ${escapeHtml(user?.name || activeRole)} (${escapeHtml(activeRole === 'Branch Manager' ? 'Store Manager' : activeRole)})</div>
+        <div><b>Paper Roll:</b> ${escapeHtml(thermalPaperSize)} Thermal</div>
         <div><b>Auto-Cutter:</b> ${autoCutPaper ? 'Enabled' : 'Disabled'}</div>
-        <div><b>Copies:</b> ${thermalCopies}</div>
-        <div><b>Time:</b> ${new Date().toLocaleString('en-IN')}</div>
+        <div><b>Copies:</b> ${Number(thermalCopies) || 1}</div>
+        <div><b>Time:</b> ${escapeHtml(new Date().toLocaleString('en-IN'))}</div>
         <hr/>
         <div style="text-align:center;">Printer Alignment OK</div>
         </body></html>
@@ -241,8 +242,9 @@ export const SettingsPage: React.FC = () => {
       })
     );
 
+    let ok = true;
     if (isMainOwner) {
-      await updateStoreProfile({
+      ok = await updateStoreProfile({
         storeName,
         tagline,
         logoUrl: logoPreview,
@@ -281,8 +283,12 @@ export const SettingsPage: React.FC = () => {
     }
 
     setSaveLoading(false);
-    setSaveSuccess(true);
-    setTimeout(() => setSaveSuccess(false), 3500);
+    if (ok) {
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 3500);
+    } else {
+      alert('Failed to sync store profile changes to Cloud server. Changes are saved locally in browser cache.');
+    }
   };
 
   const handleBackup = async () => {

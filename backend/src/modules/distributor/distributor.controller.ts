@@ -1,6 +1,7 @@
-import { Controller, Get, Post, Put, Body, Param, Query, Headers, HttpCode, HttpStatus, Inject, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Put, Body, Param, Query, Headers, HttpCode, HttpStatus, Inject, UseGuards, Req, UnauthorizedException } from '@nestjs/common';
 import { DistributorService } from './distributor.service';
 import { TenantGuard } from '../../common/guards/tenant.guard';
+import { SuperAdminGuard } from '../../common/guards/superadmin.guard';
 import { Public } from '../../common/decorators/public.decorator';
 
 @Controller('api/distributor')
@@ -10,17 +11,16 @@ export class DistributorController {
     @Inject(DistributorService) private readonly distributorService: DistributorService
   ) {}
 
-  private getEffectiveTenant(headerTid?: string, queryTid?: string): string {
-    return headerTid || queryTid || 'TNT-WHOL-2665';
+  private getEffectiveTenant(req: any): string {
+    const tid = req?.tenantId || req?.user?.tenantId || req?.tenantCode;
+    if (!tid) throw new UnauthorizedException('Tenant context missing from verified session.');
+    return tid;
   }
 
   // 1. Profile & Registration
   @Get('profile')
-  async getProfile(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+  async getProfile(@Req() req: any) {
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.getProfile(tid);
   }
 
@@ -33,225 +33,194 @@ export class DistributorController {
 
   // 2. Comprehensive Distributor Dashboard KPIs
   @Get('dashboard')
-  async getDashboard(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+  async getDashboard(@Req() req: any) {
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.getDashboard(tid);
   }
 
   // 3. Product Master & Wholesale Catalog
   @Get('products')
   async getProducts(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Query('search') search: string
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.getWholesaleProducts(tid, search);
   }
 
   @Put('products/:id')
   async updateProduct(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Param('id') productId: string,
     @Body() body: any
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.updateWholesaleProduct(tid, productId, body);
   }
 
   // 4. Retailer Network & Connections
   @Get('retailers')
-  async getConnectedRetailers(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+  async getConnectedRetailers(@Req() req: any) {
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.getConnectedRetailers(tid);
   }
 
   @Get('retailers/search')
   async searchRetailers(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Query('q') q: string
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.searchRetailersForConnection(tid, q);
   }
 
   @Post('retailers/connect')
   @HttpCode(HttpStatus.OK)
   async connectRetailer(
-    @Headers('x-tenant-id') headerTid: string,
+    @Req() req: any,
     @Body() body: { distributorTenantId?: string; retailerTenantId: string; creditLimit?: number; creditDays?: number }
   ) {
-    const distId = body.distributorTenantId || headerTid || 'TNT-WHOL-2665';
+    const distId = this.getEffectiveTenant(req);
     return this.distributorService.connectRetailer(distId, body.retailerTenantId, body.creditLimit, body.creditDays);
   }
 
   @Post('retailers/register')
   @HttpCode(HttpStatus.CREATED)
   async registerChemistPartner(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Body() body: any
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.registerChemistPartner(tid, body);
   }
 
   @Get('retailers/:id/history')
   async getRetailerHistory(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Param('id') retailerId: string
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.getRetailerHistory(tid, retailerId);
   }
 
   @Get('retailers/:id/khatabook')
   async getRetailerKhatabook(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Param('id') retailerId: string
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.getRetailerKhatabook(tid, retailerId);
   }
 
   @Post('retailers/:id/payments')
   @HttpCode(HttpStatus.OK)
   async recordRetailerPayment(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Param('id') retailerId: string,
     @Body() body: any
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.recordRetailerPayment(tid, retailerId, body);
   }
 
   @Get('connection-requests')
-  async getConnectionRequests(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+  async getConnectionRequests(@Req() req: any) {
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.getConnectionRequests(tid);
   }
 
   @Post('connection-requests/:id/accept')
   @HttpCode(HttpStatus.OK)
   async acceptConnectionRequest(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Param('id') reqId: string,
     @Body() body: any
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.respondConnectionRequest(tid, reqId, 'ACTIVE', body);
   }
 
   @Post('connection-requests/:id/reject')
   @HttpCode(HttpStatus.OK)
   async rejectConnectionRequest(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Param('id') reqId: string
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.respondConnectionRequest(tid, reqId, 'REJECTED', {});
   }
 
   @Get('connections')
-  async getRetailerConnections(@Headers('x-tenant-id') headerTid: string, @Query('tenantId') queryTid: string) {
-    const tid = headerTid || queryTid || 'TNT-RETAIL-001';
+  async getRetailerConnections(@Req() req: any) {
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.getRetailerSideConnections(tid);
   }
 
   @Post('connect')
   @HttpCode(HttpStatus.OK)
-  async connectRetailerToDistributor(@Headers('x-tenant-id') headerTid: string, @Body() body: any) {
-    const retId = headerTid || body.retailerTenantId || 'TNT-RETAIL-001';
+  async connectRetailerToDistributor(@Req() req: any, @Body() body: any) {
+    const retId = this.getEffectiveTenant(req);
     return this.distributorService.connectRetailerByCode(retId, body);
   }
 
   // 5. Orders Lifecycle
   @Get('orders')
   async getOrders(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Query('status') status: string
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.getOrders(tid, status);
   }
 
   @Put('orders/:id/status')
   async updateOrderStatus(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Param('id') orderId: string,
     @Body() body: { status: string; rejectionReason?: string; [key: string]: any }
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.updateOrderStatus(tid, orderId, body.status, body);
   }
 
   @Post('orders/:id/dispatch')
   @HttpCode(HttpStatus.OK)
   async dispatchOrder(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Param('id') orderId: string,
     @Body() body: { transporterName?: string; vehicleNumber?: string; lrNumber?: string }
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.updateOrderStatus(tid, orderId, 'DISPATCHED', body);
   }
 
   @Post('orders/:id/generate-invoice')
   @HttpCode(HttpStatus.OK)
   async generateInvoice(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Param('id') orderId: string,
     @Body() body: any
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.generateWholesaleInvoice(tid, orderId, body);
   }
 
   // 6. Warehouses, Salesmen & Schemes
   @Get('warehouses')
-  async getWarehouses(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+  async getWarehouses(@Req() req: any) {
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.getWarehouses(tid);
   }
 
   @Get('salesmen')
-  async getSalesmen(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+  async getSalesmen(@Req() req: any) {
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.getSalesmen(tid);
   }
 
   @Get('schemes')
-  async getSchemes(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+  async getSchemes(@Req() req: any) {
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.getSchemes(tid);
   }
 
@@ -259,33 +228,33 @@ export class DistributorController {
   @Post('pos-bill')
   @HttpCode(HttpStatus.OK)
   async createWholesalePOSBill(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Body() body: any
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.createWholesalePOSBill(tid, body);
   }
 
   @Post('warehouse-transfer')
   @HttpCode(HttpStatus.OK)
   async transferWarehouseStock(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Body() body: any
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.transferWarehouseStock(tid, body);
   }
 
   // 8. Super Admin Distributor Oversight
   @Public()
+  @UseGuards(SuperAdminGuard)
   @Get('all')
   async getAllDistributors(@Query('status') status: string) {
     return this.distributorService.getAllDistributors(status);
   }
 
   @Public()
+  @UseGuards(SuperAdminGuard)
   @Put(':id/verification')
   async updateVerification(
     @Param('id') id: string,
@@ -301,53 +270,50 @@ export class DistributorController {
 }
 
 @Controller('api/b2b/retailer')
+@UseGuards(TenantGuard)
 export class RetailerB2BController {
   constructor(
     @Inject(DistributorService) private readonly distributorService: DistributorService
   ) {}
 
-  private getEffectiveTenant(headerTid?: string, queryTid?: string): string {
-    return headerTid || queryTid || 'TNT-RETAIL-001';
+  private getEffectiveTenant(req: any): string {
+    const tid = req?.tenantId || req?.user?.tenantId || req?.tenantCode;
+    if (!tid) throw new UnauthorizedException('Tenant context missing from verified session.');
+    return tid;
   }
 
   @Get('catalog')
   async getMarketplaceCatalog(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Query('distributorId') distId: string
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.getRetailerMarketplaceCatalog(tid, distId);
   }
 
   @Get('orders')
-  async getRetailerOrders(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+  async getRetailerOrders(@Req() req: any) {
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.getRetailerB2BOrders(tid);
   }
 
   @Post('orders')
   @HttpCode(HttpStatus.CREATED)
   async placeOrder(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Body() orderData: any
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.placeRetailerB2BOrder(tid, orderData);
   }
 
   @Post('grn/verify')
   @HttpCode(HttpStatus.OK)
   async verifyGRN(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
+    @Req() req: any,
     @Body() grnData: any
   ) {
-    const tid = this.getEffectiveTenant(headerTid, queryTid);
+    const tid = this.getEffectiveTenant(req);
     return this.distributorService.verifyGRNAndInward(tid, grnData);
   }
 }

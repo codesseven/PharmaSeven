@@ -183,8 +183,8 @@ export const BatchExpiryPage: React.FC = () => {
                       {b.quantity} units
                     </td>
                     <td className="py-3 px-4 text-right">
-                      <div className="font-bold text-slate-900">₹{b.mrp.toFixed(2)}</div>
-                      <div className="text-[10px] text-slate-400">Cost: ₹{b.purchasePrice.toFixed(2)}</div>
+                      <div className="font-bold text-slate-900">₹{Number(b.mrp || 0).toFixed(2)}</div>
+                      <div className="text-[10px] text-slate-400">Cost: ₹{Number(b.purchasePrice || 0).toFixed(2)}</div>
                     </td>
                     <td className="py-3 px-4 text-center">
                       <span

@@ -503,7 +503,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setStoreProfile(merged);
       localStorage.setItem(`store_profile_${tenantId}`, JSON.stringify(merged));
 
-      const res = await fetch('/api/tenant/store-profile', {
+      const res = await fetch('/api/tenant/profile', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -513,13 +513,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       return res.ok;
     } catch (e) {
-      console.warn('Store profile offline update applied locally');
-      return true;
+      console.error('Failed to save store profile to cloud:', e);
+      return false;
     }
   };
 
   const verify2FA = (code: string) => {
-    if (code.length === 6 || code === '123456') {
+    const clean = String(code || '').trim();
+    if (/^\d{6}$/.test(clean)) {
       setIs2FAVerified(true);
       return true;
     }
@@ -532,6 +533,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const overrideMap: Record<string, string> = {
       pos: 'pos',
+      discount_override: 'pos',
       compliance: 'compliance',
       purchases: 'purchases',
       medicines: 'medicines',

@@ -50,8 +50,18 @@ import { useBranch } from '../context/BranchContext';
 import { useSync } from '../context/SyncContext';
 import { useAuth } from '../context/AuthContext';
 import { posSound } from '../utils/audioAlerts';
+import {
+  useHardwareBarcodeScanner,
+  parseScannedBarcode,
+  findMedicineByScan,
+  autoConnectAllScanners,
+  type ParsedBarcodePayload
+} from '../utils/barcodeScanner';
 import { CameraBarcodeScannerModal } from '../components/CameraBarcodeScannerModal';
 import { BarcodeScannerSetupModal, type ScannerConfig, DEFAULT_SCANNER_CONFIG } from '../components/BarcodeScannerSetupModal';
+import { BarcodeLabelPrintStudioModal } from '../components/modals/BarcodeLabelPrintStudioModal';
+import { ScannerStatusBadge } from '../components/common/ScannerStatusBadge';
+import { matchesShortcut, useDesktopShortcutMap } from '../utils/desktopShortcuts';
 import { GenericSubstituteModal } from '../components/GenericSubstituteModal';
 import { UpiQrCode } from '../components/common/UpiQrCode';
 import { CustomerUpiQrModal } from '../components/modals/CustomerUpiQrModal';
@@ -82,6 +92,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     triggerManualSync
   } = useSync();
   const { storeProfile } = useAuth();
+  const shortcutMap = useDesktopShortcutMap();
 
   // Search & Medicine catalog
   const [searchQuery, setSearchQuery] = useState('');
@@ -124,6 +135,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
   });
   const [upiRef, setUpiRef] = useState<string>('');
   const [showCustomerQrModal, setShowCustomerQrModal] = useState<boolean>(false);
+  const [isLabelStudioOpen, setIsLabelStudioOpen] = useState<boolean>(false);
   const [tenderedCash, setTenderedCash] = useState<string>('');
   const [splitCashAmount, setSplitCashAmount] = useState<number>(0);
   const [splitUpiAmount, setSplitUpiAmount] = useState<number>(0);
@@ -173,16 +185,32 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     return DEFAULT_SCANNER_CONFIG;
   });
   const [selectedMedicineForSubstitutes, setSelectedMedicineForSubstitutes] = useState<any | null>(null);
-  const [activeFilter, setActiveFilter] = useState<'ALL' | 'FAST' | 'OTC' | 'SCHEDULE_H' | 'NEAR_EXPIRY' | 'LOW_STOCK'>('ALL');
+  const [activeFilter, setActiveFilter] = useState<'ALL' | 'FAST' | 'OTC' | 'GENERAL' | 'SCHEDULE_H' | 'NEAR_EXPIRY' | 'LOW_STOCK'>('ALL');
   const [highlightedMedicineIndex, setHighlightedMedicineIndex] = useState<number>(-1);
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'warning' | 'info'; text: string } | null>(null);
   const [autoAddEan13, setAutoAddEan13] = useState<boolean>(true);
+  const [selectedCartIndex, setSelectedCartIndex] = useState<number>(-1);
+  const [editingCartQtyIdx, setEditingCartQtyIdx] = useState<number | null>(null);
+  const [editingCartQtyVal, setEditingCartQtyVal] = useState<string>('1');
 
   // References for fast focus & navigation
   const searchInputRef = useRef<HTMLInputElement>(null);
   const barcodeInputRef = useRef<HTMLInputElement>(null);
   const customerInputRef = useRef<HTMLInputElement>(null);
   const doctorInputRef = useRef<HTMLInputElement>(null);
+  const tenderedCashInputRef = useRef<HTMLInputElement>(null);
+  const globalDiscountInputRef = useRef<HTMLInputElement>(null);
+  const cartQtyInputRef = useRef<HTMLInputElement>(null);
+
+  const FAST_MOVING_PRESETS = [
+    { name: 'Dolo 650', price: '₹31.00', match: 'Dolo' },
+    { name: 'Augmentin 625', price: '₹205.00', match: 'Augmentin' },
+    { name: 'Pan-D', price: '₹180.00', match: 'Pan-D' },
+    { name: 'Azithral 500', price: '₹120.00', match: 'Azithral' },
+    { name: 'Shelcal 500', price: '₹118.00', match: 'Shelcal' },
+    { name: 'Telma-H', price: '₹260.00', match: 'Telma-H' },
+    { name: 'Combiflam', price: '₹42.00', match: 'Combiflam' }
+  ];
 
   const showToast = (text: string, type: 'success' | 'warning' | 'info' = 'success') => {
     setToastMessage({ text, type });
@@ -758,10 +786,11 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     }
   };
 
-  // Highlight matching characters in customer name
+  // Highlight matching characters in customer name safely (escape regex metacharacters)
   const renderHighlightedText = (text: string, query: string) => {
     if (!query || !text) return text;
-    const parts = text.split(new RegExp(`(${query})`, 'gi'));
+    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const parts = text.split(new RegExp(`(${escaped})`, 'gi'));
     return (
       <span>
         {parts.map((part, i) =>
@@ -803,6 +832,10 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
       if (activeFilter === 'OTC') {
         return med.prescriptionCategory === 'OTC';
       }
+      if (activeFilter === 'GENERAL') {
+        const cat = (med.category || '').toLowerCase();
+        return /cosmetic|pad|hygiene|balm|shampoo|hair|drink|beverage|baby|diaper|soap|oral|dental|general|fmcg|surgical|first aid|ayurvedic|nutrition/.test(cat);
+      }
       if (activeFilter === 'SCHEDULE_H') {
         return med.prescriptionCategory === 'Schedule H' || med.prescriptionCategory === 'Schedule H1';
       }
@@ -818,47 +851,71 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     });
   };
 
-  // Ultra-Fast Barcode Processing (Hardware Gun, Camera, or Manual Input)
-  const processBarcodeScan = async (codeToScan: string) => {
-    const code = codeToScan.trim();
+  const lastScanDedupeRef = useRef<{ code: string; ts: number }>({ code: '', ts: 0 });
+
+  // Ultra-Fast 1D + 2D Barcode Processing (EVM EWLS-126 2D Gun, Camera, GS1 DataMatrix, or Manual Input)
+  const processBarcodeScan = async (codeOrPayload: string | ParsedBarcodePayload) => {
+    const parsed = typeof codeOrPayload === 'string' ? parseScannedBarcode(codeOrPayload) : codeOrPayload;
+    const code = parsed.primaryCode.trim();
     if (!code) return;
 
+    // Prevent single-scan double-trigger (<180ms between input change and trailing Enter)
+    const now = Date.now();
+    if (lastScanDedupeRef.current.code === code && now - lastScanDedupeRef.current.ts < 180) {
+      return;
+    }
+    lastScanDedupeRef.current = { code, ts: now };
+
     try {
-      // 1. Check in local searchResults or sampleCatalog first for 0ms latency
-      let matched = searchResults.find(m => m.barcode === code) || sampleCatalog.find(m => m.barcode === code);
+      // 1. Check in local searchResults or sampleCatalog first for 0ms latency across all 1D/2D alternate codes
+      let matched = findMedicineByScan([...searchResults, ...sampleCatalog], parsed);
 
       // 2. If not found locally, query API
       if (!matched) {
         const res = await fetch(`/api/pos/search?q=${encodeURIComponent(code)}`);
         if (res.ok) {
           const matches = await res.json();
-          matched = matches.find((m: any) => m.barcode === code) || matches[0];
+          matched = findMedicineByScan(matches, parsed) || matches[0];
         }
       }
 
       if (matched) {
-        const bestBatch = getFefoBatch(matched);
+        const batches = matched.batches || matched.availableBatches || [];
+        const matchedBatchFrom2D = parsed.batchNumber
+          ? batches.find((b: any) => (b.batchNumber || '').toLowerCase() === parsed.batchNumber!.toLowerCase())
+          : null;
+        const bestBatch = matchedBatchFrom2D || getFefoBatch(matched);
+
         if (new Date(bestBatch.expiryDate) < new Date()) {
           posSound.playBeepError();
           showToast(`CRITICAL: Batch ${bestBatch.batchNumber} of ${matched.name} is EXPIRED (${bestBatch.expiryDate})!`, 'warning');
           return;
         }
 
-        // Check if already in cart
-        const existingIdx = cart.findIndex(
+        // Check current cart for duplicate handling before functional update
+        const currentExistingIdx = cart.findIndex(
           item => item.medicineId === matched.id && item.batchNumber === bestBatch.batchNumber
         );
 
-        if (existingIdx > -1) {
+        if (currentExistingIdx > -1) {
           if (scannerConfig.duplicateAction === 'increment') {
-            const updated = [...cart];
-            updated[existingIdx].quantity += 1;
-            const base = updated[existingIdx].quantity * updated[existingIdx].rate;
-            const disc = base * (updated[existingIdx].discountPercent / 100);
-            updated[existingIdx].amount = base - disc;
-            setCart(updated);
+            const nextQty = cart[currentExistingIdx].quantity + 1;
+            setCart(prevCart => {
+              const idx = prevCart.findIndex(
+                item => item.medicineId === matched.id && item.batchNumber === bestBatch.batchNumber
+              );
+              if (idx === -1) return prevCart;
+              const updated = [...prevCart];
+              const q = updated[idx].quantity + 1;
+              updated[idx] = {
+                ...updated[idx],
+                quantity: q,
+                amount: q * updated[idx].rate * (1 - updated[idx].discountPercent / 100)
+              };
+              return updated;
+            });
             posSound.playBeepSuccess();
-            showToast(`✓ Qty +1: ${matched.name} (Total: ${updated[existingIdx].quantity})`, 'success');
+            showToast(`✓ Qty +1: ${matched.name} (Total: ${nextQty})`, 'success');
           } else {
             posSound.playBeepSuccess();
             showToast(`ℹ️ Already in cart: ${matched.name}`, 'info');
@@ -866,14 +923,17 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
         } else {
           addToCart(matched, bestBatch);
           posSound.playBeepSuccess();
-          showToast(`✓ Scanned: ${matched.name} (${bestBatch.batchNumber}) - ₹${Number(bestBatch.rate || matched.sellingPrice || matched.mrp).toFixed(2)}`, 'success');
+          showToast(
+            `✓ Scanned${parsed.symbology !== '1D' ? ` [${parsed.symbology}]` : ''}: ${matched.name} (${bestBatch.batchNumber}) - ₹${Number(bestBatch.rate || matched.sellingPrice || matched.mrp).toFixed(2)}`,
+            'success'
+          );
         }
 
         setBarcodeInput('');
         if (scannerConfig.autoRefocus) {
           setTimeout(() => {
             barcodeInputRef.current?.focus();
-          }, 60);
+          }, 50);
         }
         return;
       }
@@ -887,73 +947,46 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     if (scannerConfig.autoRefocus) {
       setTimeout(() => {
         barcodeInputRef.current?.focus();
-      }, 60);
+      }, 50);
     }
   };
 
-  // Quick Barcode Scanning via Form Submit
+  // Quick Barcode Scanning via Form Submit / Tab
   const handleBarcodeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     processBarcodeScan(barcodeInput);
   };
 
-  // Auto-scan when 13 digits (EAN-13) are entered in the barcode input
+  // Auto-scan only on stable 13-digit manual/no-Enter entry (debounced 140ms so gun Enter clears safely)
   useEffect(() => {
-    if (autoAddEan13 && barcodeInput.trim().length === 13 && /^\d{13}$/.test(barcodeInput.trim())) {
-      processBarcodeScan(barcodeInput.trim());
-    }
+    const trimmed = barcodeInput.trim();
+    if (!autoAddEan13 || trimmed.length !== 13 || !/^\d{13}$/.test(trimmed)) return;
+    const t = window.setTimeout(() => {
+      if (barcodeInputRef.current && barcodeInputRef.current.value.trim() === trimmed) {
+        processBarcodeScan(trimmed);
+      }
+    }, 140);
+    return () => window.clearTimeout(t);
   }, [barcodeInput, autoAddEan13]);
 
-  // Global Hardware Barcode Scanner Listener
-  // Catches high-speed keystrokes from USB / 2.4G Wireless / Bluetooth handheld barcode guns
+  // Universal Hardware 1D + 2D Scanner Hook (Wired USB, 2.4GHz Wireless, Bluetooth HID/SPP/BLE, Serial & HID-POS)
   useEffect(() => {
-    let barcodeBuffer = '';
-    let lastKeyTime = Date.now();
-    const threshold = scannerConfig.sensitivityMs || 65;
-
-    const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      const now = Date.now();
-      const timeDiff = now - lastKeyTime;
-      lastKeyTime = now;
-
-      // Ignore function keys or modifier combos
-      if (e.key.startsWith('F') || e.altKey || e.ctrlKey || e.metaKey) {
-        return;
-      }
-
-      // Enter key signals end of barcode scan sequence from hardware gun
-      if (e.key === 'Enter') {
-        if (barcodeBuffer.length >= 4 && timeDiff < (threshold + 40)) {
-          e.preventDefault();
-          e.stopPropagation();
-          const scannedCode = barcodeBuffer.trim();
-          barcodeBuffer = '';
-          processBarcodeScan(scannedCode);
-          return;
-        }
-        barcodeBuffer = '';
-        return;
-      }
-
-      // Hardware barcode scanners send keystrokes in ultra-fast bursts
-      if (e.key.length === 1) {
-        if (timeDiff < threshold || barcodeBuffer.length > 0) {
-          if (timeDiff < (threshold + 20)) {
-            barcodeBuffer += e.key;
-          } else {
-            barcodeBuffer = e.key;
-          }
-        } else {
-          barcodeBuffer = e.key;
-        }
-      }
+    void autoConnectAllScanners();
+    const onWinFocus = () => {
+      void autoConnectAllScanners();
     };
+    window.addEventListener('focus', onWinFocus);
+    return () => window.removeEventListener('focus', onWinFocus);
+  }, []);
 
-    window.addEventListener('keydown', handleGlobalKeyDown, true);
-    return () => {
-      window.removeEventListener('keydown', handleGlobalKeyDown, true);
-    };
-  }, [searchResults, sampleCatalog, scannerConfig]);
+  useHardwareBarcodeScanner({
+    enabled: !isScannerSetupOpen && !isCameraModalOpen,
+    maxInterKeyMs: Math.max(scannerConfig.sensitivityMs || 160, 220),
+    idleFlushMs: 175,
+    onScan: (parsed) => {
+      processBarcodeScan(parsed);
+    }
+  });
 
   // Auto-refocus scanner input on outside click
   useEffect(() => {
@@ -1281,10 +1314,18 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     }
   };
 
-  // 9. Complete Sale Execution
-  const handleCompleteSale = async () => {
+  // 9. Complete Sale Execution (Millisecond Optimistic Mode in .EXE Desktop)
+  const handleCompleteSale = async (
+    postPrintMode: 'NONE' | 'THERMAL' | 'A4' = 'NONE',
+    paymentMethodOverride?: 'Cash' | 'UPI' | 'Card' | 'Credit' | 'Split'
+  ) => {
+    const startPerf = performance.now();
+    const effectivePaymentMethod = paymentMethodOverride || paymentMethod;
+    if (paymentMethodOverride) {
+      setPaymentMethod(paymentMethodOverride);
+    }
     if (cart.length === 0) {
-      alert('Cart is empty. Please add medicines.');
+      showToast('Cart is empty. Scan or add medicines first.', 'warning');
       return;
     }
 
@@ -1309,7 +1350,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     }
 
     // Credit limit check
-    if (paymentMethod === 'Credit') {
+    if (effectivePaymentMethod === 'Credit') {
       if (!selectedCustomer) {
         alert('Credit billing is only permitted for Registered Customers. Please select or register a customer.');
         return;
@@ -1330,12 +1371,18 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
       }
     }
 
-    if (paymentMethod === 'Cash' && tenderedNum > 0 && tenderedNum < grandTotal) {
+    if (effectivePaymentMethod === 'Cash' && tenderedNum > 0 && tenderedNum < grandTotal) {
       alert(`Tendered cash (₹${tenderedNum}) is less than total amount (₹${grandTotal}).`);
       return;
     }
 
-    setIsProcessing(true);
+    if (effectivePaymentMethod === 'Split') {
+      const splitSum = Number(splitCashAmount || 0) + Number(splitUpiAmount || 0);
+      if (Math.abs(splitSum - grandTotal) > 0.5) {
+        alert(`Split payment total (₹${splitSum.toFixed(2)}) must equal Grand Total (₹${grandTotal.toFixed(2)}).`);
+        return;
+      }
+    }
 
     const finalCustomerName = (selectedCustomer ? selectedCustomer.name : customerName.trim()) || 'Walk-in Customer';
     const finalCustomerPhone = customerPhone.trim() || (selectedCustomer?.phone || '+91 90000 00000');
@@ -1344,6 +1391,10 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     const finalCollectedBy = collectedByRelation === 'Self' ? undefined : (collectedByName.trim() ? `${collectedByName.trim()} (${collectedByRelation})` : collectedByRelation);
 
     const invoiceNum = `PS/${currentBranch.code}/26/${Math.floor(1090 + Math.random() * 9000)}`;
+    const snapshotCart = [...cart];
+    const snapshotPaymentMethod = effectivePaymentMethod;
+    const snapshotUpiRef = upiRef;
+    const snapshotHasSchH = hasScheduleH;
     const billPayload = {
       branchId: currentBranch.id,
       customerId: selectedCustomer ? selectedCustomer.id : undefined,
@@ -1354,7 +1405,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
       collectedBy: finalCollectedBy,
       patientRelation: collectedByRelation,
       patientName: finalCustomerName,
-      items: cart.map(c => ({
+      items: snapshotCart.map(c => ({
         medicineId: c.medicineId,
         name: c.name,
         batchNumber: c.batchNumber,
@@ -1376,10 +1427,102 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
       igst: 0,
       roundOff,
       grandTotal,
-      paymentMethod,
-      splitDetails: paymentMethod === 'Split' ? { cash: splitCashAmount, upi: splitUpiAmount } : undefined,
+      paymentMethod: snapshotPaymentMethod,
+      splitDetails: snapshotPaymentMethod === 'Split' ? { cash: splitCashAmount, upi: splitUpiAmount } : undefined,
       cashierName: 'Chief Pharmacist'
     };
+
+    // MILLISECOND OPTIMISTIC CHECKOUT FOR WINDOWS DESKTOP (.EXE)
+    // Completes UI, Receipt, Audio & Cart Reset in <5ms while syncing to Cloud / Local Vault asynchronously!
+    if (isDesktopElectron) {
+      const instantId = `INV-${Date.now()}`;
+      const instantInvoice: Invoice = {
+        id: instantId,
+        invoiceNumber: invoiceNum,
+        date: new Date().toISOString(),
+        branchId: currentBranch.id,
+        branchName: currentBranch.name,
+        customerId: selectedCustomer?.id || 'WALK-IN',
+        customerName: finalCustomerName,
+        customerPhone: finalCustomerPhone,
+        doctorName: finalDoctorName,
+        doctorRegNo: finalDoctorRegNo,
+        collectedBy: finalCollectedBy,
+        patientRelation: collectedByRelation,
+        patientName: finalCustomerName,
+        items: snapshotCart,
+        subTotal: rawSubTotal,
+        discountTotal: totalDiscount,
+        taxableAmount,
+        cgst,
+        sgst,
+        igst: 0,
+        roundOff,
+        grandTotal,
+        paymentMethod: snapshotPaymentMethod,
+        paymentStatus: snapshotPaymentMethod === 'Credit' ? 'Credit' : 'Paid',
+        cashierName: 'Chief Pharmacist',
+        pharmacistName: 'Registered Pharmacist',
+        prescriptionRequired: snapshotHasSchH,
+        upiRef: (snapshotPaymentMethod === 'UPI' || snapshotPaymentMethod === 'Split') ? snapshotUpiRef : undefined
+      };
+
+      posSound.playCheckoutSuccess();
+      setLastCompletedInvoice(instantInvoice);
+      onBillCompleted(instantInvoice);
+      setCart([]);
+      setSelectedCartIndex(-1);
+      handleUnlinkCustomer();
+      setTenderedCash('');
+      setUpiRef('');
+      setIsProcessing(false);
+
+      const elapsedMs = Math.max(1, Math.round(performance.now() - startPerf));
+      showToast(`⚡ Bill #${instantInvoice.invoiceNumber} Done in ${elapsedMs}ms!`, 'success');
+
+      if (postPrintMode === 'THERMAL') {
+        onOpenReceipt(instantInvoice);
+      } else if (postPrintMode === 'A4') {
+        onOpenA4(instantInvoice);
+      } else {
+        setTimeout(() => barcodeInputRef.current?.focus(), 20);
+      }
+
+      // Async background commit to Cloud / Local Emergency Vault (non-blocking)
+      void fetch('/api/pos/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(billPayload)
+      })
+        .then(async (res) => {
+          if (res.ok) {
+            const result = await res.json();
+            if (result?.invoice) {
+              setLastCompletedInvoice((prev) =>
+                prev && prev.id === instantId
+                  ? { ...prev, id: result.invoice.id, invoiceNumber: result.invoice.invoiceNumber, date: result.invoice.date }
+                  : prev
+              );
+            }
+            if (result?.txId) {
+              void refreshEmergencyState();
+            }
+            void fetchLiveCatalog(searchQuery);
+            if (isOnline) void refreshCustomersCache();
+          } else {
+            const errData = await res.json().catch(() => null);
+            const errMsg = errData?.message || errData?.error || `Sync warning (HTTP ${res.status})`;
+            posSound.playBeepError();
+            showToast(`⚠️ Server Sync Notice: ${errMsg}`, 'warning');
+          }
+        })
+        .catch(() => {
+          // Network unreachable handled cleanly by Electron emergency proxy on next check
+        });
+      return;
+    }
+
+    setIsProcessing(true);
 
     try {
       const res = await fetch('/api/pos/checkout', {
@@ -1404,7 +1547,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
           collectedBy: finalCollectedBy,
           patientRelation: collectedByRelation,
           patientName: finalCustomerName,
-          items: cart,
+          items: snapshotCart,
           subTotal: rawSubTotal,
           discountTotal: totalDiscount,
           taxableAmount,
@@ -1413,12 +1556,12 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
           igst: 0,
           roundOff,
           grandTotal,
-          paymentMethod,
-          paymentStatus: paymentMethod === 'Credit' ? 'Credit' : 'Paid',
+          paymentMethod: snapshotPaymentMethod,
+          paymentStatus: snapshotPaymentMethod === 'Credit' ? 'Credit' : 'Paid',
           cashierName: 'Chief Pharmacist',
           pharmacistName: 'Registered Pharmacist',
-          prescriptionRequired: hasScheduleH,
-          upiRef: (paymentMethod === 'UPI' || paymentMethod === 'Split') ? upiRef : undefined
+          prescriptionRequired: snapshotHasSchH,
+          upiRef: (snapshotPaymentMethod === 'UPI' || snapshotPaymentMethod === 'Split') ? snapshotUpiRef : undefined
         };
 
         posSound.playCheckoutSuccess();
@@ -1505,6 +1648,335 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     setIsProcessing(false);
   };
 
+  const handleQuickAddPreset = (presetIndex: number) => {
+    const item = FAST_MOVING_PRESETS[presetIndex];
+    if (!item) return;
+    const found =
+      searchResults.find(m => m.name.toLowerCase().includes(item.match.toLowerCase())) ||
+      sampleCatalog.find(m => m.name.toLowerCase().includes(item.match.toLowerCase()));
+    if (found) {
+      const batch = getFefoBatch(found);
+      addToCart(found, batch);
+      posSound.playBeepSuccess();
+      showToast(`⚡ Added ${found.name}`, 'success');
+    } else {
+      setSearchQuery(item.match);
+    }
+  };
+
+  // Windows Desktop (.EXE) EXCLUSIVE 99% Mouse-Free POS Keyboard Engine
+  // Strictly inactive on Web & Mobile browsers.
+  const exePosKeyRef = useRef({
+    cart,
+    selectedCartIndex,
+    paymentMethod,
+    customerMode,
+    heldBills,
+    lastCompletedInvoice,
+    barcodeInput,
+    shortcutMap,
+    hasModalOpen: false,
+    handleCompleteSale,
+    handleHoldBill,
+    resumeBill,
+    updateQuantity,
+    removeFromCart,
+    handleQuickAddPreset
+  });
+  exePosKeyRef.current = {
+    cart,
+    selectedCartIndex,
+    paymentMethod,
+    customerMode,
+    heldBills,
+    lastCompletedInvoice,
+    barcodeInput,
+    shortcutMap,
+    hasModalOpen: Boolean(
+      isNewCustomerModalOpen ||
+      isReturnModalOpen ||
+      isCameraModalOpen ||
+      isSubstitutesModalOpen ||
+      isScannerSetupOpen ||
+      isLabelStudioOpen ||
+      showCustomerQrModal
+    ),
+    handleCompleteSale,
+    handleHoldBill,
+    resumeBill,
+    updateQuantity,
+    removeFromCart,
+    handleQuickAddPreset
+  };
+
+  useEffect(() => {
+    if (!isDesktopElectron) return;
+
+    const focusBarcode = () => {
+      setTimeout(() => {
+        barcodeInputRef.current?.focus();
+        barcodeInputRef.current?.select();
+      }, 15);
+    };
+
+    const openInlineQtyEditor = (idx: number) => {
+      const targetItem = exePosKeyRef.current.cart[idx];
+      if (!targetItem) return;
+      setSelectedCartIndex(idx);
+      setEditingCartQtyIdx(idx);
+      setEditingCartQtyVal(String(targetItem.quantity));
+      setTimeout(() => {
+        cartQtyInputRef.current?.focus();
+        cartQtyInputRef.current?.select();
+      }, 15);
+    };
+
+    const handlePosKeyDown = (e: KeyboardEvent) => {
+      const state = exePosKeyRef.current;
+      const km = state.shortcutMap;
+      const target = e.target as HTMLElement | null;
+      const isTextInput =
+        Boolean(target) &&
+        (target!.tagName === 'INPUT' || target!.tagName === 'TEXTAREA' || target!.tagName === 'SELECT');
+      const isEmptyBarcodeInput = Boolean(target?.hasAttribute('data-barcode-input')) && !state.barcodeInput.trim();
+
+      if (e.key === 'Escape') {
+        if (editingCartQtyIdx !== null) { setEditingCartQtyIdx(null); focusBarcode(); return; }
+        if (isLabelStudioOpen) { setIsLabelStudioOpen(false); focusBarcode(); return; }
+        if (isScannerSetupOpen) { setIsScannerSetupOpen(false); focusBarcode(); return; }
+        if (isCameraModalOpen) { setIsCameraModalOpen(false); focusBarcode(); return; }
+        if (isSubstitutesModalOpen) { setIsSubstitutesModalOpen(false); focusBarcode(); return; }
+        if (showCustomerQrModal) { setShowCustomerQrModal(false); focusBarcode(); return; }
+        if (isReturnModalOpen) { setIsReturnModalOpen(false); focusBarcode(); return; }
+        if (isNewCustomerModalOpen) { setIsNewCustomerModalOpen(false); focusBarcode(); return; }
+        setSelectedCartIndex(-1);
+        focusBarcode();
+        return;
+      }
+
+      if (state.hasModalOpen) return;
+
+      // Instant Millisecond Billing & 1-Key Payment+Print Macros
+      if (matchesShortcut(e, km.pos_instant_cash_bill)) {
+        e.preventDefault();
+        void state.handleCompleteSale('THERMAL', 'Cash');
+        return;
+      }
+      if (matchesShortcut(e, km.pos_instant_upi_bill)) {
+        e.preventDefault();
+        void state.handleCompleteSale('THERMAL', 'UPI');
+        return;
+      }
+      if (matchesShortcut(e, km.pos_reprint_last)) {
+        e.preventDefault();
+        if (state.lastCompletedInvoice) {
+          onOpenReceipt(state.lastCompletedInvoice);
+        } else {
+          showToast('No completed bill yet to reprint.', 'info');
+        }
+        return;
+      }
+      if (matchesShortcut(e, km.pos_bill_thermal) || matchesShortcut(e, km.pos_bill_thermal_alt)) {
+        e.preventDefault();
+        void state.handleCompleteSale('THERMAL');
+        return;
+      }
+      if (matchesShortcut(e, km.pos_bill_a4)) {
+        e.preventDefault();
+        void state.handleCompleteSale('A4');
+        return;
+      }
+      if (matchesShortcut(e, km.pos_bill_save_only)) {
+        e.preventDefault();
+        void state.handleCompleteSale('NONE');
+        return;
+      }
+
+      // 1-Key Quick-Add Fast-Moving Medicines (Ctrl+1 .. Ctrl+6)
+      for (let i = 0; i < 6; i++) {
+        if (matchesShortcut(e, km[`pos_quick_add_${i + 1}`])) {
+          e.preventDefault();
+          state.handleQuickAddPreset(i);
+          return;
+        }
+      }
+
+      // Focus & Action Keys
+      if (matchesShortcut(e, km.pos_focus_barcode)) {
+        e.preventDefault();
+        focusBarcode();
+        return;
+      }
+      if (matchesShortcut(e, km.pos_focus_search)) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
+      if (matchesShortcut(e, km.pos_focus_customer)) {
+        e.preventDefault();
+        if (state.customerMode === 'walkin') {
+          setCustomerMode('registered');
+        }
+        setTimeout(() => {
+          customerInputRef.current?.focus();
+          customerInputRef.current?.select();
+        }, 25);
+        return;
+      }
+      if (matchesShortcut(e, km.pos_focus_doctor)) {
+        e.preventDefault();
+        doctorInputRef.current?.focus();
+        doctorInputRef.current?.select();
+        return;
+      }
+      if (matchesShortcut(e, km.pos_focus_discount)) {
+        e.preventDefault();
+        globalDiscountInputRef.current?.focus();
+        globalDiscountInputRef.current?.select();
+        return;
+      }
+      if (matchesShortcut(e, km.pos_cycle_payment)) {
+        e.preventDefault();
+        const modes: Array<'Cash' | 'UPI' | 'Card' | 'Credit' | 'Split'> = ['Cash', 'UPI', 'Card', 'Credit', 'Split'];
+        const next = modes[(modes.indexOf(state.paymentMethod) + 1) % modes.length];
+        setPaymentMethod(next);
+        showToast(`Payment Mode: ${next}`, 'info');
+        return;
+      }
+      if (matchesShortcut(e, km.pos_focus_cash)) {
+        e.preventDefault();
+        setPaymentMethod('Cash');
+        setTimeout(() => {
+          tenderedCashInputRef.current?.focus();
+          tenderedCashInputRef.current?.select();
+        }, 20);
+        return;
+      }
+      if (matchesShortcut(e, km.pos_hold_bill)) {
+        e.preventDefault();
+        if (state.cart.length > 0) state.handleHoldBill();
+        return;
+      }
+      if (matchesShortcut(e, km.pos_sales_return)) {
+        e.preventDefault();
+        setIsReturnModalOpen(true);
+        return;
+      }
+      if (matchesShortcut(e, km.pos_clear_cart)) {
+        e.preventDefault();
+        if (state.cart.length > 0) {
+          setCart([]);
+          setSelectedCartIndex(-1);
+          showToast(`Cart Cleared [${km.pos_clear_cart}]`, 'info');
+          focusBarcode();
+        }
+        return;
+      }
+
+      if (matchesShortcut(e, km.pos_pay_cash)) { e.preventDefault(); setPaymentMethod('Cash'); showToast('Payment: Cash', 'info'); return; }
+      if (matchesShortcut(e, km.pos_pay_upi)) { e.preventDefault(); setPaymentMethod('UPI'); showToast('Payment: UPI', 'info'); return; }
+      if (matchesShortcut(e, km.pos_pay_card)) { e.preventDefault(); setPaymentMethod('Card'); showToast('Payment: Card', 'info'); return; }
+      if (matchesShortcut(e, km.pos_pay_credit)) { e.preventDefault(); setPaymentMethod('Credit'); showToast('Payment: Credit', 'info'); return; }
+      if (matchesShortcut(e, km.pos_toggle_walkin)) {
+        e.preventDefault();
+        const nextMode = state.customerMode === 'walkin' ? 'registered' : 'walkin';
+        setCustomerMode(nextMode);
+        showToast(`Customer: ${nextMode === 'walkin' ? 'Walk-In' : 'Registered'}`, 'info');
+        return;
+      }
+      if (matchesShortcut(e, km.pos_resume_held)) {
+        e.preventDefault();
+        if (state.heldBills.length > 0) {
+          state.resumeBill(state.heldBills[state.heldBills.length - 1].id);
+        }
+        return;
+      }
+      if (matchesShortcut(e, km.pos_open_stickers)) {
+        e.preventDefault();
+        setIsLabelStudioOpen(true);
+        return;
+      }
+      if (matchesShortcut(e, km.pos_cart_next) && state.cart.length > 0) {
+        e.preventDefault();
+        setSelectedCartIndex(prev => (prev < state.cart.length - 1 ? prev + 1 : 0));
+        return;
+      }
+      if (matchesShortcut(e, km.pos_cart_prev) && state.cart.length > 0) {
+        e.preventDefault();
+        setSelectedCartIndex(prev => (prev > 0 ? prev - 1 : state.cart.length - 1));
+        return;
+      }
+      if (matchesShortcut(e, km.pos_quick_qty) && state.cart.length > 0) {
+        e.preventDefault();
+        const activeIdx = state.selectedCartIndex >= 0 && state.selectedCartIndex < state.cart.length
+          ? state.selectedCartIndex
+          : state.cart.length - 1;
+        openInlineQtyEditor(activeIdx);
+        return;
+      }
+
+      // Ultra-Fast Numpad + / - / * / Del on empty Barcode Box OR outside inputs (zero conflict with barcode scanners)
+      if (state.cart.length > 0 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        const activeIdx = state.selectedCartIndex >= 0 && state.selectedCartIndex < state.cart.length
+          ? state.selectedCartIndex
+          : state.cart.length - 1;
+        const activeItem = state.cart[activeIdx];
+        if (!activeItem) return;
+
+        const isNumpadSpeed =
+          (e.code === 'NumpadAdd' || e.code === 'NumpadSubtract' || e.code === 'NumpadMultiply') &&
+          (!isTextInput || isEmptyBarcodeInput);
+
+        if (isNumpadSpeed || (!isTextInput && (e.key === '+' || e.key === '=' || e.key === 'ArrowRight' || e.key === '-' || e.key === 'ArrowLeft' || e.key === '*' || e.key === 'Delete')) || (isEmptyBarcodeInput && e.key === 'Delete')) {
+          if (e.code === 'NumpadAdd' || e.key === '+' || e.key === '=' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            setSelectedCartIndex(activeIdx);
+            state.updateQuantity(activeIdx, activeItem.quantity + 1);
+            posSound.playBeepSuccess();
+            return;
+          }
+          if (e.code === 'NumpadSubtract' || e.key === '-' || e.key === 'ArrowLeft') {
+            e.preventDefault();
+            setSelectedCartIndex(activeIdx);
+            state.updateQuantity(activeIdx, activeItem.quantity - 1);
+            return;
+          }
+          if (e.code === 'NumpadMultiply' || e.key === '*') {
+            e.preventDefault();
+            openInlineQtyEditor(activeIdx);
+            return;
+          }
+          if (e.key === 'Delete') {
+            e.preventDefault();
+            state.removeFromCart(activeIdx);
+            setSelectedCartIndex(prev => Math.max(-1, prev - 1));
+            return;
+          }
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handlePosKeyDown);
+    window.addEventListener('pos-focus-barcode', focusBarcode);
+    focusBarcode();
+    return () => {
+      window.removeEventListener('keydown', handlePosKeyDown);
+      window.removeEventListener('pos-focus-barcode', focusBarcode);
+    };
+  }, [
+    isDesktopElectron,
+    editingCartQtyIdx,
+    isLabelStudioOpen,
+    isScannerSetupOpen,
+    isCameraModalOpen,
+    isSubstitutesModalOpen,
+    showCustomerQrModal,
+    isReturnModalOpen,
+    isNewCustomerModalOpen,
+    onOpenReceipt
+  ]);
+
   // 10. Load & Process Sales Return
   const handleFetchReturnInvoice = async () => {
     if (!returnInvoiceNumber.trim()) return;
@@ -1536,12 +2008,18 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     const itemsToReturn: any[] = [];
     let calculatedRefund = 0;
 
+    const origSubTotal = Number(returnOriginalInvoice.subTotal) || returnOriginalInvoice.items.reduce((s: number, it: any) => s + (Number(it.quantity) || 1) * (Number(it.rate) || Number(it.mrp) || 0), 0);
+    const origGrand = Number(returnOriginalInvoice.grandTotal) || origSubTotal;
+    const taxAndDiscountFactor = origSubTotal > 0 ? origGrand / origSubTotal : 1;
+
     returnOriginalInvoice.items.forEach((it: any, idx: number) => {
       const key = `${it.batchNumber}_${idx}`;
       const qty = returnItemsSelection[key] || 0;
       if (qty > 0) {
         const itemRate = Number(it.rate) || Number(it.mrp) || 0;
-        const refund = qty * itemRate;
+        const itemDiscPct = Number(it.discountPercent) || 0;
+        const netUnitAmt = qty * itemRate * (1 - itemDiscPct / 100);
+        const refund = Math.round(netUnitAmt * taxAndDiscountFactor * 100) / 100;
         calculatedRefund += refund;
         itemsToReturn.push({
           name: it.name,
@@ -1568,16 +2046,18 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
           reason: returnReason,
           condition: returnCondition,
           refundMode: returnRefundMode,
-          refundAmount: calculatedRefund
+          refundAmount: Math.min(origGrand, Math.round(calculatedRefund * 100) / 100)
         })
       });
 
-      if (res.ok) {
-        const result = await res.json();
-        alert(`✓ Return Successful!\n${result.message}`);
+      const result = await res.json().catch(() => ({}));
+      if (res.ok && result.success !== false) {
+        alert(`✓ Return Successful!\n${result.message || 'Credit note recorded.'}`);
         setIsReturnModalOpen(false);
         setReturnOriginalInvoice(null);
         setReturnInvoiceNumber('');
+      } else {
+        alert(`Return failed: ${result.message || `HTTP ${res.status}`}`);
       }
     } catch (err) {
       alert('Failed to process return: ' + String(err));
@@ -1710,18 +2190,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
           {/* Top Barcode Row */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11px] px-1">
-              <button
-                type="button"
-                onClick={() => setIsScannerSetupOpen(true)}
-                className="font-bold text-[#008F91] hover:text-[#007A7C] flex items-center gap-1.5 transition-colors cursor-pointer group"
-                title="Open Barcode Scanner Setup & Diagnostics Suite"
-              >
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Barcode Scanner Active</span>
-                <span className="text-[10px] bg-teal-100 text-teal-800 font-bold px-1.5 py-0.2 rounded font-mono group-hover:bg-teal-200">
-                  READY
-                </span>
-              </button>
+              <ScannerStatusBadge onClick={() => setIsScannerSetupOpen(true)} />
 
               <div className="flex items-center gap-2">
                 {/* 13-Digit EAN Auto-Add Toggle */}
@@ -1770,6 +2239,17 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                   <span>Camera Scan</span>
                 </button>
 
+                {/* Print Barcode Stickers Studio Button */}
+                <button
+                  type="button"
+                  onClick={() => setIsLabelStudioOpen(true)}
+                  className="px-2.5 py-0.5 bg-slate-800 hover:bg-slate-900 text-white rounded font-bold text-[10px] flex items-center gap-1 shadow-2xs transition-all cursor-pointer"
+                  title="Print customizable Thermal / A4 Barcode & 2D QR Stickers"
+                >
+                  <Printer className="w-3 h-3 text-teal-300" />
+                  <span>Print Stickers</span>
+                </button>
+
                 {/* Scanner Setup Button */}
                 <button
                   type="button"
@@ -1787,10 +2267,18 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
               <Barcode className="w-4 h-4 text-teal-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 ref={barcodeInputRef}
+                data-barcode-input="true"
                 type="text"
                 value={barcodeInput}
                 onChange={(e) => setBarcodeInput(e.target.value)}
-                placeholder="Scan Barcode / Enter EAN code (e.g. 8901030829145)..."
+                onPaste={(e) => {
+                  const pasted = e.clipboardData?.getData('text')?.trim();
+                  if (pasted && pasted.length >= 3) {
+                    e.preventDefault();
+                    processBarcodeScan(pasted);
+                  }
+                }}
+                placeholder="Scan EVM EWLS-126 / 2D / 1D Barcode or Enter EAN..."
                 className="w-full pl-10 pr-10 py-2.5 bg-teal-50/40 border-2 border-teal-300/80 rounded-xl text-xs font-mono text-slate-800 placeholder-teal-700/60 focus:outline-none focus:ring-2 focus:ring-[#008F91] focus:bg-white transition-all shadow-2xs"
               />
               {barcodeInput && (
@@ -1835,6 +2323,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                 { id: 'ALL', label: 'All Items' },
                 { id: 'FAST', label: '⚡ Fast Moving' },
                 { id: 'OTC', label: 'OTC Only' },
+                { id: 'GENERAL', label: '🧴 Cosmetics / General' },
                 { id: 'SCHEDULE_H', label: 'Schedule H / H1' },
                 { id: 'NEAR_EXPIRY', label: '⏳ Near Expiry' },
                 { id: 'LOW_STOCK', label: '⚠️ Low Stock' }
@@ -1861,33 +2350,21 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                 <span>Quick Add:</span>
               </span>
               <div className="flex items-center gap-1.5 shrink-0">
-                {[
-                  { name: 'Dolo 650', price: '₹31.00', match: 'Dolo' },
-                  { name: 'Augmentin 625', price: '₹205.00', match: 'Augmentin' },
-                  { name: 'Pan-D', price: '₹180.00', match: 'Pan-D' },
-                  { name: 'Azithral 500', price: '₹120.00', match: 'Azithral' },
-                  { name: 'Shelcal 500', price: '₹118.00', match: 'Shelcal' },
-                  { name: 'Telma-H', price: '₹260.00', match: 'Telma-H' },
-                  { name: 'Combiflam', price: '₹42.00', match: 'Combiflam' },
-                ].map((item, idx) => (
+                {FAST_MOVING_PRESETS.map((item, idx) => (
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => {
-                      const found = searchResults.find(m => m.name.toLowerCase().includes(item.match.toLowerCase())) ||
-                        sampleCatalog.find(m => m.name.toLowerCase().includes(item.match.toLowerCase()));
-                      if (found) {
-                        const batch = getFefoBatch(found);
-                        addToCart(found, batch);
-                      } else {
-                        setSearchQuery(item.match);
-                      }
-                    }}
+                    onClick={() => handleQuickAddPreset(idx)}
                     className="px-2 py-0.5 bg-white hover:bg-teal-50 text-slate-800 hover:text-[#008F91] border border-slate-200 hover:border-teal-300 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all shadow-2xs cursor-pointer shrink-0"
                   >
                     <Plus className="w-2.5 h-2.5 text-[#008F91]" />
                     <span>{item.name}</span>
                     <span className="text-[#008F91] font-mono">{item.price}</span>
+                    {isDesktopElectron && idx < 6 && shortcutMap[`pos_quick_add_${idx + 1}`] && (
+                      <kbd className="text-[8px] px-1 py-0.2 bg-slate-900 text-amber-300 rounded font-mono">
+                        {shortcutMap[`pos_quick_add_${idx + 1}`]}
+                      </kbd>
+                    )}
                   </button>
                 ))}
               </div>
@@ -2646,7 +3123,15 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                 </div>
               ) : (
                 cart.map((item, idx) => (
-                  <div key={idx} className="py-2.5 text-xs flex items-center justify-between gap-2 hover:bg-slate-50/60 p-1 rounded-lg">
+                  <div
+                    key={idx}
+                    onClick={() => isDesktopElectron && setSelectedCartIndex(idx)}
+                    className={`py-2.5 text-xs flex items-center justify-between gap-2 p-1.5 rounded-lg transition-all ${
+                      isDesktopElectron && selectedCartIndex === idx
+                        ? 'bg-teal-50 border border-[#008F91] ring-1 ring-[#008F91]/40'
+                        : 'hover:bg-slate-50/60'
+                    }`}
+                  >
                     <div className="flex-1 truncate">
                       <div className="font-bold text-slate-900 truncate">{item.name}</div>
                       <div className="text-[10px] text-slate-500 flex items-center gap-2">
@@ -2665,7 +3150,50 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                         >
                           <Minus className="w-2.5 h-2.5" />
                         </button>
-                        <span className="w-6 text-center font-bold text-slate-800 text-[11px]">{item.quantity}</span>
+                        {isDesktopElectron && editingCartQtyIdx === idx ? (
+                          <input
+                            ref={cartQtyInputRef}
+                            type="number"
+                            min={1}
+                            value={editingCartQtyVal}
+                            onChange={(e) => setEditingCartQtyVal(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                const parsedQty = Math.max(1, parseInt(editingCartQtyVal, 10) || 1);
+                                updateQuantity(idx, parsedQty);
+                                setEditingCartQtyIdx(null);
+                                setTimeout(() => barcodeInputRef.current?.focus(), 15);
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                setEditingCartQtyIdx(null);
+                                setTimeout(() => barcodeInputRef.current?.focus(), 15);
+                              }
+                            }}
+                            onBlur={() => {
+                              const parsedQty = Math.max(1, parseInt(editingCartQtyVal, 10) || item.quantity);
+                              updateQuantity(idx, parsedQty);
+                              setEditingCartQtyIdx(null);
+                            }}
+                            className="w-10 text-center font-mono font-black text-teal-900 bg-amber-50 text-[11px] focus:outline-none"
+                          />
+                        ) : (
+                          <span
+                            onDoubleClick={() => {
+                              if (!isDesktopElectron) return;
+                              setEditingCartQtyIdx(idx);
+                              setEditingCartQtyVal(String(item.quantity));
+                              setTimeout(() => {
+                                cartQtyInputRef.current?.focus();
+                                cartQtyInputRef.current?.select();
+                              }, 15);
+                            }}
+                            className="w-6 text-center font-bold text-slate-800 text-[11px]"
+                            title={isDesktopElectron ? `Qty (${shortcutMap.pos_quick_qty || 'Ctrl+Q'} or * to type exact qty)` : undefined}
+                          >
+                            {item.quantity}
+                          </span>
+                        )}
                         <button
                           onClick={() => updateQuantity(idx, item.quantity + 1)}
                           className="w-5 h-6 bg-slate-100 hover:bg-slate-200 flex items-center justify-center font-bold text-slate-600"
@@ -2717,6 +3245,48 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                 <span>Total GST (CGST + SGST):</span>
                 <span>₹{totalGst.toFixed(2)}</span>
               </div>
+              <div className="flex items-center justify-between gap-2 pt-0.5">
+                <span className="flex items-center gap-1">
+                  <span>Bill Discount (%):</span>
+                  {isDesktopElectron && (
+                    <kbd className="text-[9px] px-1 py-0.2 bg-slate-100 border border-slate-300 rounded font-mono text-slate-600">
+                      {shortcutMap.pos_focus_discount || 'Ctrl+D'}
+                    </kbd>
+                  )}
+                </span>
+                <div className="flex items-center gap-1">
+                  {[0, 5, 10].map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => setGlobalDiscount(pct)}
+                      className={`px-1.5 py-0.2 rounded text-[9px] font-bold border cursor-pointer ${
+                        globalDiscount === pct
+                          ? 'bg-[#008F91] text-white border-[#008F91]'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-teal-50'
+                      }`}
+                    >
+                      {pct}%
+                    </button>
+                  ))}
+                  <input
+                    ref={globalDiscountInputRef}
+                    type="number"
+                    min={0}
+                    max={50}
+                    step={0.5}
+                    value={globalDiscount}
+                    onChange={(e) => setGlobalDiscount(Math.min(50, Math.max(0, Number(e.target.value) || 0)))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        barcodeInputRef.current?.focus();
+                      }
+                    }}
+                    className="w-12 px-1.5 py-0.5 bg-white border border-slate-300 rounded text-right font-mono font-bold text-[11px] text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#008F91]"
+                  />
+                </div>
+              </div>
               {totalDiscount > 0 && (
                 <div className="flex justify-between text-emerald-600 font-semibold">
                   <span>Discount Total:</span>
@@ -2758,6 +3328,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-teal-900">Cash Received:</span>
                   <input
+                    ref={tenderedCashInputRef}
                     type="number"
                     value={tenderedCash}
                     onChange={(e) => setTenderedCash(e.target.value)}
@@ -2909,12 +3480,16 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
 
             {/* Complete Sale Action Button */}
             <button
-              onClick={handleCompleteSale}
+              onClick={() => void handleCompleteSale('NONE')}
               disabled={cart.length === 0 || isProcessing}
               className="w-full py-3.5 bg-[#008F91] hover:bg-[#007A7C] text-white font-extrabold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer"
             >
               <CheckCircle2 className="w-5 h-5" />
-              <span>{isProcessing ? 'Processing Transaction...' : `Complete Sale • ₹${grandTotal.toFixed(2)}`}</span>
+              <span>
+                {isProcessing
+                  ? 'Processing Transaction...'
+                  : `Complete Sale • ₹${grandTotal.toFixed(2)}${isDesktopElectron ? ` [${shortcutMap.pos_bill_save_only || 'F12'}]` : ''}`}
+              </span>
             </button>
 
             {/* Post-Billing Instant Actions */}
@@ -3334,6 +3909,54 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
         sampleMedicines={searchResults.length > 0 ? searchResults : sampleCatalog}
       />
 
+      {/* MODAL: Advanced Barcode & 2D Sticker Print Studio */}
+      <BarcodeLabelPrintStudioModal
+        isOpen={isLabelStudioOpen}
+        onClose={() => setIsLabelStudioOpen(false)}
+        storeName={storeProfile.storeName || 'SAI SAMARTH MEDICAL'}
+        initialItems={
+          cart.length > 0
+            ? cart.map((c) => ({
+                id: c.medicineId,
+                name: c.name,
+                genericName: c.genericName,
+                barcode:
+                  (searchResults.find((m) => m.id === c.medicineId)?.barcode ||
+                    sampleCatalog.find((m) => m.id === c.medicineId)?.barcode ||
+                    c.medicineId),
+                batchNumber: c.batchNumber,
+                expiryDate: c.expiryDate,
+                mrp: Number(c.mrp || c.rate || 0),
+                sellingPrice: Number(c.rate || 0),
+                rackNumber: c.rackNumber,
+                copies: Math.max(1, c.quantity || 1)
+              }))
+            : (searchResults.length > 0 ? searchResults : sampleCatalog).slice(0, 1).map((m: any) => ({
+                id: m.id,
+                name: m.name,
+                genericName: m.genericName,
+                barcode: m.barcode || '8901030829145',
+                batchNumber: m.batches?.[0]?.batchNumber || 'BAT26B01',
+                expiryDate: m.batches?.[0]?.expiryDate || '12/28',
+                mrp: Number(m.mrp || 0),
+                sellingPrice: Number(m.sellingPrice || m.mrp || 0),
+                rackNumber: m.rackNumber,
+                copies: 1
+              }))
+        }
+        catalogItems={(searchResults.length > 0 ? searchResults : sampleCatalog).map((m: any) => ({
+          id: m.id,
+          name: m.name,
+          genericName: m.genericName,
+          barcode: m.barcode,
+          batchNumber: m.batches?.[0]?.batchNumber,
+          expiryDate: m.batches?.[0]?.expiryDate,
+          mrp: Number(m.mrp || 0),
+          sellingPrice: Number(m.sellingPrice || m.mrp || 0),
+          rackNumber: m.rackNumber
+        }))}
+      />
+
       {/* MODAL 5: Generic Substitute Finder */}
       <GenericSubstituteModal
         isOpen={isSubstitutesModalOpen}
@@ -3357,6 +3980,43 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
         amount={paymentMethod === 'Split' ? splitUpiAmount : grandTotal}
         billNumber={`COUNTER-${Date.now().toString().slice(-4)}`}
       />
+
+      {/* Windows Desktop (.EXE) Exclusive 99% Mouse-Free POS Shortcut Bar */}
+      {isDesktopElectron && (
+        <div className="lg:col-span-12 bg-[#003F46] text-teal-100 px-3.5 py-2 rounded-xl border border-[#005B64] flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono shadow-xs">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <span><kbd className="px-1.5 py-0.5 bg-[#00282C] text-amber-300 rounded font-bold">{shortcutMap.pos_focus_barcode || 'F2'}</kbd> Barcode</span>
+            <span><kbd className="px-1.5 py-0.5 bg-[#00282C] text-amber-300 rounded font-bold">{shortcutMap.pos_focus_search || 'F3'}</kbd> Search</span>
+            <span><kbd className="px-1.5 py-0.5 bg-[#00282C] text-amber-300 rounded font-bold">{shortcutMap.pos_focus_customer || 'F4'}</kbd> Cust</span>
+            <span><kbd className="px-1.5 py-0.5 bg-[#00282C] text-amber-300 rounded font-bold">Ctrl+1..6</kbd> Quick Add</span>
+            <span><kbd className="px-1.5 py-0.5 bg-[#00282C] text-amber-300 rounded font-bold">+ / - / *</kbd> Qty</span>
+            <span><kbd className="px-1.5 py-0.5 bg-[#00282C] text-amber-300 rounded font-bold">{shortcutMap.pos_focus_discount || 'Ctrl+D'}</kbd> Disc%</span>
+            <span><kbd className="px-1.5 py-0.5 bg-[#00282C] text-amber-300 rounded font-bold">{shortcutMap.pos_cycle_payment || 'F5'}</kbd> Pay</span>
+            <span><kbd className="px-1.5 py-0.5 bg-[#00282C] text-amber-300 rounded font-bold">{shortcutMap.pos_focus_cash || 'F6'}</kbd> Cash</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-emerald-300 font-bold">
+              <kbd className="px-1.5 py-0.5 bg-emerald-900 text-emerald-200 rounded">{shortcutMap.pos_instant_cash_bill || 'Ctrl+Shift+C'}</kbd> Cash+Print
+            </span>
+            <span className="text-emerald-300 font-bold">
+              <kbd className="px-1.5 py-0.5 bg-emerald-900 text-emerald-200 rounded">{shortcutMap.pos_bill_thermal || 'F10'}</kbd> Bill+Thermal
+            </span>
+            <span className="text-sky-300 font-bold">
+              <kbd className="px-1.5 py-0.5 bg-sky-900 text-sky-200 rounded">{shortcutMap.pos_bill_a4 || 'F11'}</kbd> A4
+            </span>
+            <span className="text-amber-300 font-bold">
+              <kbd className="px-1.5 py-0.5 bg-amber-900 text-amber-200 rounded">{shortcutMap.pos_bill_save_only || 'F12'}</kbd> 0ms Save
+            </span>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('open-desktop-shortcuts'))}
+              className="px-2 py-0.5 bg-white/10 hover:bg-white/20 text-white rounded font-bold cursor-pointer"
+            >
+              {shortcutMap.global_help || 'F1'} Edit Keys
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Floating Action Toast Notification */}
       {toastMessage && (

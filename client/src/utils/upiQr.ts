@@ -70,7 +70,6 @@ export async function generateUpiQrDataUrl(
     });
   } catch (err) {
     console.error('Failed to generate offline UPI QR code', err);
-    // Safe fallback to public QR server if canvas context fails
-    return `https://api.qrserver.com/v1/create-qr-code/?size=${options?.width || 200}x${options?.width || 200}&data=${encodeURIComponent(uri)}`;
+    return '';
   }
 }

@@ -327,6 +327,196 @@ export function ensureSqliteDatabaseReady(dbFilePath: string, dataRoot: string):
       }
     }
 
+    if (!applied.has(2)) {
+      db.exec('BEGIN IMMEDIATE;');
+      try {
+        db.exec(`
+          CREATE TABLE IF NOT EXISTS "AIAgentConfiguration" (
+            "id" TEXT NOT NULL PRIMARY KEY,
+            "scopeKey" TEXT NOT NULL DEFAULT 'GLOBAL',
+            "aiEnabled" BOOLEAN NOT NULL DEFAULT true,
+            "activeProvider" TEXT NOT NULL DEFAULT 'openai',
+            "activeModel" TEXT NOT NULL DEFAULT 'gpt-4o-mini',
+            "fallbackProvidersJson" JSONB NOT NULL DEFAULT '["claude","gemini","gateway"]',
+            "systemPrompt" TEXT,
+            "defaultLanguage" TEXT NOT NULL DEFAULT 'en',
+            "voiceEnabled" BOOLEAN NOT NULL DEFAULT true,
+            "streamingEnabled" BOOLEAN NOT NULL DEFAULT true,
+            "attachmentsEnabled" BOOLEAN NOT NULL DEFAULT true,
+            "rateLimitPerMinute" INTEGER NOT NULL DEFAULT 20,
+            "dailyTokenCapPerTenant" INTEGER NOT NULL DEFAULT 250000,
+            "rolePermissionsJson" JSONB NOT NULL DEFAULT '{}',
+            "updatedBy" TEXT,
+            "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" DATETIME NOT NULL
+          );
+          CREATE TABLE IF NOT EXISTS "AIConversation" (
+            "id" TEXT NOT NULL PRIMARY KEY,
+            "tenantId" TEXT,
+            "userId" TEXT,
+            "ownerEmail" TEXT,
+            "title" TEXT NOT NULL DEFAULT 'New AI Support Chat',
+            "businessType" TEXT,
+            "isPinned" BOOLEAN NOT NULL DEFAULT false,
+            "isArchived" BOOLEAN NOT NULL DEFAULT false,
+            "lastMessageAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" DATETIME NOT NULL,
+            CONSTRAINT "AIConversation_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+            CONSTRAINT "AIConversation_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+          );
+          CREATE TABLE IF NOT EXISTS "AIMessage" (
+            "id" TEXT NOT NULL PRIMARY KEY,
+            "conversationId" TEXT NOT NULL,
+            "userId" TEXT,
+            "role" TEXT NOT NULL,
+            "content" TEXT NOT NULL,
+            "language" TEXT NOT NULL DEFAULT 'en',
+            "provider" TEXT,
+            "model" TEXT,
+            "promptTokens" INTEGER NOT NULL DEFAULT 0,
+            "completionTokens" INTEGER NOT NULL DEFAULT 0,
+            "costUsd" REAL NOT NULL DEFAULT 0.000000,
+            "attachmentsJson" JSONB NOT NULL DEFAULT '[]',
+            "toolCallsJson" JSONB NOT NULL DEFAULT '[]',
+            "ragCitationsJson" JSONB NOT NULL DEFAULT '[]',
+            "isPartial" BOOLEAN NOT NULL DEFAULT false,
+            "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CONSTRAINT "AIMessage_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "AIConversation" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+            CONSTRAINT "AIMessage_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+          );
+          CREATE TABLE IF NOT EXISTS "AIKnowledgeDocument" (
+            "id" TEXT NOT NULL PRIMARY KEY,
+            "tenantId" TEXT,
+            "title" TEXT NOT NULL,
+            "moduleTag" TEXT NOT NULL,
+            "category" TEXT NOT NULL DEFAULT 'GENERAL',
+            "sourceType" TEXT NOT NULL DEFAULT 'MANUAL',
+            "visibility" TEXT NOT NULL DEFAULT 'TENANT_SAFE',
+            "content" TEXT NOT NULL,
+            "isApproved" BOOLEAN NOT NULL DEFAULT true,
+            "isActive" BOOLEAN NOT NULL DEFAULT true,
+            "createdBy" TEXT,
+            "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" DATETIME NOT NULL,
+            CONSTRAINT "AIKnowledgeDocument_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+          );
+          CREATE TABLE IF NOT EXISTS "AIKnowledgeChunk" (
+            "id" TEXT NOT NULL PRIMARY KEY,
+            "documentId" TEXT NOT NULL,
+            "chunkIndex" INTEGER NOT NULL,
+            "content" TEXT NOT NULL,
+            "keywords" TEXT NOT NULL DEFAULT '',
+            "embeddingJson" JSONB,
+            "tokenEstimate" INTEGER NOT NULL DEFAULT 0,
+            "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CONSTRAINT "AIKnowledgeChunk_documentId_fkey" FOREIGN KEY ("documentId") REFERENCES "AIKnowledgeDocument" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+          );
+          CREATE TABLE IF NOT EXISTS "AISupportTicket" (
+            "id" TEXT NOT NULL PRIMARY KEY,
+            "ticketNumber" TEXT NOT NULL,
+            "tenantId" TEXT,
+            "userId" TEXT,
+            "conversationId" TEXT,
+            "businessType" TEXT,
+            "contactName" TEXT,
+            "contactPhone" TEXT,
+            "contactEmail" TEXT,
+            "subject" TEXT NOT NULL,
+            "issueDescription" TEXT NOT NULL,
+            "conversationSummary" TEXT,
+            "errorDetails" TEXT,
+            "attachmentsJson" JSONB NOT NULL DEFAULT '[]',
+            "diagnosticsJson" JSONB NOT NULL DEFAULT '{}',
+            "priority" TEXT NOT NULL DEFAULT 'HIGH',
+            "status" TEXT NOT NULL DEFAULT 'OPEN',
+            "assignedAdminEmail" TEXT,
+            "resolutionHistory" JSONB NOT NULL DEFAULT '[]',
+            "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "resolvedAt" DATETIME,
+            CONSTRAINT "AISupportTicket_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+            CONSTRAINT "AISupportTicket_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+            CONSTRAINT "AISupportTicket_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "AIConversation" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+          );
+          CREATE TABLE IF NOT EXISTS "AIToolExecution" (
+            "id" TEXT NOT NULL PRIMARY KEY,
+            "conversationId" TEXT,
+            "tenantId" TEXT,
+            "userId" TEXT,
+            "userRole" TEXT,
+            "toolName" TEXT NOT NULL,
+            "inputJson" JSONB NOT NULL DEFAULT '{}',
+            "outputSummary" TEXT NOT NULL,
+            "status" TEXT NOT NULL,
+            "durationMs" INTEGER NOT NULL DEFAULT 0,
+            "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CONSTRAINT "AIToolExecution_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+            CONSTRAINT "AIToolExecution_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "AIConversation" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+          );
+          CREATE TABLE IF NOT EXISTS "AIUsageLog" (
+            "id" TEXT NOT NULL PRIMARY KEY,
+            "tenantId" TEXT,
+            "userId" TEXT,
+            "conversationId" TEXT,
+            "provider" TEXT NOT NULL,
+            "model" TEXT NOT NULL,
+            "promptTokens" INTEGER NOT NULL DEFAULT 0,
+            "completionTokens" INTEGER NOT NULL DEFAULT 0,
+            "totalTokens" INTEGER NOT NULL DEFAULT 0,
+            "estimatedCostUsd" REAL NOT NULL DEFAULT 0.000000,
+            "latencyMs" INTEGER NOT NULL DEFAULT 0,
+            "status" TEXT NOT NULL DEFAULT 'SUCCESS',
+            "errorMessage" TEXT,
+            "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CONSTRAINT "AIUsageLog_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+            CONSTRAINT "AIUsageLog_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+            CONSTRAINT "AIUsageLog_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "AIConversation" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+          );
+          CREATE TABLE IF NOT EXISTS "AIFeedback" (
+            "id" TEXT NOT NULL PRIMARY KEY,
+            "tenantId" TEXT,
+            "userId" TEXT,
+            "conversationId" TEXT,
+            "messageId" TEXT NOT NULL,
+            "rating" TEXT NOT NULL,
+            "comment" TEXT,
+            "topic" TEXT,
+            "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CONSTRAINT "AIFeedback_tenantId_fkey" FOREIGN KEY ("tenantId") REFERENCES "Tenant" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+            CONSTRAINT "AIFeedback_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+            CONSTRAINT "AIFeedback_conversationId_fkey" FOREIGN KEY ("conversationId") REFERENCES "AIConversation" ("id") ON DELETE SET NULL ON UPDATE CASCADE,
+            CONSTRAINT "AIFeedback_messageId_fkey" FOREIGN KEY ("messageId") REFERENCES "AIMessage" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+          );
+          CREATE UNIQUE INDEX IF NOT EXISTS "AIAgentConfiguration_scopeKey_key" ON "AIAgentConfiguration"("scopeKey");
+          CREATE INDEX IF NOT EXISTS "AIConversation_tenantId_userId_isArchived_lastMessageAt_idx" ON "AIConversation"("tenantId", "userId", "isArchived", "lastMessageAt");
+          CREATE INDEX IF NOT EXISTS "AIConversation_ownerEmail_idx" ON "AIConversation"("ownerEmail");
+          CREATE INDEX IF NOT EXISTS "AIMessage_conversationId_createdAt_idx" ON "AIMessage"("conversationId", "createdAt");
+          CREATE INDEX IF NOT EXISTS "AIKnowledgeDocument_tenantId_moduleTag_isApproved_isActive_idx" ON "AIKnowledgeDocument"("tenantId", "moduleTag", "isApproved", "isActive");
+          CREATE INDEX IF NOT EXISTS "AIKnowledgeChunk_documentId_idx" ON "AIKnowledgeChunk"("documentId");
+          CREATE UNIQUE INDEX IF NOT EXISTS "AIKnowledgeChunk_documentId_chunkIndex_key" ON "AIKnowledgeChunk"("documentId", "chunkIndex");
+          CREATE UNIQUE INDEX IF NOT EXISTS "AISupportTicket_ticketNumber_key" ON "AISupportTicket"("ticketNumber");
+          CREATE INDEX IF NOT EXISTS "AISupportTicket_tenantId_status_createdAt_idx" ON "AISupportTicket"("tenantId", "status", "createdAt");
+          CREATE INDEX IF NOT EXISTS "AISupportTicket_status_priority_idx" ON "AISupportTicket"("status", "priority");
+          CREATE INDEX IF NOT EXISTS "AIToolExecution_tenantId_toolName_createdAt_idx" ON "AIToolExecution"("tenantId", "toolName", "createdAt");
+          CREATE INDEX IF NOT EXISTS "AIToolExecution_status_idx" ON "AIToolExecution"("status");
+          CREATE INDEX IF NOT EXISTS "AIUsageLog_tenantId_createdAt_idx" ON "AIUsageLog"("tenantId", "createdAt");
+          CREATE INDEX IF NOT EXISTS "AIUsageLog_status_createdAt_idx" ON "AIUsageLog"("status", "createdAt");
+          CREATE INDEX IF NOT EXISTS "AIFeedback_tenantId_rating_createdAt_idx" ON "AIFeedback"("tenantId", "rating", "createdAt");
+          CREATE INDEX IF NOT EXISTS "AIFeedback_messageId_idx" ON "AIFeedback"("messageId");
+        `);
+        db.prepare('INSERT INTO _pharma_desktop_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(
+          2,
+          'enterprise_ai_assistant_9_tables_v2',
+          new Date().toISOString()
+        );
+        db.exec('COMMIT;');
+        appliedMigrations++;
+      } catch (mig2Err) {
+        db.exec('ROLLBACK;');
+        throw mig2Err;
+      }
+    }
+
     // Crash recovery: mark any interrupted IN_PROGRESS operations safely
     const stuck = db
       .prepare("SELECT COUNT(*) as c FROM desktop_runtime_journal WHERE status = 'IN_PROGRESS'")
@@ -405,7 +595,7 @@ export async function seedInitialDesktopIfEmpty(prisma: any): Promise<{ seeded: 
       tenantCode: 'TNT-RETAIL-001',
       businessName: 'Sai Samarth Medical & General Stores',
       businessType: 'RETAIL_PHARMACY',
-      primaryEmail: 'retail@pharmaseven.com',
+      primaryEmail: 'admin@apexcare.com',
       primaryPhone: '+91 98201 11222',
       ownerName: 'Dr. Suresh Deshmukh',
       gstin: '27AABCS1429B1Z5',
@@ -414,13 +604,13 @@ export async function seedInitialDesktopIfEmpty(prisma: any): Promise<{ seeded: 
       licenseKey: 'PH7-RET1-2026-8842-MAIN'
     },
     {
-      tenantCode: 'TNT-WHOL-8011',
-      businessName: 'Apex Pharma Distributors',
+      tenantCode: 'TNT-WHOLESALE-002',
+      businessName: 'MedVantage Wholesale Pharma Distributors',
       businessType: 'WHOLESALE_DISTRIBUTOR',
-      primaryEmail: 'dist@pharmaseven.com',
-      primaryPhone: '+91 98202 33444',
-      ownerName: 'Rajesh Kulkarni',
-      gstin: '27AABCA9921D1Z2',
+      primaryEmail: 'wholesale@pharmaseven.com',
+      primaryPhone: '+91 98112 44331',
+      ownerName: 'Ramanathan Krishnan',
+      gstin: '27BBBCM9876K1Z3',
       branchCode: 'BR-DEPOT-01',
       branchName: 'Central Wholesale Depot',
       licenseKey: 'PH7-DIST-2026-9910-MAIN'

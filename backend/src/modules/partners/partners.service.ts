@@ -405,8 +405,13 @@ export class PartnersService {
     const tenant = await this.resolveTenant(tenantCodeOrId);
     if (!tenant) throw new NotFoundException('Tenant not found');
 
+    const existing = await this.prisma.customer.findFirst({
+      where: { id: customerId, tenantId: tenant.id }
+    });
+    if (!existing) throw new NotFoundException('Customer not found for this business tenant');
+
     const updated = await this.prisma.customer.update({
-      where: { id: customerId },
+      where: { id: existing.id },
       data: {
         name: dto.name,
         phone: dto.phone,
@@ -438,9 +443,14 @@ export class PartnersService {
     const tenant = await this.resolveTenant(tenantCodeOrId);
     if (!tenant) throw new NotFoundException('Tenant not found');
 
+    const existing = await this.prisma.customer.findFirst({
+      where: { id: customerId, tenantId: tenant.id }
+    });
+    if (!existing) throw new NotFoundException('Walk-in customer not found for this business tenant');
+
     // Update customer and mark as converted
     const updated = await this.prisma.customer.update({
-      where: { id: customerId },
+      where: { id: existing.id },
       data: {
         name: dto.name,
         phone: dto.phone,
@@ -575,17 +585,18 @@ export class PartnersService {
     const tenant = await this.resolveTenant(tenantCodeOrId);
     if (!tenant) throw new NotFoundException('Tenant not found');
 
-    const customer = await this.prisma.customer.findFirst({
-      where: { id: customerId, tenantId: tenant.id }
-    });
-    if (!customer) throw new NotFoundException('Customer not found');
-
-    const prevBal = Number(customer.outstandingBalance) || 0;
-    const payAmount = dto.amount !== undefined && Number(dto.amount) > 0 ? Number(dto.amount) : prevBal;
-    const newBal = Math.max(0, Math.round((prevBal - payAmount) * 100) / 100);
     const paymentNumber = `CPAY-${Date.now().toString().slice(-6)}`;
 
     const result = await this.prisma.$transaction(async (tx) => {
+      const customer = await tx.customer.findFirst({
+        where: { id: customerId, tenantId: tenant.id }
+      });
+      if (!customer) throw new NotFoundException('Customer not found');
+
+      const prevBal = Number(customer.outstandingBalance) || 0;
+      const payAmount = dto.amount !== undefined && Number(dto.amount) > 0 ? Number(dto.amount) : prevBal;
+      const newBal = Math.max(0, Math.round((prevBal - payAmount) * 100) / 100);
+
       const payment = await tx.customerPayment.create({
         data: {
           tenantId: tenant.id,
@@ -617,19 +628,19 @@ export class PartnersService {
         }
       });
 
-      return { payment, updatedCustomer };
+      return { payment, updatedCustomer, prevBal, payAmount, newBal, customerName: customer.name };
     });
 
     try {
-      await this.accountingPosting?.postCustomerReceipt(tenant.id, result.payment, customer.name);
+      await this.accountingPosting?.postCustomerReceipt(tenant.id, result.payment, result.customerName);
     } catch {}
 
     return {
       success: true,
       paymentNumber,
-      amountPaid: payAmount,
-      previousBalance: prevBal,
-      newBalance: newBal,
+      amountPaid: result.payAmount,
+      previousBalance: result.prevBal,
+      newBalance: result.newBal,
       payment: result.payment,
       customer: {
         ...result.updatedCustomer,
@@ -659,31 +670,31 @@ export class PartnersService {
     const tenant = await this.resolveTenant(tenantCodeOrId);
     if (!tenant) throw new NotFoundException('Tenant not found');
 
-    const supplier = await this.prisma.supplier.findFirst({
-      where: { id: supplierId, tenantId: tenant.id }
-    });
-    if (!supplier) throw new NotFoundException('Supplier not found');
-
     const amount = Math.max(0, Number(dto.amount) || 0);
-    const prevBal = Number(supplier.outstandingPayables) || 0;
-    const newOutstanding = Math.max(0, Math.round((prevBal - amount) * 100) / 100);
     const voucherNo = `SPAY-${Date.now().toString().slice(-6)}`;
 
-    const paymentObj = {
-      id: voucherNo,
-      voucherNumber: voucherNo,
-      supplierId: supplier.id,
-      supplierName: supplier.name,
-      amount,
-      paymentMode: dto.paymentMode || 'NEFT / RTGS',
-      referenceNumber: dto.referenceNumber || '',
-      notes: dto.notes || `Supplier payment to ${supplier.name}`,
-      previousOutstanding: prevBal,
-      newOutstanding,
-      date: new Date().toISOString()
-    };
+    const paymentObj = await this.prisma.$transaction(async (tx) => {
+      const supplier = await tx.supplier.findFirst({
+        where: { id: supplierId, tenantId: tenant.id }
+      });
+      if (!supplier) throw new NotFoundException('Supplier not found');
 
-    await this.prisma.$transaction(async (tx) => {
+      const prevBal = Number(supplier.outstandingPayables) || 0;
+      const newOutstanding = Math.max(0, Math.round((prevBal - amount) * 100) / 100);
+      const pObj = {
+        id: voucherNo,
+        voucherNumber: voucherNo,
+        supplierId: supplier.id,
+        supplierName: supplier.name,
+        amount,
+        paymentMode: dto.paymentMode || 'NEFT / RTGS',
+        referenceNumber: dto.referenceNumber || '',
+        notes: dto.notes || `Supplier payment to ${supplier.name}`,
+        previousOutstanding: prevBal,
+        newOutstanding,
+        date: new Date().toISOString()
+      };
+
       await tx.supplier.update({
         where: { id: supplier.id },
         data: { outstandingPayables: newOutstanding }
@@ -696,9 +707,10 @@ export class PartnersService {
           actorType: 'OWNER',
           action: 'SUPPLIER_PAYMENT_RECORDED',
           module: 'SUPPLIERS',
-          details: paymentObj
+          details: pObj
         }
       });
+      return pObj;
     });
 
     try {
@@ -707,7 +719,7 @@ export class PartnersService {
 
     return {
       success: true,
-      newOutstanding,
+      newOutstanding: paymentObj.newOutstanding,
       payment: paymentObj
     };
   }

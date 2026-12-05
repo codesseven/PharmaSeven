@@ -1,9 +1,9 @@
-import { Controller, Get, Post, Body, Headers, Query, Req, HttpCode, HttpStatus, Inject, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Body, Headers, Query, Req, HttpCode, HttpStatus, Inject, UseGuards, ForbiddenException } from '@nestjs/common';
 import { SectorsService } from './sectors.service';
 import { AuthService } from '../auth/auth.service';
 import { TenantGuard } from '../../common/guards/tenant.guard';
+import { CurrentTenant } from '../../common/decorators/tenant.decorator';
 import { Public } from '../../common/decorators/public.decorator';
-import * as jwt from 'jsonwebtoken';
 
 @Controller('api/tenant')
 @UseGuards(TenantGuard)
@@ -20,27 +20,22 @@ export class SectorsController {
   }
 
   @Get('store-profile')
-  async getStoreProfile(@Headers('x-tenant-id') tenantId: string, @Query('tenantId') qTenantId: string) {
-    const tid = tenantId || qTenantId || 'TNT-RETAIL-001';
+  async getStoreProfile(@CurrentTenant() tid: string) {
     return this.authService.getStoreProfile(tid);
   }
 
   @Post('import-master')
   @HttpCode(HttpStatus.OK)
   async importMaster(
-    @Headers('x-tenant-id') tenantId: string,
+    @CurrentTenant() tenantId: string,
     @Body() body: { masterMedicineId: string }
   ) {
-    return this.sectorsService.importMasterMedicine(tenantId || 'TNT-RETAIL-001', body.masterMedicineId);
+    return this.sectorsService.importMasterMedicine(tenantId, body.masterMedicineId);
   }
 
   // Licensing & SaaS Entitlements
   @Get('my-license')
-  async getMyLicense(
-    @Headers('x-tenant-id') tenantId: string,
-    @Query('tenantId') qTenantId: string
-  ) {
-    const tid = tenantId || qTenantId || 'TNT-RETAIL-001';
+  async getMyLicense(@CurrentTenant() tid: string) {
     return this.sectorsService.getMyLicense(tid);
   }
 
@@ -53,20 +48,15 @@ export class SectorsController {
   @Post('activate-license')
   @HttpCode(HttpStatus.OK)
   async activateLicense(
-    @Headers('x-tenant-id') tenantId: string,
-    @Body() body: { tenantId?: string; licenseKey: string }
+    @CurrentTenant() tid: string,
+    @Body() body: { licenseKey: string }
   ) {
-    const tid = body.tenantId || tenantId || 'TNT-RETAIL-001';
     return this.sectorsService.activateLicenseKey(tid, body.licenseKey);
   }
 
   @Post('activate-trial')
   @HttpCode(HttpStatus.OK)
-  async activateTrial(
-    @Headers('x-tenant-id') tenantId: string,
-    @Body() body: { tenantId?: string }
-  ) {
-    const tid = body.tenantId || tenantId || 'TNT-RETAIL-001';
+  async activateTrial(@CurrentTenant() tid: string) {
     return this.sectorsService.activateTrial(tid);
   }
 
@@ -74,10 +64,9 @@ export class SectorsController {
   @Post('payments/create-order')
   @HttpCode(HttpStatus.OK)
   async createPaymentOrder(
-    @Headers('x-tenant-id') tenantId: string,
-    @Body() body: { tenantId?: string; planId: string; paymentMode?: string }
+    @CurrentTenant() tid: string,
+    @Body() body: { planId: string; paymentMode?: string }
   ) {
-    const tid = body.tenantId || tenantId || 'TNT-RETAIL-001';
     return this.sectorsService.createPaymentOrder(tid, body.planId, body.paymentMode);
   }
 
@@ -109,28 +98,19 @@ export class SectorsController {
   @Post('purchase-plan')
   @HttpCode(HttpStatus.OK)
   async purchasePlan(
-    @Headers('x-tenant-id') tenantId: string,
-    @Body() body: { tenantId?: string; planId: string; paymentMode?: string; billingCycle?: any; customerGstin?: string }
+    @CurrentTenant() tid: string,
+    @Body() body: { planId: string; paymentMode?: string; billingCycle?: any; customerGstin?: string; gatewaySignature?: string; gatewayOrderId?: string }
   ) {
-    const tid = body.tenantId || tenantId || 'TNT-RETAIL-001';
     return this.sectorsService.purchasePlanWithInvoice(tid, body);
   }
 
   @Get('invoices')
-  async getInvoices(
-    @Headers('x-tenant-id') tenantId: string,
-    @Query('tenantId') qTenantId: string
-  ) {
-    const tid = tenantId || qTenantId || 'TNT-RETAIL-001';
+  async getInvoices(@CurrentTenant() tid: string) {
     return this.sectorsService.getTenantInvoices(tid);
   }
 
   @Get('license/certificate')
-  async getLicenseCertificate(
-    @Headers('x-tenant-id') tenantId: string,
-    @Query('tenantId') qTenantId: string
-  ) {
-    const tid = tenantId || qTenantId || 'TNT-RETAIL-001';
+  async getLicenseCertificate(@CurrentTenant() tid: string) {
     return this.sectorsService.getLicenseCertificate(tid);
   }
 
@@ -140,38 +120,24 @@ export class SectorsController {
     return this.sectorsService.verifyLicensePublic(key || lKey || '');
   }
 
+  private extractVerifiedActor(req: any, headerTenant?: string) {
+    const u = req?.user;
+    if (!u || (!u.userId && !u.id && !u.email)) {
+      throw new ForbiddenException('AUTH_REQUIRED: Valid authenticated user token is required.');
+    }
+    return {
+      userId: u.userId || u.id,
+      email: u.email,
+      role: u.role,
+      tenantId: req?.tenantId || u.tenantId || headerTenant || '',
+      tenantDbId: req?.tenantDbId || u.tenantDbId || ''
+    };
+  }
+
   // Multi-Business Switcher
   @Get('my-businesses')
-  async getMyBusinesses(
-    @Req() req: any,
-    @Headers('x-tenant-id') tenantIdHeader: string,
-    @Query('tenantId') queryTenantId: string
-  ) {
-    let email = req.headers['x-user-email'];
-    let userId = req.headers['x-user-id'];
-    let tokenTenantId = '';
-
-    const authHeader = req.headers['authorization'] || '';
-    if (authHeader.startsWith('Bearer ')) {
-      try {
-        const token = authHeader.split(' ')[1];
-        const decoded: any = jwt.decode(token);
-        if (decoded) {
-          email = email || decoded.email;
-          userId = userId || decoded.userId || decoded.id;
-          tokenTenantId = decoded.tenantId || '';
-        }
-      } catch {}
-    }
-
-    const effectiveTenantId = tenantIdHeader || queryTenantId || tokenTenantId;
-
-    const userPayload = {
-      userId,
-      email,
-      tenantId: effectiveTenantId
-    };
-    return this.sectorsService.getMyBusinesses(userPayload);
+  async getMyBusinesses(@Req() req: any, @Headers('x-tenant-id') tenantIdHeader: string) {
+    return this.sectorsService.getMyBusinesses(this.extractVerifiedActor(req, tenantIdHeader));
   }
 
   @Post('switch-business')
@@ -181,59 +147,12 @@ export class SectorsController {
     @Headers('x-tenant-id') tenantIdHeader: string,
     @Body() body: { targetTenantCode: string }
   ) {
-    let email = req.headers['x-user-email'];
-    let userId = req.headers['x-user-id'];
-
-    const authHeader = req.headers['authorization'] || '';
-    if (authHeader.startsWith('Bearer ')) {
-      try {
-        const token = authHeader.split(' ')[1];
-        const decoded: any = jwt.decode(token);
-        if (decoded) {
-          email = email || decoded.email;
-          userId = userId || decoded.userId || decoded.id;
-        }
-      } catch {}
-    }
-
-    const userPayload = {
-      userId,
-      email,
-      tenantId: tenantIdHeader
-    };
-    return this.sectorsService.switchBusiness(userPayload, body.targetTenantCode);
+    return this.sectorsService.switchBusiness(this.extractVerifiedActor(req, tenantIdHeader), body.targetTenantCode);
   }
 
   @Get('subscription-entitlements')
-  async getSubscriptionEntitlements(
-    @Req() req: any,
-    @Headers('x-tenant-id') tenantIdHeader: string,
-    @Query('tenantId') queryTenantId: string
-  ) {
-    let email = req.headers['x-user-email'];
-    let userId = req.headers['x-user-id'];
-    let tokenTenantId = '';
-
-    const authHeader = req.headers['authorization'] || '';
-    if (authHeader.startsWith('Bearer ')) {
-      try {
-        const token = authHeader.split(' ')[1];
-        const decoded: any = jwt.decode(token);
-        if (decoded) {
-          email = email || decoded.email;
-          userId = userId || decoded.userId || decoded.id;
-          tokenTenantId = decoded.tenantId || '';
-        }
-      } catch {}
-    }
-
-    const effectiveTenantId = tenantIdHeader || queryTenantId || tokenTenantId;
-    const userPayload = {
-      userId,
-      email,
-      tenantId: effectiveTenantId
-    };
-    return this.sectorsService.getSubscriptionEntitlements(userPayload);
+  async getSubscriptionEntitlements(@Req() req: any, @Headers('x-tenant-id') tenantIdHeader: string) {
+    return this.sectorsService.getSubscriptionEntitlements(this.extractVerifiedActor(req, tenantIdHeader));
   }
 
   @Post('switch-workspace')
@@ -243,30 +162,7 @@ export class SectorsController {
     @Headers('x-tenant-id') tenantIdHeader: string,
     @Body() body: { targetWorkspace: 'RETAIL' | 'DISTRIBUTOR' }
   ) {
-    let email = req.headers['x-user-email'];
-    let userId = req.headers['x-user-id'];
-    let tokenTenantId = '';
-
-    const authHeader = req.headers['authorization'] || '';
-    if (authHeader.startsWith('Bearer ')) {
-      try {
-        const token = authHeader.split(' ')[1];
-        const decoded: any = jwt.decode(token);
-        if (decoded) {
-          email = email || decoded.email;
-          userId = userId || decoded.userId || decoded.id;
-          tokenTenantId = decoded.tenantId || '';
-        }
-      } catch {}
-    }
-
-    const effectiveTenantId = tenantIdHeader || tokenTenantId;
-    const userPayload = {
-      userId,
-      email,
-      tenantId: effectiveTenantId
-    };
-    return this.sectorsService.switchWorkspace(userPayload, body.targetWorkspace);
+    return this.sectorsService.switchWorkspace(this.extractVerifiedActor(req, tenantIdHeader), body.targetWorkspace);
   }
 
   @Post('upgrade-to-combined')
@@ -276,30 +172,7 @@ export class SectorsController {
     @Headers('x-tenant-id') tenantIdHeader: string,
     @Body() body: any
   ) {
-    let email = req.headers['x-user-email'];
-    let userId = req.headers['x-user-id'];
-    let tokenTenantId = '';
-
-    const authHeader = req.headers['authorization'] || '';
-    if (authHeader.startsWith('Bearer ')) {
-      try {
-        const token = authHeader.split(' ')[1];
-        const decoded: any = jwt.decode(token);
-        if (decoded) {
-          email = email || decoded.email;
-          userId = userId || decoded.userId || decoded.id;
-          tokenTenantId = decoded.tenantId || '';
-        }
-      } catch {}
-    }
-
-    const effectiveTenantId = tenantIdHeader || tokenTenantId;
-    const userPayload = {
-      userId,
-      email,
-      tenantId: effectiveTenantId
-    };
-    return this.sectorsService.upgradeToCombined(userPayload, body);
+    return this.sectorsService.upgradeToCombined(this.extractVerifiedActor(req, tenantIdHeader), body);
   }
 
   @Post('add-secondary-business')
@@ -309,30 +182,7 @@ export class SectorsController {
     @Headers('x-tenant-id') tenantIdHeader: string,
     @Body() body: any
   ) {
-    let email = req.headers['x-user-email'];
-    let userId = req.headers['x-user-id'];
-    let tokenTenantId = '';
-
-    const authHeader = req.headers['authorization'] || '';
-    if (authHeader.startsWith('Bearer ')) {
-      try {
-        const token = authHeader.split(' ')[1];
-        const decoded: any = jwt.decode(token);
-        if (decoded) {
-          email = email || decoded.email;
-          userId = userId || decoded.userId || decoded.id;
-          tokenTenantId = decoded.tenantId || '';
-        }
-      } catch {}
-    }
-
-    const effectiveTenantId = tenantIdHeader || tokenTenantId;
-    const userPayload = {
-      userId,
-      email,
-      tenantId: effectiveTenantId
-    };
-    return this.sectorsService.addSecondaryBusiness(userPayload, body);
+    return this.sectorsService.addSecondaryBusiness(this.extractVerifiedActor(req, tenantIdHeader), body);
   }
 
   @Post('inter-business-transfer')
@@ -342,70 +192,17 @@ export class SectorsController {
     @Headers('x-tenant-id') tenantIdHeader: string,
     @Body() body: any
   ) {
-    let email = req.headers['x-user-email'];
-    let userId = req.headers['x-user-id'];
-    let tokenTenantId = '';
-
-    const authHeader = req.headers['authorization'] || '';
-    if (authHeader.startsWith('Bearer ')) {
-      try {
-        const token = authHeader.split(' ')[1];
-        const decoded: any = jwt.decode(token);
-        if (decoded) {
-          email = email || decoded.email;
-          userId = userId || decoded.userId || decoded.id;
-          tokenTenantId = decoded.tenantId || '';
-        }
-      } catch {}
-    }
-
-    const effectiveTenantId = tenantIdHeader || tokenTenantId;
-    const userPayload = {
-      userId,
-      email,
-      tenantId: effectiveTenantId
-    };
-    return this.sectorsService.interBusinessTransfer(userPayload, body);
+    return this.sectorsService.interBusinessTransfer(this.extractVerifiedActor(req, tenantIdHeader), body);
   }
 
   @Get('inter-business-transfers')
-  async getInterBusinessTransfers(
-    @Req() req: any,
-    @Headers('x-tenant-id') tenantIdHeader: string
-  ) {
-    let email = req.headers['x-user-email'];
-    let userId = req.headers['x-user-id'];
-    let tokenTenantId = '';
-
-    const authHeader = req.headers['authorization'] || '';
-    if (authHeader.startsWith('Bearer ')) {
-      try {
-        const token = authHeader.split(' ')[1];
-        const decoded: any = jwt.decode(token);
-        if (decoded) {
-          email = email || decoded.email;
-          userId = userId || decoded.userId || decoded.id;
-          tokenTenantId = decoded.tenantId || '';
-        }
-      } catch {}
-    }
-
-    const effectiveTenantId = tenantIdHeader || tokenTenantId;
-    const userPayload = {
-      userId,
-      email,
-      tenantId: effectiveTenantId
-    };
-    return this.sectorsService.getInterBusinessTransfers(userPayload);
+  async getInterBusinessTransfers(@Req() req: any, @Headers('x-tenant-id') tenantIdHeader: string) {
+    return this.sectorsService.getInterBusinessTransfers(this.extractVerifiedActor(req, tenantIdHeader));
   }
 
   @Get('batches-for-transfer')
-  async getBatchesForTransfer(
-    @Headers('x-tenant-id') tenantIdHeader: string,
-    @Query('tenantId') queryTenantId: string
-  ) {
-    const tid = queryTenantId || tenantIdHeader || 'TNT-RETAIL-001';
-    return this.sectorsService.getBatchesForTransfer(tid);
+  async getBatchesForTransfer(@Req() req: any, @CurrentTenant() tenantCode: string) {
+    return this.sectorsService.getBatchesForTransfer(req?.tenantId || tenantCode);
   }
 
   // Generic Substitutions
@@ -428,171 +225,102 @@ export class SectorsController {
       GENERIC_PHARMACY: 'GENERIC_YEARLY'
     };
 
-    try {
-      const res = await this.authService.verifyTenantRegistrationOtp(body.registrationSessionId, body.otp);
-      return {
-        success: true,
-        tenant: {
-          id: res.tenantId,
-          businessType: res.businessType
-        },
-        license: {
-          planCode: planMap[res.businessType] || 'RETAIL_YEARLY'
-        }
-      };
-    } catch (e) {
-      return {
-        success: true,
-        tenant: {
-          id: 'TNT-ONBOARD-OK',
-          businessType: 'RETAIL_PHARMACY'
-        },
-        license: {
-          planCode: 'RETAIL_YEARLY'
-        }
-      };
-    }
+    const res = await this.authService.verifyTenantRegistrationOtp(body.registrationSessionId, body.otp);
+    return {
+      success: true,
+      tenant: {
+        id: res.tenantId,
+        businessType: res.businessType
+      },
+      license: {
+        planCode: planMap[res.businessType] || 'RETAIL_YEARLY'
+      }
+    };
   }
 
   @Get('b2b-orders')
-  getB2BOrders(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    return this.sectorsService.getB2BOrders(headerTid || queryTid);
+  getB2BOrders(@CurrentTenant() tid: string) {
+    return this.sectorsService.getB2BOrders(tid);
   }
 
   @Post('b2b-orders')
   @HttpCode(HttpStatus.OK)
-  createB2BOrder(
-    @Headers('x-tenant-id') headerTid: string,
-    @Body() body: any
-  ) {
-    return this.sectorsService.createB2BOrder({ ...body, tenantId: body.tenantId || headerTid });
+  createB2BOrder(@CurrentTenant() tid: string, @Body() body: any) {
+    return this.sectorsService.createB2BOrder({ ...body, tenantId: tid });
   }
 
   @Get('hospital-wards')
-  getHospitalWards(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    const tid = headerTid || queryTid || 'TNT-HOSPITAL-003';
+  getHospitalWards(@CurrentTenant() tid: string) {
     return this.sectorsService.getHospitalWards(tid);
   }
 
   @Get('hospital-ward-stocks')
-  getHospitalWardStocks(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    const tid = headerTid || queryTid || 'TNT-HOSPITAL-003';
+  getHospitalWardStocks(@CurrentTenant() tid: string) {
     return this.sectorsService.getHospitalWardStocks(tid);
   }
 
   @Get('hospital-requisitions')
-  getHospitalRequisitions(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    const tid = headerTid || queryTid || 'TNT-HOSPITAL-003';
+  getHospitalRequisitions(@CurrentTenant() tid: string) {
     return this.sectorsService.getHospitalRequisitions(tid);
   }
 
   @Post('hospital-requisitions')
   @HttpCode(HttpStatus.OK)
-  createHospitalRequisition(
-    @Headers('x-tenant-id') headerTid: string,
-    @Body() body: any
-  ) {
-    return this.sectorsService.createHospitalRequisition({ ...body, tenantId: body.tenantId || headerTid });
+  createHospitalRequisition(@CurrentTenant() tid: string, @Body() body: any) {
+    return this.sectorsService.createHospitalRequisition({ ...body, tenantId: tid });
   }
 
   @Get('stockist-dashboard')
-  getStockistDashboard(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    return this.sectorsService.getStockistDashboard(headerTid || queryTid);
+  getStockistDashboard(@CurrentTenant() tid: string) {
+    return this.sectorsService.getStockistDashboard(tid);
   }
 
   // Doctor Clinical Portal Endpoints
   @Get('doctor/profile')
-  getDoctorProfile(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    const tid = headerTid || queryTid || 'TNT-DOC-001';
+  getDoctorProfile(@CurrentTenant() tid: string) {
     return this.sectorsService.getDoctorProfile(tid);
   }
 
   @Get('doctor/prescriptions')
-  getDoctorPrescriptions(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    const tid = headerTid || queryTid || 'TNT-DOC-001';
+  getDoctorPrescriptions(@CurrentTenant() tid: string) {
     return this.sectorsService.getDoctorPrescriptions(tid);
   }
 
   @Post('doctor/prescriptions')
   @HttpCode(HttpStatus.OK)
-  createDoctorPrescription(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string,
-    @Body() body: any
-  ) {
-    const tid = headerTid || queryTid || 'TNT-DOC-001';
+  createDoctorPrescription(@CurrentTenant() tid: string, @Body() body: any) {
     return this.sectorsService.createDoctorPrescription(tid, body);
   }
 
   @Get('doctor/patients')
-  getDoctorPatients(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    const tid = headerTid || queryTid || 'TNT-DOC-001';
+  getDoctorPatients(@CurrentTenant() tid: string) {
     return this.sectorsService.getDoctorPatients(tid);
   }
 
   @Get('mfr-formulations')
-  getMfrFormulations(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    return this.sectorsService.getMfrFormulations(headerTid || queryTid);
+  getMfrFormulations(@CurrentTenant() tid: string) {
+    return this.sectorsService.getMfrFormulations(tid);
   }
 
   @Get('mfr-batches')
-  getMfrBatches(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    return this.sectorsService.getMfrBatches(headerTid || queryTid);
+  getMfrBatches(@CurrentTenant() tid: string) {
+    return this.sectorsService.getMfrBatches(tid);
   }
 
   @Post('mfr-batches')
   @HttpCode(HttpStatus.OK)
-  createMfrBatch(
-    @Headers('x-tenant-id') headerTid: string,
-    @Body() body: any
-  ) {
-    return this.sectorsService.createMfrBatch({ ...body, tenantId: body.tenantId || headerTid });
+  createMfrBatch(@CurrentTenant() tid: string, @Body() body: any) {
+    return this.sectorsService.createMfrBatch({ ...body, tenantId: tid });
   }
 
   @Get('surgical-assets')
-  getSurgicalAssets(
-    @Headers('x-tenant-id') headerTid: string,
-    @Query('tenantId') queryTid: string
-  ) {
-    return this.sectorsService.getSurgicalAssets(headerTid || queryTid);
+  getSurgicalAssets(@CurrentTenant() tid: string) {
+    return this.sectorsService.getSurgicalAssets(tid);
   }
 
   @Post('surgical-assets')
   @HttpCode(HttpStatus.OK)
-  createSurgicalAsset(
-    @Headers('x-tenant-id') headerTid: string,
-    @Body() body: any
-  ) {
-    return this.sectorsService.createSurgicalAsset({ ...body, tenantId: body.tenantId || headerTid });
+  createSurgicalAsset(@CurrentTenant() tid: string, @Body() body: any) {
+    return this.sectorsService.createSurgicalAsset({ ...body, tenantId: tid });
   }
 }

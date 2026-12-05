@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, Inject, Optional } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Inject, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AccountingPostingService } from '../accounts/accounting-posting.service';
 
@@ -210,38 +210,34 @@ export class PurchasesService {
     });
     if (!purchase) throw new NotFoundException('Purchase record not found');
 
-    const wasUnpaid = purchase.paymentStatus !== 'Paid';
-
     const updated = await this.prisma.$transaction(async (tx) => {
-      const p = await tx.purchase.update({
-        where: { id: purchase.id },
+      const claim = await tx.purchase.updateMany({
+        where: { id: purchase.id, tenantId: tenant.id, paymentStatus: { not: 'Paid' } },
         data: { paymentStatus: dto.paymentStatus || 'Paid' }
       });
+      if (claim.count === 0) {
+        throw new BadRequestException(`Purchase GRN ${purchase.grnNumber} is already paid.`);
+      }
 
-      if (wasUnpaid && purchase.supplierId) {
-        const sup = await tx.supplier.findUnique({ where: { id: purchase.supplierId } });
-        if (sup) {
-          const newPayable = Math.max(0, Number(sup.outstandingPayables) - Number(purchase.totalAmount));
-          await tx.supplier.update({
-            where: { id: sup.id },
-            data: { outstandingPayables: newPayable }
-          });
-        }
+      const p = await tx.purchase.findUniqueOrThrow({ where: { id: purchase.id } });
+      if (purchase.supplierId) {
+        await tx.supplier.update({
+          where: { id: purchase.supplierId },
+          data: { outstandingPayables: { decrement: Number(purchase.totalAmount) } }
+        });
       }
       return p;
     });
 
-    if (wasUnpaid) {
-      try {
-        await this.accountingPosting?.postSupplierPayment(tenant.id, {
-          id: `PUR-PAY-${updated.grnNumber}`,
-          supplierName: 'Supplier Settlement',
-          amount: Number(updated.totalAmount),
-          paymentMode: dto.paymentMode || 'Bank',
-          date: new Date()
-        });
-      } catch {}
-    }
+    try {
+      await this.accountingPosting?.postSupplierPayment(tenant.id, {
+        id: `PUR-PAY-${updated.grnNumber}`,
+        supplierName: 'Supplier Settlement',
+        amount: Number(updated.totalAmount),
+        paymentMode: dto.paymentMode || 'Bank',
+        date: new Date()
+      });
+    } catch {}
 
     return {
       success: true,

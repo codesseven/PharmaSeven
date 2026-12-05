@@ -21,11 +21,13 @@ import {
   ChevronRight,
   X,
   KeyRound,
-  Stethoscope
+  Stethoscope,
+  Bot
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSync } from '../../context/SyncContext';
 import { useSystemAlerts } from '../../context/AlertContext';
+import { getTabShortcutLabels, useDesktopShortcutMap } from '../../utils/desktopShortcuts';
 
 interface SidebarProps {
   currentTab: string;
@@ -47,14 +49,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { activeRole, hasPermission } = useAuth();
   const { pendingRecords, isOnline, isDesktopElectron, requiresRecoveryLock } = useSync();
   const { lowStockCount, expiredCount, nearExpiryCount } = useSystemAlerts();
+  const shortcutMap = useDesktopShortcutMap();
+  const tabShortcutLabels = getTabShortcutLabels(shortcutMap);
 
   const [businessType, setBusinessType] = useState<string>(() => {
-    return localStorage.getItem('tenant_business_type') || 'RETAIL_PHARMACY';
+    return localStorage.getItem('tenant_business_type') || sessionStorage.getItem('tenant_business_type') || 'RETAIL_PHARMACY';
   });
 
   React.useEffect(() => {
     const handleUpdate = () => {
-      setBusinessType(localStorage.getItem('tenant_business_type') || 'RETAIL_PHARMACY');
+      setBusinessType(localStorage.getItem('tenant_business_type') || sessionStorage.getItem('tenant_business_type') || 'RETAIL_PHARMACY');
     };
     window.addEventListener('storage', handleUpdate);
     window.addEventListener('tenant_business_type_changed', handleUpdate);
@@ -107,6 +111,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'accounts', label: 'Accounts & B2B GST', icon: FileSpreadsheet, permission: 'accounts', badge: 'GSTR-1' },
     { id: 'reports', label: 'Reports & Compliance', icon: BarChart3, permission: 'reports', badge: '10 Suites' },
     { id: 'settings', label: isMainOwner ? 'Distributor Profile' : 'Printer & Desk Settings', icon: Settings, permission: 'settings', badge: isMainOwner ? '20B/21B' : 'Local' },
+    { id: 'ai_assistant', label: 'AI Assistant', icon: Bot, permission: 'dashboard', badge: 'ChatGPT' },
     { id: 'subscription', label: 'Subscription & License', icon: KeyRound, permission: 'subscription', badge: 'Cloud Plan' },
   ];
 
@@ -122,6 +127,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'accounts', label: 'Hospital Billing & GST', icon: FileSpreadsheet, permission: 'accounts', badge: 'GSTR-1' },
     { id: 'reports', label: 'NABH Audit & Consumption', icon: BarChart3, permission: 'reports', badge: null },
     { id: 'settings', label: isMainOwner ? 'Hospital Facility Setup' : 'Printer & Desk Settings', icon: Settings, permission: 'settings', badge: null },
+    { id: 'ai_assistant', label: 'AI Assistant', icon: Bot, permission: 'dashboard', badge: 'ChatGPT' },
     { id: 'subscription', label: 'Subscription & License', icon: KeyRound, permission: 'subscription', badge: 'Cloud Plan' },
   ];
 
@@ -134,6 +140,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'accounts', label: 'Accounts & GST', icon: FileSpreadsheet, permission: 'accounts', badge: 'GST' },
     { id: 'reports', label: 'Practice Analytics', icon: BarChart3, permission: 'dashboard', badge: null },
     { id: 'settings', label: isMainOwner ? 'Council Registration' : 'Printer & Desk Settings', icon: Settings, permission: 'settings', badge: isMainOwner ? 'NMC' : null },
+    { id: 'ai_assistant', label: 'AI Assistant', icon: Bot, permission: 'dashboard', badge: 'ChatGPT' },
     { id: 'subscription', label: 'Subscription & License', icon: KeyRound, permission: 'subscription', badge: 'Cloud Plan' },
   ];
 
@@ -148,6 +155,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'accounts', label: 'Company Claims & GST', icon: FileSpreadsheet, permission: 'accounts', badge: 'GSTR-1' },
     { id: 'reports', label: 'Secondary Sales Analytics', icon: BarChart3, permission: 'reports', badge: null },
     { id: 'settings', label: isMainOwner ? 'Stockist Profile' : 'Printer & Desk Settings', icon: Settings, permission: 'settings', badge: null },
+    { id: 'ai_assistant', label: 'AI Assistant', icon: Bot, permission: 'dashboard', badge: 'ChatGPT' },
     { id: 'subscription', label: 'Subscription & License', icon: KeyRound, permission: 'subscription', badge: 'Cloud Plan' },
   ];
 
@@ -167,6 +175,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'sync', label: 'Sync Center', icon: RefreshCw, permission: 'sync', badge: pendingRecords.length > 0 ? `${pendingRecords.length}` : null },
     { id: 'admin', label: 'Admin Control Center', icon: Building2, permission: 'admin', badge: 'Staff & Security' },
     { id: 'settings', label: settingsLabel, icon: Settings, permission: 'settings', badge: null },
+    { id: 'ai_assistant', label: 'AI Assistant', icon: Bot, permission: 'dashboard', badge: 'ChatGPT' },
     { id: 'subscription', label: 'Subscription & License', icon: KeyRound, permission: 'subscription', badge: 'Cloud Plan' },
   ];
 
@@ -277,6 +286,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {businessType === 'SUPER_STOCKIST' && '🏢 SUPER STOCKIST DEPOT'}
               {businessType === 'MANUFACTURING' && '🏭 PHARMA FORMULATION'}
               {businessType === 'SURGICAL_STORE' && '🩺 SURGICAL & IMPLANTS'}
+              {businessType === 'DOCTOR' && '🩺 CLINICAL DOCTOR PORTAL'}
             </span>
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
           </div>
@@ -306,21 +316,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-white' : 'text-teal-300 group-hover:text-white'}`} />
               
               {!collapsed && (
-                <div className="flex-1 flex items-center justify-between truncate">
+                <div className="flex-1 flex items-center justify-between truncate gap-1">
                   <span className="truncate">{item.label}</span>
-                  {item.badge && (
-                    <span
-                      className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ml-1.5 shrink-0 ${
-                        item.badge.includes('Alert') || item.badge.includes('Low')
-                          ? 'bg-amber-500/20 text-amber-200 border border-amber-400/30'
-                          : isActive
-                          ? 'bg-teal-900/60 text-teal-100 border border-teal-400/40'
-                          : 'bg-[#005D66] text-teal-200'
-                      }`}
-                    >
-                      {item.badge}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {isDesktopElectron && tabShortcutLabels[item.id] && (
+                      <kbd className="text-[9px] px-1 py-0.2 rounded bg-[#00292D] text-teal-200/90 border border-teal-500/30 font-mono font-bold">
+                        {tabShortcutLabels[item.id]}
+                      </kbd>
+                    )}
+                    {item.badge && (
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold shrink-0 ${
+                          item.badge.includes('Alert') || item.badge.includes('Low')
+                            ? 'bg-amber-500/20 text-amber-200 border border-amber-400/30'
+                            : isActive
+                            ? 'bg-teal-900/60 text-teal-100 border border-teal-400/40'
+                            : 'bg-[#005D66] text-teal-200'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -362,7 +379,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="flex items-center justify-between">
             <div className="truncate">
               <p className="text-xs font-semibold text-white truncate">CODESSEVEN ERP</p>
-              <p className="text-[10px] text-teal-300/80">Role: <span className="text-[#16B8B0] font-medium">{activeRole}</span></p>
+              <div className="flex items-center gap-1.5">
+                <p className="text-[10px] text-teal-300/80">Role: <span className="text-[#16B8B0] font-medium">{activeRole}</span></p>
+                {isDesktopElectron && (
+                  <button
+                    type="button"
+                    onClick={() => window.dispatchEvent(new CustomEvent('open-desktop-shortcuts'))}
+                    className="text-[9px] px-1.5 py-0.2 rounded bg-[#004A52] hover:bg-[#006670] text-amber-300 border border-teal-500/40 font-mono font-bold cursor-pointer"
+                    title={`View / Edit Desktop (.exe) Keyboard Shortcuts (${shortcutMap.global_help || 'F1'})`}
+                  >
+                    {shortcutMap.global_help || 'F1'} Keys
+                  </button>
+                )}
+              </div>
             </div>
             <button
               onClick={() => setCollapsed(!collapsed)}

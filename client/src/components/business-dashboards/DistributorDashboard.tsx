@@ -83,6 +83,13 @@ import {
   Pie,
   Cell
 } from 'recharts';
+import { posSound } from '../../utils/audioAlerts';
+import {
+  useHardwareBarcodeScanner,
+  parseScannedBarcode,
+  findMedicineByScan,
+  type ParsedBarcodePayload
+} from '../../utils/barcodeScanner';
 
 interface DistributorDashboardProps {
   onNavigate?: (tab: string) => void;
@@ -499,32 +506,43 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeTab, isBatchModalOpen, isParkedModalOpen, activeTaxInvoiceOrder, posCart, posBuyerType]);
 
-  // Barcode Gun Scanning & Instant Enter Search
-  const handleBarcodeOrInstantAdd = (query: string) => {
-    const trimmed = query.trim().toLowerCase();
+  // Barcode Gun Scanning & Instant Enter Search (1D + 2D EVM EWLS-126 Ready)
+  const handleBarcodeOrInstantAdd = (queryOrParsed: string | ParsedBarcodePayload) => {
+    const parsed = typeof queryOrParsed === 'string' ? parseScannedBarcode(queryOrParsed) : queryOrParsed;
+    const trimmed = parsed.primaryCode.trim().toLowerCase();
     if (!trimmed) return;
 
-    // Search in catalog by barcode, ID, brand name or formula
-    const match = catalog.find(p =>
-      (p.barcode && p.barcode.toLowerCase() === trimmed) ||
-      (p.id && p.id.toLowerCase() === trimmed) ||
-      p.name.toLowerCase() === trimmed
-    ) || catalog.find(p =>
-      p.name.toLowerCase().includes(trimmed) ||
-      (p.genericName && p.genericName.toLowerCase().includes(trimmed))
-    );
+    const match =
+      findMedicineByScan(catalog, parsed) ||
+      catalog.find(p =>
+        p.name.toLowerCase() === trimmed ||
+        p.name.toLowerCase().includes(trimmed) ||
+        (p.genericName && p.genericName.toLowerCase().includes(trimmed))
+      );
 
     if (match) {
-      handleAddProductToPosCart(match);
+      const matchedBatch = parsed.batchNumber && Array.isArray(match.batches)
+        ? match.batches.find((b: any) => (b.batchNumber || '').toLowerCase() === parsed.batchNumber!.toLowerCase())
+        : undefined;
+      handleAddProductToPosCart(match, matchedBatch);
+      posSound.playBeepSuccess();
       setPosSearchTerm('');
-      setScanAlert(`⚡ Scanned & Added: ${match.name}`);
+      setScanAlert(`⚡ Scanned & Added: ${match.name}${matchedBatch ? ` (${matchedBatch.batchNumber})` : ''}`);
       setTimeout(() => setScanAlert(''), 2500);
       posSearchInputRef.current?.focus();
     } else {
-      setScanAlert('⚠️ No medicine matching barcode/search');
+      posSound.playBeepError();
+      setScanAlert(`⚠️ No medicine matching barcode "${parsed.primaryCode}"`);
       setTimeout(() => setScanAlert(''), 2500);
     }
   };
+
+  useHardwareBarcodeScanner({
+    enabled: activeTab === 'wholesale_pos' && !isBatchModalOpen && !isParkedModalOpen && !activeTaxInvoiceOrder,
+    maxInterKeyMs: 165,
+    idleFlushMs: 175,
+    onScan: (parsed) => handleBarcodeOrInstantAdd(parsed)
+  });
 
   // Add Product to Cart (FEFO Auto-Allocation or Increment)
   const handleAddProductToPosCart = (prod: any, chosenBatch?: any, qty = 10, free = 1, disc = 0) => {
@@ -719,7 +737,11 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
     const subTotal = posCart.reduce((acc, it) => acc + it.quantity * it.rate * (1 - (it.discountPercent || 0) / 100), 0);
     const cashDiscountAmount = (subTotal * posCashDiscountPercent) / 100;
     const taxableAmount = Math.max(0, subTotal - cashDiscountAmount);
-    const totalTax = posCart.reduce((acc, it) => acc + (it.quantity * it.rate * (1 - (it.discountPercent || 0) / 100) * it.gstPercent) / 100, 0);
+    const totalTax = posCart.reduce(
+      (acc, it) =>
+        acc + (it.quantity * it.rate * (1 - (it.discountPercent || 0) / 100) * (1 - posCashDiscountPercent / 100) * it.gstPercent) / 100,
+      0
+    );
 
     const rawGrandTotal = taxableAmount + totalTax;
     const grandTotal = Math.round(rawGrandTotal);
@@ -1568,8 +1590,9 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
                   <Barcode className="w-5 h-5 absolute left-3 top-2.5 text-slate-400" />
                   <input
                     ref={posSearchInputRef}
+                    data-barcode-input="true"
                     type="text"
-                    placeholder="Scan Barcode Gun or Type Medicine / Salt Name... (Press F2 to focus, Enter to add)"
+                    placeholder="Scan EVM EWLS-126 / 2D / 1D Barcode Gun or Type Medicine... (F2 to focus)"
                     value={posSearchTerm}
                     onChange={e => setPosSearchTerm(e.target.value)}
                     onKeyDown={e => {

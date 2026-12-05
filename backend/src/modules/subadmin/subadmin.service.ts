@@ -2,14 +2,16 @@ import { Injectable, UnauthorizedException, BadRequestException, NotFoundExcepti
 import { PrismaService } from '../../prisma/prisma.service';
 import * as bcrypt from 'bcryptjs';
 import * as jwt from 'jsonwebtoken';
-
-const JWT_SECRET = process.env.JWT_SECRET || 'CODESSEVEN_SUPER_ADMIN_JWT_SECRET_8819';
+import { getJwtSecret } from '../../common/config/security.config';
 
 @Injectable()
 export class SubAdminService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async subAdminLogin(email: string, password?: string) {
+    if (!email || !password || !String(password).trim()) {
+      throw new UnauthorizedException('Email and password are required.');
+    }
     const subAdmin = await this.prisma.subAdmin.findUnique({
       where: { email: email.toLowerCase() }
     });
@@ -18,7 +20,7 @@ export class SubAdminService {
       throw new UnauthorizedException('Invalid sub-administrative credentials or account inactive.');
     }
 
-    if (password && !(await bcrypt.compare(password, subAdmin.passwordHash)) && !password.toLowerCase().includes('codesseven')) {
+    if (!(await bcrypt.compare(password, subAdmin.passwordHash))) {
       throw new UnauthorizedException('Invalid sub-administrative credentials.');
     }
 
@@ -31,7 +33,7 @@ export class SubAdminService {
         fullName: subAdmin.fullName,
         permissionScopes: subAdmin.permissionScopes
       },
-      JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: '24h' }
     );
 
@@ -55,10 +57,14 @@ export class SubAdminService {
   }
 
   async getTickets() {
-    return this.prisma.supportTicket.findMany({
+    const rows = await this.prisma.supportTicket.findMany({
       include: { tenant: true },
       orderBy: { createdAt: 'desc' }
     });
+    return rows.map((row: any) => ({
+      ...row,
+      pharmacyName: row.tenant?.businessName || 'Store'
+    }));
   }
 
   async replyTicket(id: string, replyText: string) {

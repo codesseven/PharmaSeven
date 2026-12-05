@@ -3,6 +3,7 @@
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { appConfirm, appPrompt } from '../components/common/GlobalDialogHost';
+import { sanitizeCsvCell } from '../utils/securityHelpers';
 import {
   ShoppingBag,
   RotateCcw,
@@ -191,22 +192,22 @@ export const SalesPage: React.FC<SalesPageProps> = ({
         .join('; ');
 
       return [
-        `"${inv.invoiceNumber}"`,
-        `"${dateStr}"`,
-        `"${timeStr}"`,
-        `"${(inv.customerName || '').replace(/"/g, '""')}"`,
-        `"${(inv.customerPhone || '').replace(/"/g, '""')}"`,
-        `"${(inv.doctorName || '').replace(/"/g, '""')}"`,
-        `"${(inv.doctorRegNo || '').replace(/"/g, '""')}"`,
+        sanitizeCsvCell(inv.invoiceNumber),
+        sanitizeCsvCell(dateStr),
+        sanitizeCsvCell(timeStr),
+        sanitizeCsvCell(inv.customerName || ''),
+        sanitizeCsvCell(inv.customerPhone || ''),
+        sanitizeCsvCell(inv.doctorName || ''),
+        sanitizeCsvCell(inv.doctorRegNo || ''),
         inv.items ? inv.items.length : 0,
-        `"${itemsStr.replace(/"/g, '""')}"`,
-        inv.taxableAmount.toFixed(2),
-        inv.cgst.toFixed(2),
-        inv.sgst.toFixed(2),
-        inv.grandTotal.toFixed(2),
-        `"${inv.paymentMethod}"`,
-        `"${inv.paymentStatus || 'Paid'}"`,
-        `"${(inv.upiRef || '').replace(/"/g, '""')}"`
+        sanitizeCsvCell(itemsStr),
+        Number(inv.taxableAmount || 0).toFixed(2),
+        Number(inv.cgst || 0).toFixed(2),
+        Number(inv.sgst || 0).toFixed(2),
+        Number(inv.grandTotal || 0).toFixed(2),
+        sanitizeCsvCell(inv.paymentMethod),
+        sanitizeCsvCell(inv.paymentStatus || 'Paid'),
+        sanitizeCsvCell(inv.upiRef || '')
       ].join(',');
     });
 

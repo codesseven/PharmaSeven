@@ -42,6 +42,21 @@ import type { Medicine, PrescriptionCategory, MasterMedicine } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { posSound } from '../utils/audioAlerts';
 import { CameraBarcodeScannerModal } from '../components/CameraBarcodeScannerModal';
+import {
+  useHardwareBarcodeScanner,
+  parseScannedBarcode,
+  findMedicineByScan,
+  useScannerConnectionStatus,
+  type ParsedBarcodePayload
+} from '../utils/barcodeScanner';
+import { ScannerStatusBadge } from '../components/common/ScannerStatusBadge';
+import { BarcodeLabelPrintStudioModal } from '../components/modals/BarcodeLabelPrintStudioModal';
+import {
+  PHARMACY_AND_GENERAL_CATEGORIES,
+  PRODUCT_QUICK_PRESETS,
+  COMMON_PACKAGING_UNITS,
+  type ProductQuickPreset
+} from '../utils/productCategories';
 
 // GS1 India Standard EAN-13 Barcode Generator
 function generateEan13Barcode(prefix = '890'): string {
@@ -102,6 +117,7 @@ export interface MedicineFormData extends Partial<Medicine> {
 
 export const MedicineMasterPage: React.FC = () => {
   const { tenantId, storeProfile } = useAuth();
+  const scannerConn = useScannerConnectionStatus();
 
   const [medicines, setMedicines] = useState<Medicine[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -181,16 +197,16 @@ export const MedicineMasterPage: React.FC = () => {
     expiryDate: '2028-12-31'
   });
 
-  const categories = [
-    'All',
-    'Antibiotics',
-    'Gastrointestinal',
-    'Analgesics & Antipyretics',
-    'Cardiovascular',
-    'Diabetic Care',
-    'Respiratory',
-    'Vitamins & Minerals'
-  ];
+  const [activePresetId, setActivePresetId] = useState<string>('medicine');
+  const [isCustomCategory, setIsCustomCategory] = useState<boolean>(false);
+
+  const categories = useMemo(() => {
+    const merged = new Set<string>(PHARMACY_AND_GENERAL_CATEGORIES);
+    medicines.forEach((m) => {
+      if (m.category && m.category.trim()) merged.add(m.category.trim());
+    });
+    return ['All', ...Array.from(merged)];
+  }, [medicines]);
   const schedules = ['All', 'OTC', 'Schedule H', 'Schedule H1', 'Schedule X / Narcotic'];
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -242,81 +258,70 @@ export const MedicineMasterPage: React.FC = () => {
   };
 
   // -------------------------------------------------------------
-  // HARDWARE BARCODE SCANNER GLOBAL LISTENER (USB / Bluetooth Laser Gun)
+  // UNIVERSAL 1D + 2D HARDWARE BARCODE SCANNER (EVM EWLS-126 READY)
   // -------------------------------------------------------------
-  useEffect(() => {
-    let buffer = '';
-    let lastKeyTime = Date.now();
+  useHardwareBarcodeScanner({
+    enabled: !isCameraScannerOpen && !barcodeLabelMed,
+    maxInterKeyMs: 165,
+    idleFlushMs: 175,
+    onScan: (parsed) => {
+      processBarcodeScan(parsed);
+    }
+  });
 
-    const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      // Don't intercept function keys or standard shortcuts
-      if (e.ctrlKey || e.altKey || e.metaKey || e.key.startsWith('F')) return;
-
-      const now = Date.now();
-      const timeDiff = now - lastKeyTime;
-      lastKeyTime = now;
-
-      // Enter key signals end of barcode scan sequence from hardware laser gun
-      if (e.key === 'Enter') {
-        if (buffer.length >= 4 && timeDiff < 100) {
-          e.preventDefault();
-          e.stopPropagation();
-          const scannedCode = buffer.trim();
-          buffer = '';
-          processBarcodeScan(scannedCode);
-        } else {
-          buffer = '';
-        }
-        return;
-      }
-
-      if (e.key.length === 1) {
-        // Hardware barcode guns type with < 65ms per character.
-        // If delay is longer than 110ms, user is typing manually, so reset buffer.
-        if (timeDiff > 110) {
-          buffer = '';
-        }
-        buffer += e.key;
-      }
-    };
-
-    window.addEventListener('keydown', handleGlobalKeyDown, true);
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown, true);
-  }, [medicines, masterMedicines, isModalOpen]);
-
-  // Process Scanned Barcode (from Hardware Gun or Camera Scanner)
-  const processBarcodeScan = (scannedCode: string) => {
+  // Process Scanned Barcode (from EVM EWLS-126 2D Gun, Laser Gun, or Camera Scanner)
+  const processBarcodeScan = (rawOrParsed: string | ParsedBarcodePayload) => {
+    const parsed = typeof rawOrParsed === 'string' ? parseScannedBarcode(rawOrParsed) : rawOrParsed;
+    const scannedCode = parsed.primaryCode;
     if (!scannedCode) return;
     posSound.playBeepSuccess();
 
-    // 1. IF MODAL IS CURRENTLY OPEN:
-    if (isModalOpen) {
-      // Set scanned code directly in form
-      setFormData(prev => ({ ...prev, barcode: scannedCode }));
+    // 1. IF QUICK EDIT BARCODE MODAL IS OPEN:
+    if (quickEditMed) {
+      setQuickEditBarcode(scannedCode);
+      triggerNotification(`✓ Quick Edit Barcode updated: ${scannedCode}`, 'success');
+      return;
+    }
 
-      // Look up master catalog to see if this barcode is known
-      const matchedMaster = masterMedicines.find(
-        m => (m.barcode || '').toLowerCase() === scannedCode.toLowerCase() || (m.id || '').toLowerCase() === scannedCode.toLowerCase()
-      );
+    // 2. IF ADD / EDIT MODAL IS CURRENTLY OPEN:
+    if (isModalOpen) {
+      setFormData(prev => ({
+        ...prev,
+        barcode: scannedCode,
+        ...(parsed.batchNumber ? { batchNumber: parsed.batchNumber } : {}),
+        ...(parsed.expiryDate ? { expiryDate: parsed.expiryDate } : {})
+      }));
+
+      const matchedMaster = findMedicineByScan(masterMedicines, parsed);
 
       if (matchedMaster) {
         applyMasterMedicineToForm(matchedMaster, scannedCode);
-        triggerNotification(`✓ Scanned "${matchedMaster.name}" — All fields auto-filled!`, 'success');
+        if (parsed.batchNumber || parsed.expiryDate) {
+          setFormData(prev => ({
+            ...prev,
+            barcode: scannedCode,
+            ...(parsed.batchNumber ? { batchNumber: parsed.batchNumber } : {}),
+            ...(parsed.expiryDate ? { expiryDate: parsed.expiryDate } : {})
+          }));
+        }
+        triggerNotification(
+          `✓ Scanned${parsed.symbology !== '1D' ? ` [${parsed.symbology}]` : ''} "${matchedMaster.name}" — All fields auto-filled!`,
+          'success'
+        );
         posSound.playBeepSuccess();
       } else {
-        triggerNotification(`✓ Barcode scanned: ${scannedCode}`, 'info');
+        triggerNotification(
+          `✓ Barcode captured: ${scannedCode}${parsed.batchNumber ? ` | Batch: ${parsed.batchNumber}` : ''}${parsed.expiryDate ? ` | Exp: ${parsed.expiryDate}` : ''}`,
+          'info'
+        );
       }
       return;
     }
 
-    // 2. IF ON MAIN CATALOG SCREEN (NO MODAL OPEN):
-    // Check if medicine already exists in this store
-    const existingMed = medicines.find(
-      m => (m.barcode || '').trim().toLowerCase() === scannedCode.toLowerCase()
-    );
+    // 3. IF ON MAIN CATALOG SCREEN (NO MODAL OPEN):
+    const existingMed = findMedicineByScan(medicines, parsed);
 
     if (existingMed) {
-      // Highlight existing medicine in table and focus it!
       setHighlightedMedId(existingMed.id);
       setSearchTerm(existingMed.name);
       posSound.playBeepSuccess();
@@ -330,17 +335,16 @@ export const MedicineMasterPage: React.FC = () => {
     }
 
     // Check if known in Global Central Master Directory
-    const masterMatch = masterMedicines.find(
-      m => (m.barcode || '').trim().toLowerCase() === scannedCode.toLowerCase() || (m.id || '').toLowerCase() === scannedCode.toLowerCase()
-    );
+    const masterMatch = findMedicineByScan(masterMedicines, parsed);
 
     if (masterMatch) {
-      // Auto-open Add New Medicine modal with ALL fields pre-filled from master formulary!
       setEditingMedicine(null);
       const mrp = masterMatch.standardMrp || 100;
       const pPrice = Math.round(mrp * 0.75);
       const sPrice = Math.round(mrp * 0.92);
-      const autoBatch = `${(masterMatch.brand || masterMatch.name || 'MED').replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase()}${new Date().getFullYear().toString().slice(-2)}B01`;
+      const autoBatch =
+        parsed.batchNumber ||
+        `${(masterMatch.brand || masterMatch.name || 'MED').replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase()}${new Date().getFullYear().toString().slice(-2)}B01`;
 
       setFormData({
         name: masterMatch.name,
@@ -351,7 +355,7 @@ export const MedicineMasterPage: React.FC = () => {
         category: masterMatch.category || 'Antibiotics',
         salt: masterMatch.salt || '',
         hsnCode: masterMatch.hsnCode || '30049099',
-        gstRate: masterMatch.gstRate || 12,
+        gstRate: masterMatch.gstRate ?? 12,
         mrp: mrp,
         purchasePrice: pPrice,
         sellingPrice: sPrice,
@@ -364,7 +368,7 @@ export const MedicineMasterPage: React.FC = () => {
         addOpeningStock: true,
         openingQty: 50,
         batchNumber: autoBatch,
-        expiryDate: '2028-12-31'
+        expiryDate: parsed.expiryDate || '2028-12-31'
       });
       setIsModalOpen(true);
       posSound.playBeepSuccess();
@@ -372,7 +376,7 @@ export const MedicineMasterPage: React.FC = () => {
       return;
     }
 
-    // New unknown barcode: open modal with barcode set and ready to name
+    // New unknown barcode: open modal with barcode (+ 2D batch/expiry if present) ready to add
     setEditingMedicine(null);
     setFormData({
       name: '',
@@ -395,12 +399,15 @@ export const MedicineMasterPage: React.FC = () => {
       unit: 'Strip of 10',
       addOpeningStock: true,
       openingQty: 50,
-      batchNumber: `BAT${Date.now().toString().slice(-4)}`,
-      expiryDate: '2028-12-31'
+      batchNumber: parsed.batchNumber || `BAT${Date.now().toString().slice(-4)}`,
+      expiryDate: parsed.expiryDate || '2028-12-31'
     });
     setIsModalOpen(true);
-    posSound.playBeepError();
-    triggerNotification(`New barcode ${scannedCode} scanned. Enter medicine details to save.`, 'info');
+    setTimeout(() => brandInputRef.current?.focus(), 120);
+    triggerNotification(
+      `✓ New Barcode Scanned: ${scannedCode}${parsed.batchNumber ? ` (Batch: ${parsed.batchNumber})` : ''} — Enter Medicine Name & Save.`,
+      'info'
+    );
   };
 
   // Helper to apply Master Medicine to Form
@@ -420,7 +427,7 @@ export const MedicineMasterPage: React.FC = () => {
       category: med.category || 'Antibiotics',
       salt: med.salt || '',
       hsnCode: med.hsnCode || '30049099',
-      gstRate: med.gstRate || 12,
+      gstRate: med.gstRate ?? 12,
       mrp: mrp,
       purchasePrice: pPrice,
       sellingPrice: sPrice,
@@ -451,9 +458,24 @@ export const MedicineMasterPage: React.FC = () => {
     });
   }, [medicines, searchTerm, selectedCategory, selectedSchedule]);
 
+  const applyQuickProductPreset = (preset: ProductQuickPreset) => {
+    setActivePresetId(preset.id);
+    setIsCustomCategory(false);
+    setFormData((prev) => ({
+      ...prev,
+      category: preset.category,
+      prescriptionCategory: preset.prescriptionCategory,
+      hsnCode: preset.hsnCode,
+      gstRate: preset.gstRate,
+      unit: preset.unit
+    }));
+  };
+
   // Open Add Modal
   const handleOpenAdd = () => {
     setEditingMedicine(null);
+    setActivePresetId('medicine');
+    setIsCustomCategory(false);
     setFormData({
       name: '',
       genericName: '',
@@ -469,7 +491,7 @@ export const MedicineMasterPage: React.FC = () => {
       sellingPrice: 90,
       barcode: generateEan13Barcode(),
       rackNumber: 'A1-01',
-      prescriptionCategory: 'Schedule H',
+      prescriptionCategory: 'OTC',
       status: 'Active',
       minStockLevel: 20,
       unit: 'Strip of 10',
@@ -486,6 +508,7 @@ export const MedicineMasterPage: React.FC = () => {
   // Open Edit Modal
   const handleOpenEdit = (med: Medicine) => {
     setEditingMedicine(med);
+    setIsCustomCategory(Boolean(med.category && !PHARMACY_AND_GENERAL_CATEGORIES.includes(med.category)));
     setFormData({
       ...med,
       addOpeningStock: false
@@ -518,13 +541,24 @@ export const MedicineMasterPage: React.FC = () => {
     }
   };
 
-  // Save Medicine (Add or Edit)
+  // Save Medicine / General Product (Add or Edit)
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.name?.trim() || !formData.genericName?.trim()) {
-      alert('Please fill in Medicine Name and Generic Name');
+    if (!formData.name?.trim()) {
+      alert('Please enter Product / Medicine Name');
       return;
     }
+
+    const normalizedPayload: MedicineFormData = {
+      ...formData,
+      name: formData.name.trim(),
+      genericName:
+        formData.genericName?.trim() ||
+        formData.composition?.trim() ||
+        formData.category?.trim() ||
+        'General Store Product',
+      category: formData.category?.trim() || 'General Store & FMCG'
+    };
 
     if (editingMedicine) {
       try {
@@ -534,11 +568,11 @@ export const MedicineMasterPage: React.FC = () => {
             'Content-Type': 'application/json',
             'x-tenant-id': tenantId
           },
-          body: JSON.stringify(formData)
+          body: JSON.stringify(normalizedPayload)
         });
       } catch {}
-      setMedicines(prev => prev.map(m => (m.id === editingMedicine.id ? ({ ...m, ...formData } as Medicine) : m)));
-      triggerNotification(`✓ ${formData.name} updated successfully!`, 'success');
+      setMedicines(prev => prev.map(m => (m.id === editingMedicine.id ? ({ ...m, ...normalizedPayload } as Medicine) : m)));
+      triggerNotification(`✓ ${normalizedPayload.name} updated successfully!`, 'success');
       posSound.playBeepSuccess();
     } else {
       try {
@@ -548,7 +582,7 @@ export const MedicineMasterPage: React.FC = () => {
             'Content-Type': 'application/json',
             'x-tenant-id': tenantId
           },
-          body: JSON.stringify(formData)
+          body: JSON.stringify(normalizedPayload)
         });
         if (res.ok) {
           const created = await res.json();
@@ -559,13 +593,13 @@ export const MedicineMasterPage: React.FC = () => {
       } catch {
         const newMed: Medicine = {
           id: `MED-${Date.now().toString().slice(-4)}`,
-          currentStock: formData.addOpeningStock ? formData.openingQty || 50 : 0,
-          batchCount: formData.addOpeningStock ? 1 : 0,
-          ...formData
+          currentStock: normalizedPayload.addOpeningStock ? normalizedPayload.openingQty || 50 : 0,
+          batchCount: normalizedPayload.addOpeningStock ? 1 : 0,
+          ...normalizedPayload
         } as Medicine;
         setMedicines(prev => [newMed, ...prev]);
       }
-      triggerNotification(`✓ ${formData.name} registered into store!`, 'success');
+      triggerNotification(`✓ ${normalizedPayload.name} registered into store!`, 'success');
       posSound.playBeepSuccess();
     }
     setIsModalOpen(false);
@@ -626,11 +660,7 @@ export const MedicineMasterPage: React.FC = () => {
     setLabelExpDate('12/28');
     setLabelCopies(1);
   };
-
-  // Execute Thermal Label Print
-  const handlePrintThermalLabel = () => {
-    window.print();
-  };
+  const [isBulkLabelStudioOpen, setIsBulkLabelStudioOpen] = useState(false);
 
   // Master Directory Import Handlers
   const handleOpenImport = () => {
@@ -806,18 +836,8 @@ export const MedicineMasterPage: React.FC = () => {
               {medicines.length} Medicines in {storeProfile.storeName}
             </span>
 
-            {/* Hardware Barcode Scanner Active Indicator Badge */}
-            <div
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-300 text-[11px] font-bold shadow-2xs"
-              title="Point any USB / Bluetooth laser scanner at box/strip anytime — Auto-detected 100%!"
-            >
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-              <Barcode className="w-3.5 h-3.5 text-emerald-700" />
-              <span>Laser Gun Active</span>
-              <span className="text-[10px] bg-emerald-200 text-emerald-900 px-1 py-0.2 rounded font-mono font-black">
-                READY
-              </span>
-            </div>
+            {/* Real-Time Hardware Barcode Scanner Status Badge (Green = Connected, Red = Disconnected) */}
+            <ScannerStatusBadge />
           </div>
           <p className="text-xs text-slate-500 mt-1">
             Store inventory with barcode auto-scanning, rapid EAN autofill, HSN codes, rack numbers, and batch inwarding.
@@ -826,6 +846,16 @@ export const MedicineMasterPage: React.FC = () => {
 
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+          {/* Advanced Barcode Sticker Print Studio */}
+          <button
+            onClick={() => setIsBulkLabelStudioOpen(true)}
+            className="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="Print customizable Thermal / A4 Barcode & 2D QR Stickers"
+          >
+            <Printer className="w-4 h-4 text-teal-300" />
+            <span>Print Stickers</span>
+          </button>
+
           {/* Optical Camera Barcode Scanner */}
           <button
             onClick={() => {
@@ -849,13 +879,13 @@ export const MedicineMasterPage: React.FC = () => {
             <span>Import from Directory</span>
           </button>
 
-          {/* Super-Fast Add New Medicine */}
+          {/* Super-Fast Add New Medicine / General Product */}
           <button
             onClick={handleOpenAdd}
             className="px-4 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>Add New Medicine</span>
+            <span>Add Medicine / Product</span>
           </button>
         </div>
       </div>
@@ -1131,11 +1161,39 @@ export const MedicineMasterPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleSave} className="p-6 space-y-4 text-xs overflow-y-auto">
-              {/* Row 1: Name (with Master Directory Typeahead) & Generic Composition */}
+              {/* 1-Click Product Type Quick Presets (Medicines, Cosmetics, Pads, Balm, Shampoo, Cold Drinks, General) */}
+              {!editingMedicine && (
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-700">
+                      ⚡ Quick Product Type (Select Medicine or General Item — Auto-fills Category, GST &amp; Unit):
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PRODUCT_QUICK_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyQuickProductPreset(preset)}
+                        className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
+                          activePresetId === preset.id
+                            ? 'bg-[#008F91] text-white border-[#008F91] shadow-2xs'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-teal-400 hover:bg-teal-50'
+                        }`}
+                      >
+                        <span>{preset.icon}</span>
+                        <span>{preset.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Row 1: Name (with Master Directory Typeahead) & Generic Composition / Description */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="relative">
                   <label className="block font-bold text-slate-700 mb-1">
-                    Medicine / Brand Name <span className="text-rose-500">*</span>
+                    Medicine / Product Name <span className="text-rose-500">*</span>
                     <span className="text-[10px] text-teal-600 font-normal ml-1">
                       (Type 2+ letters for auto-fill)
                     </span>
@@ -1147,7 +1205,10 @@ export const MedicineMasterPage: React.FC = () => {
                     value={formData.name || ''}
                     onChange={(e) => handleNameInputChange(e.target.value)}
                     onKeyDown={handleNameKeyDown}
-                    placeholder="e.g. Augmentin 625, Dolo 650, Pan-D..."
+                    placeholder={
+                      PRODUCT_QUICK_PRESETS.find((p) => p.id === activePresetId)?.placeholderName ||
+                      'e.g. Dolo 650, Zandu Balm, Whisper, Shampoo, Cold Drink...'
+                    }
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-[#008F91] focus:outline-none"
                   />
 
@@ -1189,40 +1250,62 @@ export const MedicineMasterPage: React.FC = () => {
 
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Generic Composition <span className="text-rose-500">*</span>
+                    Salt / Composition / Variant
+                    <span className="text-[10px] text-slate-400 font-normal ml-1">(Optional for General/Cosmetics)</span>
                   </label>
                   <input
                     type="text"
-                    required
                     value={formData.genericName || ''}
                     onChange={(e) => setFormData({ ...formData, genericName: e.target.value })}
-                    placeholder="Amoxicillin 500mg + Clavulanic 125mg"
+                    placeholder="e.g. Paracetamol 650mg / XL+ / 250ml / Herbal"
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:bg-white focus:ring-1 focus:ring-[#008F91] focus:outline-none"
                   />
                 </div>
               </div>
 
-              {/* Row 2: Manufacturer, Category, Prescription Schedule */}
+              {/* Row 2: Manufacturer/Brand, Category (All + Custom), Prescription Schedule */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Manufacturer</label>
+                  <label className="block font-bold text-slate-700 mb-1">Company / Brand</label>
                   <input
                     type="text"
                     value={formData.manufacturer || ''}
                     onChange={(e) => setFormData({ ...formData, manufacturer: e.target.value })}
-                    placeholder="e.g. GlaxoSmithKline, Alkem"
+                    placeholder={
+                      PRODUCT_QUICK_PRESETS.find((p) => p.id === activePresetId)?.placeholderBrand ||
+                      'e.g. Cipla, Emami, P&G, HUL, Coca-Cola'
+                    }
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Category</label>
-                  <select
-                    value={formData.category}
-                    onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-medium"
-                  >
-                    {categories.filter(c => c !== 'All').map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block font-bold text-slate-700">Category</label>
+                    <button
+                      type="button"
+                      onClick={() => setIsCustomCategory((v) => !v)}
+                      className="text-[10px] font-bold text-[#008F91] hover:underline cursor-pointer"
+                    >
+                      {isCustomCategory ? 'Use List' : '+ Custom'}
+                    </button>
+                  </div>
+                  {isCustomCategory ? (
+                    <input
+                      type="text"
+                      value={formData.category || ''}
+                      onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                      placeholder="Enter custom category..."
+                      className="w-full px-3 py-2 bg-white border border-teal-300 rounded-lg font-bold text-teal-900"
+                    />
+                  ) : (
+                    <select
+                      value={formData.category}
+                      onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-medium"
+                    >
+                      {categories.filter(c => c !== 'All').map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  )}
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Prescription Category</label>
@@ -1268,10 +1351,11 @@ export const MedicineMasterPage: React.FC = () => {
                     onChange={(e) => setFormData({ ...formData, gstRate: Number(e.target.value) })}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold"
                   >
-                    <option value={12}>12% (Standard)</option>
-                    <option value={5}>5% (Life-saving)</option>
-                    <option value={18}>18% (Disinfectant/Cosmetic)</option>
-                    <option value={0}>0% (Nil)</option>
+                    <option value={12}>12% (Medicine / Balm)</option>
+                    <option value={5}>5% (Life-saving / Nutrition)</option>
+                    <option value={18}>18% (Cosmetic / Shampoo / Soap)</option>
+                    <option value={28}>28% (Cold Drinks / Aerated)</option>
+                    <option value={0}>0% (Sanitary Pads / Nil)</option>
                   </select>
                 </div>
               </div>
@@ -1365,10 +1449,11 @@ export const MedicineMasterPage: React.FC = () => {
                   <div className="relative">
                     <input
                       ref={barcodeInputRef}
+                      data-barcode-input="true"
                       type="text"
                       value={formData.barcode || ''}
                       onChange={(e) => setFormData({ ...formData, barcode: e.target.value })}
-                      placeholder="8901030829145"
+                      placeholder="Scan 1D/2D or 8901030829145"
                       className="w-full pl-3 pr-10 py-2 bg-slate-50 border border-slate-200 rounded-lg font-mono font-bold text-slate-800"
                     />
                     <button
@@ -1391,9 +1476,25 @@ export const MedicineMasterPage: React.FC = () => {
                     type="text"
                     value={formData.unit || ''}
                     onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
-                    placeholder="e.g. Strip of 10"
+                    placeholder="e.g. Bottle, Pack, Tube, Strip of 10"
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg"
                   />
+                  <div className="flex flex-wrap gap-1 mt-1">
+                    {COMMON_PACKAGING_UNITS.slice(0, 6).map((u) => (
+                      <button
+                        key={u}
+                        type="button"
+                        onClick={() => setFormData({ ...formData, unit: u })}
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-bold border cursor-pointer ${
+                          formData.unit === u
+                            ? 'bg-teal-600 text-white border-teal-600'
+                            : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-teal-50'
+                        }`}
+                      >
+                        {u}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div>
@@ -1457,8 +1558,21 @@ export const MedicineMasterPage: React.FC = () => {
 
               {/* Submit Buttons */}
               <div className="pt-4 border-t border-slate-200 flex items-center justify-between">
-                <span className="text-[11px] text-slate-400 font-mono">
-                  Hardware Scanner Listening 🟢
+                <span
+                  className={`text-[11px] font-bold font-mono flex items-center gap-1.5 ${
+                    scannerConn.connected ? 'text-emerald-700' : 'text-rose-600'
+                  }`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      scannerConn.connected ? 'bg-emerald-500' : 'bg-rose-600'
+                    }`}
+                  />
+                  <span>
+                    {scannerConn.connected
+                      ? `2D & 1D Scanner Connected (${scannerConn.devices[0]?.kind || 'READY'})`
+                      : 'No Scanner Connected (Plug USB / Bluetooth Gun)'}
+                  </span>
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -1600,95 +1714,59 @@ export const MedicineMasterPage: React.FC = () => {
       )}
 
       {/* ============================================================= */}
-      {/* MODAL 3: THERMAL BARCODE LABEL PRINT (50x25mm / 38x25mm) */}
+      {/* MODAL 3: ADVANCED BARCODE & 2D STICKER PRINT STUDIO */}
       {/* ============================================================= */}
-      {barcodeLabelMed && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
-            <div className="px-5 py-3.5 bg-[#003F46] text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Printer className="w-4 h-4 text-teal-300" />
-                <h3 className="font-bold text-sm">Print Barcode Sticker (Thermal)</h3>
-              </div>
-              <button
-                onClick={() => setBarcodeLabelMed(null)}
-                className="p-1 text-slate-300 hover:text-white rounded-lg"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4 text-xs">
-              {/* Thermal Sticker Label Preview Box */}
-              <div className="p-4 bg-slate-50 border-2 border-dashed border-slate-300 rounded-2xl flex flex-col items-center text-center">
-                <p className="text-[10px] uppercase tracking-wider font-black text-slate-800">
-                  {storeProfile.storeName || 'SAI SAMARTH MEDICAL'}
-                </p>
-                <p className="font-black text-sm text-slate-900 mt-1 max-w-[260px] truncate">
-                  {barcodeLabelMed.name}
-                </p>
-                <p className="text-[10px] text-slate-500 truncate max-w-[240px]">
-                  {barcodeLabelMed.composition || barcodeLabelMed.genericName}
-                </p>
-
-                {/* SVG Barcode */}
-                <div className="my-2.5 p-2 bg-white rounded-lg border border-slate-200 shadow-2xs">
-                  <SvgBarcode code={barcodeLabelMed.barcode || '8901030829145'} height={40} />
-                </div>
-
-                <div className="w-full flex items-center justify-between text-[11px] font-bold text-slate-700 px-2 pt-1 border-t border-slate-200">
-                  <span>Batch: {labelBatchNo}</span>
-                  <span>Exp: {labelExpDate}</span>
-                  <span className="text-[#008F91] font-black">MRP: ₹{barcodeLabelMed.mrp}</span>
-                </div>
-              </div>
-
-              {/* Editable Label Parameters */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Batch Number</label>
-                  <input
-                    type="text"
-                    value={labelBatchNo}
-                    onChange={(e) => setLabelBatchNo(e.target.value)}
-                    className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-mono font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Expiry (MM/YY)</label>
-                  <input
-                    type="text"
-                    value={labelExpDate}
-                    onChange={(e) => setLabelExpDate(e.target.value)}
-                    className="w-full px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-mono font-bold"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-2 border-t border-slate-200">
-                <span className="text-slate-500 text-[11px]">Format: Thermal 50mm x 25mm</span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setBarcodeLabelMed(null)}
-                    className="px-3.5 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg"
-                  >
-                    Close
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handlePrintThermalLabel}
-                    className="px-4 py-2 text-xs font-bold text-white bg-[#008F91] hover:bg-[#007A7C] rounded-lg shadow-sm flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Printer className="w-4 h-4" />
-                    <span>Print Label</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <BarcodeLabelPrintStudioModal
+        isOpen={Boolean(barcodeLabelMed) || isBulkLabelStudioOpen}
+        onClose={() => {
+          setBarcodeLabelMed(null);
+          setIsBulkLabelStudioOpen(false);
+        }}
+        storeName={storeProfile.storeName || 'SAI SAMARTH MEDICAL'}
+        initialItems={
+          barcodeLabelMed
+            ? [
+                {
+                  id: barcodeLabelMed.id,
+                  name: barcodeLabelMed.name,
+                  genericName: barcodeLabelMed.composition || barcodeLabelMed.genericName,
+                  barcode: barcodeLabelMed.barcode || '8901030829145',
+                  batchNumber: labelBatchNo,
+                  expiryDate: labelExpDate,
+                  mrp: Number(barcodeLabelMed.mrp || 0),
+                  sellingPrice: barcodeLabelMed.sellingPrice,
+                  rackNumber: barcodeLabelMed.rackNumber,
+                  stockQty: barcodeLabelMed.currentStock,
+                  copies: labelCopies || 1
+                }
+              ]
+            : medicines.slice(0, 1).map((m) => ({
+                id: m.id,
+                name: m.name,
+                genericName: m.composition || m.genericName,
+                barcode: m.barcode || '8901030829145',
+                batchNumber: `${(m.brand || m.name).replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase()}26B10`,
+                expiryDate: '12/28',
+                mrp: Number(m.mrp || 0),
+                sellingPrice: m.sellingPrice,
+                rackNumber: m.rackNumber,
+                stockQty: m.currentStock,
+                copies: 1
+              }))
+        }
+        catalogItems={medicines.map((m) => ({
+          id: m.id,
+          name: m.name,
+          genericName: m.composition || m.genericName,
+          barcode: m.barcode,
+          batchNumber: `${(m.brand || m.name).replace(/[^a-zA-Z]/g, '').slice(0, 3).toUpperCase()}26B10`,
+          expiryDate: '12/28',
+          mrp: Number(m.mrp || 0),
+          sellingPrice: m.sellingPrice,
+          rackNumber: m.rackNumber,
+          stockQty: m.currentStock
+        }))}
+      />
 
       {/* ============================================================= */}
       {/* MODAL 4: OPTICAL CAMERA SCANNER MODAL */}

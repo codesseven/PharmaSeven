@@ -4,8 +4,8 @@ import * as jwt from 'jsonwebtoken';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PrismaClient } from '@prisma/client';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+import { getJwtSecret } from '../config/security.config';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'CODESSEVEN_SUPER_ADMIN_JWT_SECRET_8819';
 let fallbackPrisma: PrismaClient | null = null;
 
 @Injectable()
@@ -53,33 +53,38 @@ export class TenantGuard implements CanActivate {
       url.includes('/api/health') ||
       url.includes('/health');
 
-    const rawTenant =
-      request.headers['x-tenant-id'] ||
-      request.query.tenantId ||
-      request.body?.tenantId;
-
     const authHeader = request.headers.authorization;
     let decodedToken: any = null;
 
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.split(' ')[1];
       try {
-        decodedToken = jwt.verify(token, JWT_SECRET);
+        decodedToken = jwt.verify(token, getJwtSecret());
         request.user = decodedToken;
-      } catch (err) {
+      } catch {
         if (!isPublicFallback) {
           throw new UnauthorizedException('INVALID_TOKEN: Session expired or invalid signature');
         }
       }
     }
 
-    const tenantId = rawTenant || decodedToken?.tenantId;
+    if (!decodedToken && !isPublicFallback) {
+      throw new UnauthorizedException('AUTH_REQUIRED: Signed-in Bearer session token is required.');
+    }
+
+    const rawTenant =
+      request.headers['x-tenant-id'] ||
+      request.query.tenantId ||
+      request.body?.tenantId ||
+      decodedToken?.tenantId;
+
+    const tenantId = rawTenant;
 
     if (!tenantId) {
       if (isPublicFallback) {
         return true;
       }
-      throw new BadRequestException('MISSING_TENANT_CONTEXT: Request must provide x-tenant-id');
+      throw new BadRequestException('MISSING_TENANT_CONTEXT: Request must provide valid tenant context.');
     }
 
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenantId);
@@ -95,63 +100,119 @@ export class TenantGuard implements CanActivate {
       throw new BadRequestException(`TENANT_NOT_FOUND: Business tenant '${tenantId}' does not exist`);
     }
 
-    // If authenticated as regular tenant user, verify tenant authorization
-    if (decodedToken) {
-      const isSuper = decodedToken.role === 'SUPER_ADMIN' || decodedToken.role === 'SUB_ADMIN';
-      if (!isSuper) {
-        const tokenTenantId = decodedToken.tenantId;
-        const tokenTenantDbId = decodedToken.tenantDbId;
+    // Verify tenant ownership & active status for regular tenant users
+    const isSuper = decodedToken?.role === 'SUPER_ADMIN' || decodedToken?.role === 'SUB_ADMIN';
+    if (decodedToken && !isSuper) {
+      // Verify active user status in DB if userId exists
+      let userInDb: any = null;
+      if (decodedToken.userId) {
+        userInDb = await this.db.user.findUnique({ where: { id: decodedToken.userId } });
+        if (!userInDb || !userInDb.isActive) {
+          throw new UnauthorizedException('USER_DISABLED: User account is disabled or removed.');
+        }
+      }
 
-        const isDirectMatch =
-          tenant.tenantCode === tokenTenantId ||
-          tenant.id === tokenTenantDbId ||
-          tenant.id === tokenTenantId;
+      if (tenant.status === 'SUSPENDED' || tenant.status === 'REVOKED' || tenant.status === 'TERMINATED') {
+        throw new ForbiddenException(
+          `TENANT_${tenant.status}: Access restricted because this business account is ${tenant.status.toLowerCase()}.`
+        );
+      }
 
-        if (!isDirectMatch) {
-          // Check if user is a member of this tenant via BusinessMember
-          const membership = await this.db.businessMember.findFirst({
-            where: {
-              userId: decodedToken.userId,
-              tenantId: tenant.id,
-              isActive: true
-            }
+      const tokenTenantId = decodedToken.tenantId;
+      const tokenTenantDbId = decodedToken.tenantDbId;
+
+      const isDirectMatch =
+        tenant.tenantCode === tokenTenantId ||
+        tenant.id === tokenTenantDbId ||
+        tenant.id === tokenTenantId;
+
+      if (!isDirectMatch) {
+        const membership = await this.db.businessMember.findFirst({
+          where: {
+            userId: decodedToken.userId,
+            tenantId: tenant.id,
+            isActive: true
+          }
+        });
+
+        if (!membership) {
+          const isOrgOwner =
+            userInDb?.organizationId &&
+            tenant.organizationId &&
+            userInDb.organizationId === tenant.organizationId;
+
+          if (!isOrgOwner) {
+            throw new ForbiddenException(
+              `FORBIDDEN_TENANT_ACCESS: You are not authorized to access business tenant '${tenantId}'`
+            );
+          }
+        }
+      }
+
+      // Enforce device revocation if x-device-fingerprint is present
+      const deviceFp = String(request.headers['x-device-fingerprint'] || '').trim();
+      if (deviceFp) {
+        const dev = await this.db.device.findFirst({
+          where: { tenantId: tenant.id, deviceFingerprint: deviceFp }
+        });
+        if (dev && dev.status === 'REVOKED') {
+          throw new ForbiddenException('DEVICE_REVOKED: This terminal has been revoked by administration.');
+        }
+      }
+
+      // Intra-Tenant RBAC on sensitive governance & financial period routes
+      const effectiveRole = String(userInDb?.roleName || decodedToken.role || 'Billing Staff');
+      const isPrivilegedRole = effectiveRole === 'Owner' || effectiveRole === 'Branch Manager';
+      if (!isPrivilegedRole) {
+        const methodUpper = (request.method || '').toUpperCase();
+        const isSensitiveAdminPath =
+          url.includes('/api/tenant/staff') ||
+          url.includes('/api/tenant/policies') ||
+          url.includes('/api/tenant/terminals') ||
+          url.includes('/api/accounts/financial-years/') ||
+          (url.includes('/api/tenant/profile') && methodUpper === 'PUT');
+
+        if (isSensitiveAdminPath) {
+          const policyLog = await this.db.auditLog.findFirst({
+            where: { tenantId: tenant.id, action: 'SECURITY_POLICY_SAVED' },
+            orderBy: { createdAt: 'desc' }
           });
-
-          if (!membership) {
-            // Check if user belongs to same Organization
-            const userInDb = await this.db.user.findUnique({
-              where: { id: decodedToken.userId }
-            });
-            const isOrgOwner =
-              userInDb?.organizationId &&
-              tenant.organizationId &&
-              userInDb.organizationId === tenant.organizationId;
-
-            if (!isOrgOwner) {
-              throw new ForbiddenException(
-                `FORBIDDEN_TENANT_ACCESS: You are not authorized to access business tenant '${tenantId}'`
-              );
-            }
+          const rbacOverrides = ((policyLog?.details as any)?.rbacOverrides || {}) as Record<string, string[]>;
+          const perms: string[] = Array.isArray(rbacOverrides[effectiveRole]) ? rbacOverrides[effectiveRole] : [];
+          const hasAdminRight = perms.includes('*') || perms.includes('admin') || (url.includes('/financial-years/') && perms.includes('accounts'));
+          if (!hasAdminRight) {
+            throw new ForbiddenException(`RBAC_DENIED: Role '${effectiveRole}' is not authorized to perform administrative changes.`);
           }
         }
       }
     }
 
-    // Enforce Server-Side Read-Only Mode for Expired Trials and Subscriptions
-    const isSuper = decodedToken?.role === 'SUPER_ADMIN' || decodedToken?.role === 'SUB_ADMIN';
+    // Enforce Server-Side Read-Only Mode for Expired/Suspended/Revoked Licenses (fail-closed when unlicensed)
     if (!isSuper) {
-      let isExpired = tenant.status === 'EXPIRED' || tenant.status === 'SUSPENDED';
+      let isExpired =
+        tenant.status === 'EXPIRED' ||
+        tenant.status === 'SUSPENDED' ||
+        tenant.status === 'REVOKED' ||
+        tenant.status === 'TERMINATED';
+
       if (!isExpired) {
         const latestLicense = await this.db.license.findFirst({
           where: { tenantId: tenant.id },
           orderBy: { createdAt: 'desc' }
         });
-        if (latestLicense) {
+        if (!latestLicense) {
+          isExpired = true;
+        } else {
           const now = new Date();
           const expiryWithGrace = latestLicense.graceEndDate
             ? new Date(latestLicense.graceEndDate)
             : new Date(latestLicense.expiryDate.getTime() + (latestLicense.gracePeriodDays || 7) * 86400000);
-          if (latestLicense.status === 'EXPIRED' || latestLicense.status === 'SUSPENDED' || now > expiryWithGrace) {
+          if (
+            latestLicense.status === 'EXPIRED' ||
+            latestLicense.status === 'SUSPENDED' ||
+            latestLicense.status === 'REVOKED' ||
+            now > expiryWithGrace
+          ) {
             isExpired = true;
           }
         }
@@ -161,12 +222,10 @@ export class TenantGuard implements CanActivate {
         request.isReadOnlyMode = true;
         const method = (request.method || '').toUpperCase();
         if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
-          const url = (request.originalUrl || request.url || '').toLowerCase();
           const isExempt =
             url.includes('/purchase-plan') ||
             url.includes('/payments/') ||
             url.includes('/activate-license') ||
-            url.includes('/activate-trial') ||
             url.includes('/switch-workspace') ||
             url.includes('/switch-business') ||
             url.includes('/auth/logout') ||
@@ -177,7 +236,7 @@ export class TenantGuard implements CanActivate {
             throw new ForbiddenException({
               statusCode: 403,
               error: 'SUBSCRIPTION_EXPIRED_READ_ONLY',
-              message: 'Your Free Trial Has Expired! Your data is safe and available for viewing. To continue adding, editing, or billing, please choose a subscription plan.'
+              message: 'Your subscription or trial is not active! Your data is safely preserved in read-only mode. Please activate a valid license key or subscription plan to resume billing and edits.'
             });
           }
         }

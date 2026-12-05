@@ -11,9 +11,7 @@ export class DistributorService {
 
   public async resolveTenant(tenantCodeOrId: string) {
     if (!tenantCodeOrId) {
-      return await this.prisma.tenant.findFirst({
-        where: { businessType: 'WHOLESALE_DISTRIBUTOR' }
-      });
+      return null;
     }
 
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenantCodeOrId);
@@ -24,29 +22,15 @@ export class DistributorService {
       if (match) return match;
     }
 
-    // Direct tenantCode lookup
+    // Direct tenantCode lookup (never fall back silently to another business tenant)
     let match = await this.prisma.tenant.findUnique({
       where: { tenantCode: tenantCodeOrId }
     });
     if (match) return match;
 
-    // Check alias or fallback for demo / test tenants
     match = await this.prisma.tenant.findFirst({
-      where: {
-        OR: [
-          { tenantCode: { equals: tenantCodeOrId, mode: 'insensitive' } },
-          { tenantCode: 'TNT-WHOL-2665' },
-          { tenantCode: 'TNT-WHOL-8011' },
-          { businessType: 'WHOLESALE_DISTRIBUTOR' }
-        ]
-      }
+      where: { tenantCode: { equals: tenantCodeOrId, mode: 'insensitive' } }
     });
-
-    if (!match) {
-      match = await this.prisma.tenant.findFirst({
-        where: { businessType: 'WHOLESALE_DISTRIBUTOR' }
-      });
-    }
 
     return match;
   }
@@ -918,24 +902,50 @@ export class DistributorService {
         }
       }
 
-      // 3. Update original B2B order to GRN_VERIFIED
+      // 3. Update original B2B order strictly scoped to this retailer tenant (prevent IDOR & duplicate GRN)
       if (grnData.orderNumber) {
-        await tx.b2BOrder.updateMany({
-          where: { orderNumber: grnData.orderNumber },
+        const existingOrder = await tx.b2BOrder.findFirst({
+          where: { orderNumber: grnData.orderNumber, retailerTenantId: ret.id }
+        });
+        if (!existingOrder) {
+          throw new NotFoundException('B2B Order not found for this retailer account.');
+        }
+        if (existingOrder.status === 'GRN_VERIFIED') {
+          throw new BadRequestException(`Order ${grnData.orderNumber} already has a verified GRN.`);
+        }
+        await tx.b2BOrder.update({
+          where: { id: existingOrder.id },
           data: { status: 'GRN_VERIFIED', grnNumber }
         });
       }
 
-      // 4. Create Purchase record in retailer's purchase register
+      // 4. Create Purchase record using accurate per-item tax-inclusive formula
+      let computedTaxable = 0;
+      let computedGst = 0;
+      for (const it of items) {
+        const accQty = Number(it.acceptedQty) || 0;
+        const rate = Number(it.rate) || 0;
+        const gstPct = Number(it.gstRate ?? it.gstPercent) || 12;
+        const gross = accQty * rate;
+        const base = gross / (1 + gstPct / 100);
+        computedTaxable += base;
+        computedGst += gross - base;
+      }
+      const totalAcceptedNum = Number(grnData.totalAcceptedAmount) || (computedTaxable + computedGst);
+      if (computedTaxable === 0 && totalAcceptedNum > 0) {
+        computedTaxable = totalAcceptedNum / 1.12;
+        computedGst = totalAcceptedNum - computedTaxable;
+      }
+
       await tx.purchase.create({
         data: {
           tenantId: ret.id,
           grnNumber,
           invoiceNumber: grnData.invoiceNumber || `WS-INV-${Date.now()}`,
           invoiceDate: new Date(),
-          taxableAmount: Number(grnData.totalAcceptedAmount) * 0.88,
-          gstAmount: Number(grnData.totalAcceptedAmount) * 0.12,
-          totalAmount: Number(grnData.totalAcceptedAmount),
+          taxableAmount: Number(computedTaxable.toFixed(2)),
+          gstAmount: Number(computedGst.toFixed(2)),
+          totalAmount: Number(totalAcceptedNum.toFixed(2)),
           paymentStatus: 'Pending',
           receivedBy: grnData.verifiedBy || 'Store Pharmacist',
           itemsJson: items
@@ -1077,19 +1087,25 @@ export class DistributorService {
 
     const result = await this.prisma.$transaction(async (tx) => {
       // Process items and stock deduction
+      const cdPercent = Number(dto.cashDiscountPercent) || 0;
+      let rawSubTotalBeforeCd = 0;
+
       for (const it of items) {
         const qty = Number(it.quantity) || 1;
         const freeQty = Number(it.freeQty) || 0;
         const totalDispense = qty + freeQty;
         const rate = Number(it.rate) || 100;
-        const gstRate = Number(it.gstPercent) || 12;
+        const gstRate = it.gstPercent !== undefined ? Number(it.gstPercent) : 12;
         const discountPercent = Number(it.discountPercent) || 0;
 
         const lineGross = qty * rate;
         const lineDiscount = (lineGross * discountPercent) / 100;
         const lineNet = Math.max(0, lineGross - lineDiscount);
-        const lineTax = (lineNet * gstRate) / 100;
+        // Apply cash discount proportionally BEFORE calculating GST so taxableAmount matches CGST+SGST+IGST
+        const lineTaxableAfterCd = Math.max(0, lineNet * (1 - cdPercent / 100));
+        const lineTax = (lineTaxableAfterCd * gstRate) / 100;
 
+        rawSubTotalBeforeCd += lineNet;
         subTotal += lineNet;
 
         if (isInterState) {
@@ -1099,22 +1115,32 @@ export class DistributorService {
           sgst += lineTax / 2;
         }
 
-        // Deduct from distributor batch if batch exists
+        // Atomically deduct from non-quarantined distributor batch
         if (it.batchNumber) {
           const batch = await tx.batch.findFirst({
-            where: { tenantId: tenant.id, batchNumber: it.batchNumber }
+            where: {
+              tenantId: tenant.id,
+              batchNumber: it.batchNumber,
+              ...(it.medicineId ? { medicineId: it.medicineId } : {})
+            }
           });
           if (batch) {
-            const newQty = Math.max(0, batch.quantity - totalDispense);
-            await tx.batch.update({
-              where: { id: batch.id },
-              data: { quantity: newQty }
+            if (batch.isQuarantined) {
+              throw new BadRequestException(`Batch ${it.batchNumber} is quarantined and cannot be billed.`);
+            }
+            const decRes = await tx.batch.updateMany({
+              where: { id: batch.id, quantity: { gte: totalDispense } },
+              data: { quantity: { decrement: totalDispense } }
             });
+            if (decRes.count === 0) {
+              throw new BadRequestException(`Insufficient stock for batch ${it.batchNumber}. Available: ${batch.quantity}, Needed: ${totalDispense}.`);
+            }
+            const newQty = batch.quantity - totalDispense;
 
-            // Log in StockLedger
             await tx.stockLedger.create({
               data: {
                 tenantId: tenant.id,
+                medicineId: batch.medicineId,
                 movementType: 'SALE',
                 medicineName: it.name || 'Medicine',
                 batchNumber: it.batchNumber,
@@ -1130,45 +1156,55 @@ export class DistributorService {
         }
       }
 
-      // Cash discount calculation
-      const cdPercent = Number(dto.cashDiscountPercent) || 0;
-      const cdAmount = (subTotal * cdPercent) / 100;
-      const taxableAmount = Math.max(0, subTotal - cdAmount);
+      const cdAmount = Number(((rawSubTotalBeforeCd * cdPercent) / 100).toFixed(2));
+      const taxableAmount = Number(Math.max(0, rawSubTotalBeforeCd - cdAmount).toFixed(2));
+      cgst = Number(cgst.toFixed(2));
+      sgst = Number(sgst.toFixed(2));
+      igst = Number(igst.toFixed(2));
 
       // Round-off calculation (50-paise arithmetic)
       const rawGrandTotal = taxableAmount + cgst + sgst + igst;
       const grandTotal = Math.round(rawGrandTotal);
       const roundOff = Number((grandTotal - rawGrandTotal).toFixed(2));
 
-      // Update Chemist Credit Ledger if CreditLedger selected
+      // Enforce Credit Limit & update Chemist Credit Ledger atomically
       if (dto.paymentMode === 'CreditLedger' && dto.retailerTenantId) {
         const conn = await tx.b2BConnection.findFirst({
           where: {
             distributorTenantId: tenant.id,
-            retailerTenantId: dto.retailerTenantId
+            retailerTenantId: dto.retailerTenantId,
+            status: 'ACTIVE'
           }
         });
         if (conn) {
+          const currentOut = Number(conn.outstandingBalance) || 0;
+          const creditLim = Number(conn.creditLimit) || 100000;
+          if (currentOut + grandTotal > creditLim) {
+            throw new BadRequestException(
+              `CREDIT_LIMIT_EXCEEDED: Buyer outstanding (₹${currentOut.toFixed(2)}) + bill (₹${grandTotal.toFixed(2)}) exceeds credit limit (₹${creditLim.toFixed(2)}).`
+            );
+          }
           await tx.b2BConnection.update({
             where: { id: conn.id },
-            data: {
-              outstandingBalance: Number(conn.outstandingBalance) + grandTotal
-            }
+            data: { outstandingBalance: { increment: grandTotal } }
           });
         }
       }
 
-      // Record wholesale invoice
+      // Record wholesale invoice with IGST, Round-off, and Cash Discount persisted
       const invoice = await tx.invoice.create({
         data: {
           tenantId: tenant.id,
           invoiceNumber,
           customerName: dto.buyerName || 'B2B Chemist Store',
           customerPhone: dto.buyerPhone || '9876543210',
-          subTotal,
+          subTotal: Number(subTotal.toFixed(2)),
+          discountTotal: cdAmount,
           taxableAmount,
           cgst,
           sgst,
+          igst,
+          roundOff,
           grandTotal,
           paymentMethod: dto.paymentMode || 'Cash',
           paymentStatus: dto.paymentMode === 'CreditLedger' ? 'CreditPending' : 'Paid',
@@ -1177,7 +1213,7 @@ export class DistributorService {
         }
       });
 
-      // Auto-Sync to Retailer's PharmaSeven System (if buyer is a registered PharmaSeven Retailer)
+      // Auto-Sync ONLY to explicitly connected Retailer PharmaSeven System (never guess across random tenants)
       let syncedToRetailer = false;
       let matchedRetailerName = null;
       let createdRetailerPurchase: { tenantId: string; purchase: any; supplierName: string } | null = null;
@@ -1186,31 +1222,21 @@ export class DistributorService {
         let retailerTenant: any = null;
         if (dto.retailerTenantId) {
           const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(dto.retailerTenantId);
-          retailerTenant = isUuid
+          const candidateRetailer = isUuid
             ? await tx.tenant.findFirst({ where: { id: dto.retailerTenantId } })
             : await tx.tenant.findUnique({ where: { tenantCode: dto.retailerTenantId } });
-        }
-
-        if (!retailerTenant && dto.buyerGstin) {
-          retailerTenant = await tx.tenant.findFirst({
-            where: { gstin: dto.buyerGstin }
-          });
-        }
-
-        if (!retailerTenant && dto.buyerName) {
-          retailerTenant = await tx.tenant.findFirst({
-            where: {
-              businessName: { contains: dto.buyerName.slice(0, 10), mode: 'insensitive' },
-              businessType: 'RETAIL_PHARMACY'
+          if (candidateRetailer) {
+            const activeConn = await tx.b2BConnection.findFirst({
+              where: {
+                distributorTenantId: tenant.id,
+                retailerTenantId: candidateRetailer.id,
+                status: 'ACTIVE'
+              }
+            });
+            if (activeConn) {
+              retailerTenant = candidateRetailer;
             }
-          });
-        }
-
-        // Fallback to first retail tenant if connected chemist mode
-        if (!retailerTenant && dto.buyerType === 'REGISTERED_RETAILER') {
-          retailerTenant = await tx.tenant.findFirst({
-            where: { businessType: 'RETAIL_PHARMACY' }
-          });
+          }
         }
 
         if (retailerTenant) {
@@ -1770,8 +1796,13 @@ export class DistributorService {
     const dist = await this.resolveTenant(distributorCodeOrId);
     if (!dist) throw new NotFoundException('Distributor not found');
 
+    const conn = await this.prisma.b2BConnection.findFirst({
+      where: { id: reqId, distributorTenantId: dist.id }
+    });
+    if (!conn) throw new NotFoundException('Connection request not found for this distributor');
+
     const updated = await this.prisma.b2BConnection.update({
-      where: { id: reqId },
+      where: { id: conn.id },
       data: {
         status,
         creditLimit: dto.creditLimit !== undefined ? Number(dto.creditLimit) : undefined,
@@ -1873,9 +1904,6 @@ export class DistributorService {
         ]
       }
     });
-    if (!dist) {
-      dist = await this.prisma.tenant.findFirst({ where: { businessType: 'WHOLESALE_DISTRIBUTOR' } });
-    }
     if (!dist) return [];
 
     const products = await this.getWholesaleProducts(dist.id);

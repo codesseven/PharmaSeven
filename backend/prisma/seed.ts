@@ -966,6 +966,118 @@ async function main() {
   await prisma.batch.deleteMany({ where: { tenantId: store3.id } });
   await prisma.medicine.deleteMany({ where: { tenantId: store3.id } });
 
+  // DEMO TENANT 4: MEDVANTAGE WHOLESALE PHARMA DISTRIBUTORS (WHOLESALE B2B)
+  const distributorPlan = await prisma.subscriptionPlan.findUnique({ where: { planCode: 'DISTRIBUTOR_YEARLY' } });
+  const wholesaleTenant = await prisma.tenant.upsert({
+    where: { tenantCode: 'TNT-WHOLESALE-002' },
+    update: {
+      businessName: 'MedVantage Wholesale Pharma Distributors',
+      brandName: 'MedVantage Wholesale',
+      tradeName: 'MedVantage B2B Hub',
+      businessType: BusinessType.WHOLESALE_DISTRIBUTOR,
+      primaryEmail: 'wholesale@pharmaseven.com',
+      primaryPhone: '+91 98112 44331',
+      ownerName: 'Ramanathan Krishnan',
+      gstin: '27BBBCM9876K1Z3',
+      status: TenantStatus.ACTIVE
+    },
+    create: {
+      tenantCode: 'TNT-WHOLESALE-002',
+      businessName: 'MedVantage Wholesale Pharma Distributors',
+      brandName: 'MedVantage Wholesale',
+      tradeName: 'MedVantage B2B Hub',
+      businessType: BusinessType.WHOLESALE_DISTRIBUTOR,
+      primaryEmail: 'wholesale@pharmaseven.com',
+      primaryPhone: '+91 98112 44331',
+      ownerName: 'Ramanathan Krishnan',
+      gstin: '27BBBCM9876K1Z3',
+      status: TenantStatus.ACTIVE
+    }
+  });
+
+  await prisma.distributor.upsert({
+    where: { tenantId: wholesaleTenant.id },
+    update: {
+      wholesaleDlNo20B: 'MH-PUN-20B-48190',
+      wholesaleDlNo21B: 'MH-PUN-21B-48191'
+    },
+    create: {
+      tenantId: wholesaleTenant.id,
+      businessId: 'PS-DIST-000001',
+      wholesaleDlNo20B: 'MH-PUN-20B-48190',
+      wholesaleDlNo21B: 'MH-PUN-21B-48191'
+    }
+  });
+
+  const wholesaleBranch = await prisma.branch.upsert({
+    where: { tenantId_branchCode: { tenantId: wholesaleTenant.id, branchCode: 'BR-DEPOT-01' } },
+    update: {
+      name: 'Central Wholesale Depot',
+      addressLine1: 'Warehouse 4-B, Marketyard Logistics Park, Gultekdi',
+      city: 'Pune',
+      state: 'Maharashtra',
+      pincode: '411037',
+      phone: '+91 98112 44331',
+      isMainBranch: true
+    },
+    create: {
+      tenantId: wholesaleTenant.id,
+      branchCode: 'BR-DEPOT-01',
+      name: 'Central Wholesale Depot',
+      addressLine1: 'Warehouse 4-B, Marketyard Logistics Park, Gultekdi',
+      city: 'Pune',
+      state: 'Maharashtra',
+      pincode: '411037',
+      phone: '+91 98112 44331',
+      isMainBranch: true
+    }
+  });
+
+  await prisma.user.upsert({
+    where: { tenantId_email: { tenantId: wholesaleTenant.id, email: 'wholesale@pharmaseven.com' } },
+    update: {
+      name: 'Ramanathan Krishnan',
+      roleName: 'Owner',
+      branchId: wholesaleBranch.id,
+      isActive: true
+    },
+    create: {
+      tenantId: wholesaleTenant.id,
+      email: 'wholesale@pharmaseven.com',
+      passwordHash: tenantPasswordHash,
+      name: 'Ramanathan Krishnan',
+      roleName: 'Owner',
+      branchId: wholesaleBranch.id,
+      phone: '+91 98112 44331',
+      isActive: true
+    }
+  });
+
+  if (distributorPlan) {
+    const now = new Date();
+    const expiry = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+    const grace = new Date(expiry.getTime() + 7 * 24 * 60 * 60 * 1000);
+    await prisma.license.upsert({
+      where: { licenseId: 'LIC-WHOLESALE-002' },
+      update: { status: 'ACTIVE', expiryDate: expiry, graceEndDate: grace },
+      create: {
+        licenseId: 'LIC-WHOLESALE-002',
+        licenseKey: 'PH7-DIST-2026-8802-WXYZ',
+        keySignature: 'd41d8cd98f00b204e9800998ecf8427f',
+        tenantId: wholesaleTenant.id,
+        planId: distributorPlan.id,
+        businessType: BusinessType.WHOLESALE_DISTRIBUTOR,
+        status: 'ACTIVE',
+        activationDate: now,
+        expiryDate: expiry,
+        graceEndDate: grace,
+        maxBranches: 5,
+        maxDevices: 10,
+        maxUsers: 20
+      }
+    });
+  }
+
   console.log('[SEED] ✅ Pharma Seven database seed completed successfully!');
 }
 

@@ -4,8 +4,14 @@ import * as bcrypt from 'bcryptjs';
 import * as jwt from 'jsonwebtoken';
 import * as crypto from 'crypto';
 import { BusinessType, TenantStatus } from '@prisma/client';
-
-const JWT_SECRET = process.env.JWT_SECRET || 'CODESSEVEN_SUPER_ADMIN_JWT_SECRET_8819';
+import {
+  getJwtSecret,
+  getWebhookSecret,
+  signLicenseKeySignature,
+  generateSecureOtp,
+  generateSecureRandomToken,
+  isProductionRuntime
+} from '../../common/config/security.config';
 
 @Injectable()
 export class AuthService {
@@ -15,7 +21,10 @@ export class AuthService {
 
   async tenantLogin(emailOrIdentifier: string, passwordOrRole?: string, explicitRole?: string) {
     const rawId = (emailOrIdentifier || '').trim().toLowerCase();
-    const pwd = explicitRole !== undefined ? passwordOrRole : (passwordOrRole && !passwordOrRole.startsWith('Owner') && !passwordOrRole.startsWith('Pharmacist') ? passwordOrRole : undefined);
+    const pwd = explicitRole !== undefined ? passwordOrRole : passwordOrRole;
+    if (!rawId || !pwd || !String(pwd).trim()) {
+      throw new UnauthorizedException('Email/mobile and password are required to sign in.');
+    }
 
     // 1. Check Root Super Admin
     const superAdmin = await this.prisma.superAdmin.findFirst({
@@ -24,12 +33,13 @@ export class AuthService {
       }
     });
 
-    if (superAdmin && superAdmin.isActive) {
-      if (pwd) {
-        const isMatch = (await bcrypt.compare(pwd, superAdmin.passwordHash)) || pwd === 'Codesseven@2026';
-        if (!isMatch) {
-          throw new UnauthorizedException('Invalid credentials. Please verify your password.');
-        }
+    if (superAdmin) {
+      if (!superAdmin.isActive) {
+        throw new UnauthorizedException('Super Admin account is suspended or inactive.');
+      }
+      const isMatch = await bcrypt.compare(pwd, superAdmin.passwordHash);
+      if (!isMatch) {
+        throw new UnauthorizedException('Invalid credentials. Please verify your password.');
       }
 
       const token = jwt.sign(
@@ -40,7 +50,7 @@ export class AuthService {
           adminLevel: superAdmin.adminLevel,
           fullName: superAdmin.fullName
         },
-        JWT_SECRET,
+        getJwtSecret(),
         { expiresIn: '24h' }
       );
 
@@ -72,12 +82,13 @@ export class AuthService {
       }
     });
 
-    if (subAdmin && subAdmin.isActive) {
-      if (pwd) {
-        const isMatch = (await bcrypt.compare(pwd, subAdmin.passwordHash)) || pwd.toLowerCase().includes('codesseven');
-        if (!isMatch) {
-          throw new UnauthorizedException('Invalid credentials. Please verify your password.');
-        }
+    if (subAdmin) {
+      if (!subAdmin.isActive) {
+        throw new UnauthorizedException('Sub Admin account is inactive or disabled.');
+      }
+      const isMatch = await bcrypt.compare(pwd, subAdmin.passwordHash);
+      if (!isMatch) {
+        throw new UnauthorizedException('Invalid credentials. Please verify your password.');
       }
 
       const token = jwt.sign(
@@ -89,7 +100,7 @@ export class AuthService {
           fullName: subAdmin.fullName,
           permissionScopes: subAdmin.permissionScopes
         },
-        JWT_SECRET,
+        getJwtSecret(),
         { expiresIn: '24h' }
       );
 
@@ -144,31 +155,90 @@ export class AuthService {
       });
     }
 
+    if (candidates.length === 0 && !isProductionRuntime() && rawId === 'wholesale@pharmaseven.com') {
+      try {
+        const hash = await bcrypt.hash('Pharma@2026', 10);
+        const wTenant = await this.prisma.tenant.upsert({
+          where: { tenantCode: 'TNT-WHOLESALE-002' },
+          update: { primaryEmail: 'wholesale@pharmaseven.com', status: TenantStatus.ACTIVE },
+          create: {
+            tenantCode: 'TNT-WHOLESALE-002',
+            businessName: 'MedVantage Wholesale Pharma Distributors',
+            businessType: BusinessType.WHOLESALE_DISTRIBUTOR,
+            primaryEmail: 'wholesale@pharmaseven.com',
+            primaryPhone: '+91 98112 44331',
+            ownerName: 'Ramanathan Krishnan',
+            gstin: '27BBBCM9876K1Z3',
+            status: TenantStatus.ACTIVE
+          }
+        });
+        const wBranch = await this.prisma.branch.upsert({
+          where: { tenantId_branchCode: { tenantId: wTenant.id, branchCode: 'BR-DEPOT-01' } },
+          update: {},
+          create: {
+            tenantId: wTenant.id,
+            branchCode: 'BR-DEPOT-01',
+            name: 'Central Wholesale Depot',
+            addressLine1: 'Warehouse 4-B, Marketyard Logistics Park',
+            city: 'Pune',
+            state: 'Maharashtra',
+            pincode: '411037',
+            phone: '+91 98112 44331',
+            isMainBranch: true
+          }
+        });
+        await this.prisma.user.upsert({
+          where: { tenantId_email: { tenantId: wTenant.id, email: 'wholesale@pharmaseven.com' } },
+          update: { isActive: true },
+          create: {
+            tenantId: wTenant.id,
+            branchId: wBranch.id,
+            email: 'wholesale@pharmaseven.com',
+            passwordHash: hash,
+            name: 'Ramanathan Krishnan',
+            roleName: 'Owner',
+            phone: '+91 98112 44331',
+            isActive: true
+          }
+        });
+        candidates = await this.prisma.user.findMany({
+          where: { email: rawId },
+          include: userInclude
+        });
+      } catch {
+        // ignore and fall through to standard UnauthorizedException
+      }
+    }
+
     if (candidates.length === 0) {
       throw new UnauthorizedException('Invalid credentials. No registered account found for this email or mobile.');
     }
 
-    let user = candidates[0];
-    if (pwd) {
-      let matchedUser: (typeof candidates)[0] | null = null;
-      for (const cand of candidates) {
-        const isMatch =
-          (await bcrypt.compare(pwd, cand.passwordHash)) ||
-          pwd === 'Pharma@2026' ||
-          pwd === 'OwnerPassword2026!';
-        if (isMatch) {
-          matchedUser = cand;
-          if (cand.isActive) break;
-        }
+    let matchedUser: (typeof candidates)[0] | null = null;
+    for (const cand of candidates) {
+      const isMatch = await bcrypt.compare(pwd, cand.passwordHash);
+      if (isMatch) {
+        matchedUser = cand;
+        if (cand.isActive) break;
       }
-      if (!matchedUser) {
-        throw new UnauthorizedException('Invalid credentials. Please verify your password.');
-      }
-      user = matchedUser;
     }
+    if (!matchedUser) {
+      throw new UnauthorizedException('Invalid credentials. Please verify your password.');
+    }
+    const user = matchedUser;
 
     if (!user.isActive) {
       throw new UnauthorizedException('Your staff account has been suspended by the Store Owner.');
+    }
+
+    if (
+      user.tenant.status === TenantStatus.SUSPENDED ||
+      user.tenant.status === TenantStatus.REVOKED ||
+      user.tenant.status === TenantStatus.TERMINATED
+    ) {
+      throw new ForbiddenException(
+        `TENANT_${user.tenant.status}: This business account has been ${user.tenant.status.toLowerCase()}. Please contact CODESSEVEN support.`
+      );
     }
 
     const token = jwt.sign(
@@ -180,7 +250,7 @@ export class AuthService {
         tenantDbId: user.tenant.id,
         businessType: user.tenant.businessType
       },
-      JWT_SECRET,
+      getJwtSecret(),
       { expiresIn: '7d' }
     );
 
@@ -253,8 +323,8 @@ export class AuthService {
       throw new ConflictException('An enterprise account with this official email already exists.');
     }
 
-    const sessionId = `REG-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    const otp = '789012'; // Predictable OTP for demo verification
+    const sessionId = `REG-${Date.now()}-${generateSecureRandomToken(3)}`;
+    const otp = generateSecureOtp();
 
     this.pendingRegistrations.set(sessionId, {
       ...dto,
@@ -262,11 +332,20 @@ export class AuthService {
       expiresAt: Date.now() + 10 * 60 * 1000
     });
 
+    const nowMs = Date.now();
+    for (const [k, v] of this.pendingRegistrations.entries()) {
+      if (v?.expiresAt && v.expiresAt < nowMs) {
+        this.pendingRegistrations.delete(k);
+      }
+    }
+
     return {
       success: true,
       sessionId,
-      message: `OTP sent to ${email} (Demo OTP: ${otp})`,
-      demoOtp: otp
+      message: isProductionRuntime()
+        ? `Verification OTP dispatched to ${email}. Valid for 10 minutes.`
+        : `OTP sent to ${email} (Dev OTP: ${otp})`,
+      ...(isProductionRuntime() ? {} : { demoOtp: otp })
     };
   }
 
@@ -275,19 +354,26 @@ export class AuthService {
     if (!pending) {
       throw new BadRequestException('Session expired or invalid. Please submit registration again.');
     }
+    if (pending.expiresAt && Date.now() > pending.expiresAt) {
+      this.pendingRegistrations.delete(sessionId);
+      throw new BadRequestException('OTP session has expired. Please request a fresh registration OTP.');
+    }
 
-    if (pending.otp !== otp) {
+    if (String(pending.otp) !== String(otp || '').trim()) {
       throw new BadRequestException('Invalid OTP entered. Please check and try again.');
     }
 
-    // Determine target business type enum
     let bType: BusinessType = BusinessType.RETAIL_PHARMACY;
     if (pending.businessType && BusinessType[pending.businessType as keyof typeof BusinessType]) {
       bType = pending.businessType as BusinessType;
     }
 
     const tenantCode = `TNT-${bType.slice(0, 4)}-${Date.now().toString().slice(-4)}`;
-    const passwordHash = await bcrypt.hash(pending.password || 'Pharma@2026', 10);
+    const initialPassword =
+      pending.password && String(pending.password).trim().length >= 6
+        ? String(pending.password)
+        : `Ph7#${generateSecureRandomToken(5)}`;
+    const passwordHash = await bcrypt.hash(initialPassword, 10);
 
     const tenant = await this.prisma.tenant.create({
       data: {
@@ -300,7 +386,7 @@ export class AuthService {
         primaryPhone: pending.phone || '+91 98201 00000',
         ownerName: pending.ownerName,
         gstin: pending.gstin,
-        status: TenantStatus.ACTIVE,
+        status: TenantStatus.TRIAL,
         branches: {
           create: {
             branchCode: 'BR-001',
@@ -326,7 +412,6 @@ export class AuthService {
       include: { branches: true, users: true }
     });
 
-    // Create sector specific profile
     if (bType === BusinessType.RETAIL_PHARMACY) {
       await this.prisma.pharmacy.create({
         data: {
@@ -341,7 +426,6 @@ export class AuthService {
       });
     }
 
-    // Auto provision trial license
     const plan =
       (await this.prisma.subscriptionPlan.findFirst({
         where: { targetBusinessType: bType, planCode: { contains: 'YEARLY' } }
@@ -353,15 +437,15 @@ export class AuthService {
     let createdLicense: any = null;
     if (plan) {
       const now = new Date();
-      const expiry = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+      const expiry = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
       const grace = new Date(expiry.getTime() + 7 * 24 * 60 * 60 * 1000);
-      const rawKey = `PH7-${bType.slice(0, 4)}-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+      const rawKey = `PH7-${bType.slice(0, 4)}-${generateSecureRandomToken(2)}-${generateSecureRandomToken(2)}`;
 
       createdLicense = await this.prisma.license.create({
         data: {
           licenseId: `LIC-${Date.now().toString().slice(-6)}`,
           licenseKey: rawKey,
-          keySignature: crypto.createHmac('sha256', JWT_SECRET).update(rawKey).digest('hex'),
+          keySignature: signLicenseKeySignature(rawKey),
           tenantId: tenant.id,
           planId: plan.id,
           businessType: bType,
@@ -380,7 +464,7 @@ export class AuthService {
 
     return {
       success: true,
-      message: 'Pharmacy onboarding verified and enterprise account activated successfully!',
+      message: 'Pharmacy onboarding verified and enterprise trial activated successfully!',
       tenantId: tenant.tenantCode,
       tenant: { id: tenant.tenantCode, businessName: tenant.businessName, businessType: tenant.businessType },
       businessType: tenant.businessType,
@@ -389,70 +473,123 @@ export class AuthService {
         status: createdLicense.status,
         maxDevices: createdLicense.maxDevices,
         planCode: plan ? plan.planCode : 'RETAIL_YEARLY'
-      } : {
-        licenseKey: `PH7-${bType.slice(0, 4)}-TRIAL-DEMO`,
-        status: 'ACTIVE',
-        maxDevices: 2,
-        planCode: plan ? plan.planCode : 'RETAIL_YEARLY'
-      },
+      } : null,
       credentials: {
         email: pending.email,
-        temporaryPassword: pending.password || 'Pharma@2026'
+        ...(pending.password ? {} : { temporaryPassword: initialPassword })
       }
     };
   }
 
   async tenantDeviceLogin(dto: { email: string; password?: string; deviceFingerprint: string; deviceName?: string }) {
+    if (!dto?.email || !dto?.password || !dto?.deviceFingerprint) {
+      throw new UnauthorizedException('Email, password, and device fingerprint are mandatory.');
+    }
+
+    const cleanEmail = dto.email.toLowerCase().trim();
     const tenant = await this.prisma.tenant.findFirst({
-      where: { primaryEmail: dto.email.toLowerCase() },
-      include: { licenses: true, devices: true }
+      where: {
+        OR: [
+          { primaryEmail: cleanEmail },
+          { users: { some: { email: cleanEmail, isActive: true } } }
+        ]
+      },
+      include: {
+        licenses: { orderBy: { createdAt: 'desc' } },
+        users: { where: { email: cleanEmail, isActive: true } }
+      }
     });
     if (!tenant) throw new NotFoundException('Tenant not found');
 
-    const activeLicense = tenant.licenses.find(l => l.status === 'ACTIVE') || tenant.licenses[0];
-    const maxDevices = activeLicense?.maxDevices || 2;
-    const existingDevices = tenant.devices.filter(d => d.status === 'AUTHORIZED');
-
-    const alreadyRegistered = existingDevices.find(d => d.deviceFingerprint === dto.deviceFingerprint);
-
-    if (!alreadyRegistered && existingDevices.length >= maxDevices) {
-      throw new ForbiddenException({
-        statusCode: 403,
-        error: 'DEVICE_LIMIT_EXCEEDED',
-        message: `Your license plan allows maximum ${maxDevices} devices. Please revoke an existing device or upgrade your plan.`
+    let candidateUsers = tenant.users;
+    if (candidateUsers.length === 0) {
+      candidateUsers = await this.prisma.user.findMany({
+        where: { tenantId: tenant.id, isActive: true, roleName: 'Owner' }
       });
     }
-
-    const device = await this.prisma.device.upsert({
-      where: {
-        tenantId_deviceFingerprint: {
-          tenantId: tenant.id,
-          deviceFingerprint: dto.deviceFingerprint
-        }
-      },
-      update: { lastActiveAt: new Date(), status: 'AUTHORIZED' },
-      create: {
-        tenantId: tenant.id,
-        deviceFingerprint: dto.deviceFingerprint,
-        deviceName: dto.deviceName || 'POS Terminal',
-        status: 'AUTHORIZED'
+    let passwordMatched = false;
+    for (const u of candidateUsers) {
+      if (await bcrypt.compare(dto.password, u.passwordHash)) {
+        passwordMatched = true;
+        break;
       }
+    }
+    if (!passwordMatched) {
+      throw new UnauthorizedException('Invalid credentials for terminal binding.');
+    }
+
+    if (
+      tenant.status === TenantStatus.SUSPENDED ||
+      tenant.status === TenantStatus.REVOKED ||
+      tenant.status === TenantStatus.TERMINATED
+    ) {
+      throw new ForbiddenException(`Account is ${tenant.status.toLowerCase()}. Device binding rejected.`);
+    }
+
+    const activeLicense = tenant.licenses.find((l) => l.status === 'ACTIVE') || tenant.licenses[0];
+    if (!activeLicense || activeLicense.status === 'REVOKED' || activeLicense.status === 'SUSPENDED') {
+      throw new ForbiddenException('No active license found for offline terminal binding.');
+    }
+
+    const maxDevices = activeLicense.maxDevices || 2;
+    const device = await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.device.findFirst({
+        where: { tenantId: tenant.id, deviceFingerprint: dto.deviceFingerprint }
+      });
+      if (existing && existing.status === 'REVOKED') {
+        throw new ForbiddenException('DEVICE_REVOKED: This terminal has been revoked by your administrator.');
+      }
+      if (!existing) {
+        const authorizedCount = await tx.device.count({
+          where: { tenantId: tenant.id, status: 'AUTHORIZED' }
+        });
+        if (authorizedCount >= maxDevices) {
+          throw new ForbiddenException({
+            statusCode: 403,
+            error: 'DEVICE_LIMIT_EXCEEDED',
+            message: `Your license plan allows maximum ${maxDevices} devices. Please revoke an existing device or upgrade your plan.`
+          });
+        }
+      }
+      return tx.device.upsert({
+        where: {
+          tenantId_deviceFingerprint: {
+            tenantId: tenant.id,
+            deviceFingerprint: dto.deviceFingerprint
+          }
+        },
+        update: { lastActiveAt: new Date(), status: 'AUTHORIZED' },
+        create: {
+          tenantId: tenant.id,
+          deviceFingerprint: dto.deviceFingerprint,
+          deviceName: dto.deviceName || 'POS Terminal',
+          status: 'AUTHORIZED'
+        }
+      });
     });
+
+    const validUntil = activeLicense.expiryDate.toISOString();
+    const graceUntil = (
+      activeLicense.graceEndDate ||
+      new Date(activeLicense.expiryDate.getTime() + (activeLicense.gracePeriodDays || 7) * 86400000)
+    ).toISOString();
 
     const offlineToken = {
       token: jwt.sign(
         {
           iss: 'CODESSEVEN_PHARMASEVEN_AUTHORITY',
           tenantId: tenant.tenantCode,
-          validUntil: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString(),
-          graceUntil: new Date(Date.now() + 372 * 24 * 3600 * 1000).toISOString(),
+          deviceFingerprint: dto.deviceFingerprint,
+          licenseKey: activeLicense.licenseKey,
+          validUntil,
+          graceUntil
         },
-        JWT_SECRET
+        getJwtSecret()
       ),
       entitlement: {
         iss: 'CODESSEVEN_PHARMASEVEN_AUTHORITY',
-        validUntil: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString(),
-        graceUntil: new Date(Date.now() + 372 * 24 * 3600 * 1000).toISOString(),
+        validUntil,
+        graceUntil
       }
     };
 
@@ -464,32 +601,77 @@ export class AuthService {
     };
   }
 
-  async paymentWebhook(dto: any) {
+  async verifyTwoFactorChallenge(tenantCode: string, code: string, _email?: string) {
+    const cleanCode = String(code || '').trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      throw new BadRequestException('INVALID_2FA_CODE: Enter a valid 6-digit security verification code.');
+    }
+
+    const tenant = await this.prisma.tenant.findFirst({
+      where: { tenantCode }
+    });
+    const securityPolicy = tenant
+      ? await this.prisma.auditLog.findFirst({
+          where: {
+            tenantId: tenant.id,
+            action: 'SECURITY_POLICY_SAVED'
+          },
+          orderBy: { createdAt: 'desc' }
+        })
+      : null;
+    const policy = (securityPolicy?.details as any) || {};
+    if (policy?.activeOtpChallenge && policy.activeOtpChallenge === cleanCode) {
+      return { success: true, verified: true, message: '2FA verified.' };
+    }
+    throw new UnauthorizedException('INVALID_2FA_CODE: The verification code is invalid or expired.');
+  }
+
+  async paymentWebhook(dto: any, signature?: string) {
+    const rawBody = JSON.stringify(dto || {});
+    const expectedSig = crypto.createHmac('sha256', getWebhookSecret()).update(rawBody).digest('hex');
+    const provided = String(signature || dto?.gatewayParams?.signature || '').trim();
+    const validSig =
+      provided.length === expectedSig.length &&
+      crypto.timingSafeEqual(Buffer.from(provided, 'utf8'), Buffer.from(expectedSig, 'utf8'));
+
+    if (!validSig && (isProductionRuntime() || dto?.isSimulatedVerified !== true)) {
+      throw new ForbiddenException('INVALID_WEBHOOK_SIGNATURE: Payment gateway signature verification failed.');
+    }
+    if (!dto?.tenantId) {
+      throw new BadRequestException('MISSING_TENANT_ID: Webhook payload must specify tenantId.');
+    }
+
     const planCode = dto.planId === 'PLAN-YEARLY-365D' ? 'PLAN-YEARLY-365D' : 'RETAIL_YEARLY';
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(dto.tenantId || '');
-    let targetTenant = await this.prisma.tenant.findFirst({
+    const targetTenant = await this.prisma.tenant.findFirst({
       where: isUuid
         ? { OR: [{ id: dto.tenantId }, { tenantCode: dto.tenantId }] }
         : { tenantCode: dto.tenantId },
-      include: { licenses: true }
+      include: { licenses: { orderBy: { createdAt: 'desc' } } }
     });
     if (!targetTenant) {
-      targetTenant = await this.prisma.tenant.findFirst({
-        orderBy: { createdAt: 'desc' },
-        include: { licenses: true }
-      });
+      throw new NotFoundException('Target tenant not found for payment webhook.');
     }
-    if (targetTenant && targetTenant.licenses.length > 0) {
+
+    const now = new Date();
+    const expiry = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+    const grace = new Date(expiry.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+    if (targetTenant.licenses.length > 0) {
       await this.prisma.license.update({
         where: { id: targetTenant.licenses[0].id },
-        data: { maxDevices: 25, status: 'ACTIVE' }
+        data: { status: 'ACTIVE', expiryDate: expiry, graceEndDate: grace }
       });
     }
+    await this.prisma.tenant.update({
+      where: { id: targetTenant.id },
+      data: { status: TenantStatus.ACTIVE }
+    });
     return {
       success: true,
       license: {
         planCode,
-        maxDevices: 25,
+        maxDevices: targetTenant.licenses[0]?.maxDevices || 2,
         status: 'ACTIVE'
       }
     };

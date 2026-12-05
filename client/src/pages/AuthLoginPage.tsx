@@ -112,7 +112,17 @@ export const AuthLoginPage: React.FC = () => {
     try {
       const result = await login(trimmedId, password, rememberMe);
       if (!result.success) {
-        setErrorMsg(result.message || 'Invalid credentials. Please verify your email/phone and password.');
+        const msg = result.message || 'Invalid credentials. Please verify your email/phone and password.';
+        if (
+          trimmedId.toLowerCase() === 'wholesale@pharmaseven.com' &&
+          /no registered account found/i.test(msg)
+        ) {
+          setErrorMsg(
+            'Wholesale demo account (wholesale@pharmaseven.com) is not seeded on this remote server yet. Use Retail Chemist (admin@apexcare.com / Pharma@2026) or Create New Store.'
+          );
+        } else {
+          setErrorMsg(msg);
+        }
         setIsLoading(false);
       } else {
         setIsSuccess(true);
@@ -472,50 +482,50 @@ export const AuthLoginPage: React.FC = () => {
                   </span>
                 </div>
 
-                {/* Quick Demo Credentials Switcher */}
-                <div className="p-2.5 bg-slate-50 border border-slate-200/90 rounded-xl space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    <span>Quick Demo Logins</span>
-                    <span className="text-[10px] text-teal-700 font-semibold">1-Click Auto Fill</span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIdentifier('admin@apexcare.com');
-                        setPassword('Pharma@2026');
-                        setErrorMsg(null);
-                      }}
-                      className="p-2 rounded-lg bg-white border border-slate-200 hover:border-[#045943] text-left transition-all cursor-pointer shadow-2xs group"
-                    >
-                      <div className="text-[11px] font-bold text-slate-800 group-hover:text-[#045943] flex items-center gap-1">
-                        <span>🏪 Retail Chemist</span>
-                      </div>
-                      <div className="text-[10px] text-slate-500 font-mono mt-0.5 truncate">
-                        admin@apexcare.com
-                      </div>
-                      <div className="text-[9px] text-slate-400">Pass: Pharma@2026</div>
-                    </button>
+                {/* Quick Demo Credentials Switcher — shown strictly in local dev/sandbox mode */}
+                {(import.meta.env.DEV || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && (
+                  <div className="p-2.5 bg-slate-50 border border-slate-200/90 rounded-xl space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                      <span>Quick Demo Logins</span>
+                      <span className="text-[10px] text-teal-700 font-semibold">1-Click Auto Fill</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIdentifier('admin@apexcare.com');
+                          setPassword('Pharma@2026');
+                          setErrorMsg(null);
+                        }}
+                        className="p-2 rounded-lg bg-white border border-slate-200 hover:border-[#045943] text-left transition-all cursor-pointer shadow-2xs group"
+                      >
+                        <div className="text-[11px] font-bold text-slate-800 group-hover:text-[#045943] flex items-center gap-1">
+                          <span>🏪 Retail Chemist</span>
+                        </div>
+                        <div className="text-[10px] text-slate-500 font-mono mt-0.5 truncate">
+                          admin@apexcare.com
+                        </div>
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIdentifier('wholesale@pharmaseven.com');
-                        setPassword('Pharma@2026');
-                        setErrorMsg(null);
-                      }}
-                      className="p-2 rounded-lg bg-white border border-slate-200 hover:border-[#FF8A00] text-left transition-all cursor-pointer shadow-2xs group"
-                    >
-                      <div className="text-[11px] font-bold text-slate-800 group-hover:text-[#FF8A00] flex items-center gap-1">
-                        <span>🚚 Wholesale B2B</span>
-                      </div>
-                      <div className="text-[10px] text-slate-500 font-mono mt-0.5 truncate">
-                        wholesale@pharmaseven.com
-                      </div>
-                      <div className="text-[9px] text-slate-400">Pass: Pharma@2026</div>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIdentifier('wholesale@pharmaseven.com');
+                          setPassword('Pharma@2026');
+                          setErrorMsg(null);
+                        }}
+                        className="p-2 rounded-lg bg-white border border-slate-200 hover:border-[#FF8A00] text-left transition-all cursor-pointer shadow-2xs group"
+                      >
+                        <div className="text-[11px] font-bold text-slate-800 group-hover:text-[#FF8A00] flex items-center gap-1">
+                          <span>🚚 Wholesale B2B</span>
+                        </div>
+                        <div className="text-[10px] text-slate-500 font-mono mt-0.5 truncate">
+                          wholesale@pharmaseven.com
+                        </div>
+                      </button>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Primary Button */}
                 <div className="pt-2">

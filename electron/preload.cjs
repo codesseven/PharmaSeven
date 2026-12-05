@@ -31,5 +31,12 @@ contextBridge.exposeInMainWorld('pharmaDesktop', {
   setSimulatedOffline: (offline) => ipcRenderer.invoke('emergency:set-simulated-offline', offline),
   getCloudConfig: () => ipcRenderer.invoke('emergency:get-cloud-config'),
   setCloudUrl: (url) => ipcRenderer.invoke('emergency:set-cloud-url', url),
-  getEmergencyAuditLogs: () => ipcRenderer.invoke('emergency:get-audit-logs')
+  getEmergencyAuditLogs: () => ipcRenderer.invoke('emergency:get-audit-logs'),
+  setScannerAutoPick: (enabled) => ipcRenderer.invoke('desktop:set-scanner-auto-pick', Boolean(enabled)),
+  getScannerHardwareStatus: () => ipcRenderer.invoke('desktop:get-scanner-hardware-status'),
+  onScannerHardwareChanged: (callback) => {
+    const handler = (_event, status) => callback(status);
+    ipcRenderer.on('desktop:scanner-hardware-changed', handler);
+    return () => ipcRenderer.removeListener('desktop:scanner-hardware-changed', handler);
+  }
 });
