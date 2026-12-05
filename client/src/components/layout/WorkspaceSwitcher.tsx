@@ -271,7 +271,7 @@ export const WorkspaceSwitcher: React.FC = () => {
 
         {/* Dropdown Popover Menu */}
         {dropdownOpen && (
-          <div className="absolute right-0 sm:left-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-2xl border border-slate-200 py-3 z-50 animate-in fade-in zoom-in-95">
+          <div className="fixed left-3 right-3 top-16 sm:absolute sm:inset-auto sm:left-0 sm:top-full sm:mt-2 sm:w-96 max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-5rem)] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-slate-200 py-3 z-50 animate-in fade-in zoom-in-95">
             {/* Header */}
             <div className="px-4 pb-2.5 border-b border-slate-100 flex items-center justify-between">
               <div>

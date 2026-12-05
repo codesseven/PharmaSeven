@@ -20,7 +20,7 @@ export const TrialExpiredModal: React.FC<TrialExpiredModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative w-full max-w-xl bg-white rounded-3xl shadow-2xl border border-rose-100 overflow-hidden flex flex-col">
+      <div className="relative w-full max-w-xl bg-white rounded-3xl shadow-2xl border border-rose-100 overflow-hidden flex flex-col max-h-[92dvh] overflow-y-auto modal-responsive-panel">
         {/* Top Decorative Gradient Banner */}
         <div className="relative bg-gradient-to-r from-[#003F46] via-[#008F91] to-[#FF8A00] p-6 text-white overflow-hidden">
           <div className="absolute -right-6 -bottom-6 w-32 h-32 bg-white/10 rounded-full blur-2xl pointer-events-none" />

@@ -1604,7 +1604,7 @@ export const PurchasePage: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 md:grid-cols-6 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-2">
                         <div>
                           <label className="block font-semibold text-slate-600 mb-0.5">Expiry Date *</label>
                           <input
@@ -1794,7 +1794,7 @@ export const PurchasePage: React.FC = () => {
       {/* MODAL: MARK PURCHASE AS PAID */}
       {payingPurchase && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <CreditCard className="w-5 h-5 text-emerald-600" />
@@ -1861,7 +1861,7 @@ export const PurchasePage: React.FC = () => {
       {/* MODAL: GRN GOODS VERIFICATION & AUTO-INWARD FOR SUPPLIER ORDERS */}
       {isGrnModalOpen && selectedB2bOrder && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <PackageCheck className="w-6 h-6 text-[#008F91]" />
@@ -1877,7 +1877,7 @@ export const PurchasePage: React.FC = () => {
               <button onClick={() => setIsGrnModalOpen(false)} className="text-slate-400 hover:text-slate-700 text-lg cursor-pointer">✕</button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-xs bg-slate-50 p-3 rounded-xl">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 p-3 rounded-xl">
               <div>
                 <span className="text-slate-500">Wholesale Invoice #:</span>
                 <p className="font-mono font-bold text-teal-700">{selectedB2bOrder.invoiceNumber || 'WS-INV-2026-501'}</p>
@@ -1890,7 +1890,7 @@ export const PurchasePage: React.FC = () => {
 
             <div>
               <h4 className="font-bold text-xs text-slate-900 mb-2">Physically Received Batch Quantities</h4>
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-100 text-slate-700 font-semibold">
                     <tr>
@@ -1932,7 +1932,7 @@ export const PurchasePage: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Receiving Pharmacist Name *</label>
                 <input
@@ -1980,7 +1980,7 @@ export const PurchasePage: React.FC = () => {
       {/* MODAL: MARKETPLACE WHOLESALE ORDER */}
       {isOrderModalOpen && selectedMarketItem && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <ShoppingBag className="w-5 h-5 text-[#008F91]" />

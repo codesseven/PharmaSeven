@@ -290,4 +290,54 @@ html, body {
   min-width: 44px;
 }
 
+/* Global Universal Responsive Safeguards */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+button, a, [role="button"], select, input {
+  touch-action: manipulation;
+}
+
+/* Prevent wide tables or code blocks from breaking mobile/tablet horizontal bounds */
+.erp-table-wrap,
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+
+/* Touch devices (iPhone, iPad, Android, Windows Touch): ensure accessible tap targets */
+@media (pointer: coarse) {
+  header button,
+  nav button,
+  .touch-target-safe {
+    min-height: 44px;
+  }
+}
+
+/* Mobile landscape optimization (short viewports like 667x375 or 844x390) */
+@media (max-height: 500px) and (orientation: landscape) {
+  .modal-responsive-panel {
+    max-height: 94dvh !important;
+  }
+}
+
+/* 2K / 4K / Smart TV Large Display Proportions */
+@media (min-width: 2200px) {
+  html {
+    font-size: 17px;
+  }
+}
+
+@media (min-width: 3200px) {
+  html {
+    font-size: 19px;
+  }
+}
+
 

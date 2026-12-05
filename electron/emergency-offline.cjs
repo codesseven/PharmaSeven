@@ -549,6 +549,73 @@ class EmergencyOfflineVault {
       return { id: r.id, tenantCode: r.tenant_code, eventType: r.event_type, detail, createdUtc: r.created_utc };
     });
   }
+
+  verifyVaultIntegrity() {
+    if (!this.db) {
+      return { integrityStatus: 'NOT_INITIALIZED', tableCount: 0, checkedAt: new Date().toISOString() };
+    }
+    try {
+      const row = this.db.prepare('PRAGMA integrity_check;').get();
+      const tRow = this.db.prepare("SELECT COUNT(*) as c FROM sqlite_master WHERE type='table';").get();
+      const tableCount = Number(tRow?.c || 0);
+      const ok = String(row?.integrity_check || '').toLowerCase() === 'ok' && tableCount >= 1;
+      return {
+        integrityStatus: ok ? 'OK' : 'CORRUPT',
+        tableCount,
+        raw: String(row?.integrity_check || ''),
+        checkedAt: new Date().toISOString()
+      };
+    } catch (err) {
+      return {
+        integrityStatus: 'CORRUPT',
+        tableCount: 0,
+        error: err?.message || 'SQLite integrity check failed',
+        checkedAt: new Date().toISOString()
+      };
+    }
+  }
+
+  exportUnsyncedRawRows() {
+    if (!this.db) return [];
+    return this.db
+      .prepare("SELECT tx_id, idempotency_key, tenant_code, invoice_number, payload_enc, payload_hmac, status, retry_count, last_error, created_trusted_utc, synced_at FROM emergency_offline_bills WHERE status != 'SYNCED'")
+      .all();
+  }
+
+  restorePreservedRawRows(rows = []) {
+    if (!this.db || !Array.isArray(rows) || rows.length === 0) return 0;
+    const stmt = this.db.prepare(`
+      INSERT OR IGNORE INTO emergency_offline_bills
+      (tx_id, idempotency_key, tenant_code, invoice_number, payload_enc, payload_hmac, status, retry_count, last_error, created_trusted_utc, synced_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    let inserted = 0;
+    for (const r of rows) {
+      const info = stmt.run(
+        r.tx_id,
+        r.idempotency_key,
+        r.tenant_code,
+        r.invoice_number,
+        r.payload_enc,
+        r.payload_hmac,
+        r.status,
+        r.retry_count || 0,
+        r.last_error || null,
+        r.created_trusted_utc,
+        r.synced_at || null
+      );
+      if (info && Number(info.changes) > 0) inserted++;
+    }
+    return inserted;
+  }
+
+  close() {
+    if (this.db) {
+      try { this.db.exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch {}
+      try { this.db.close(); } catch {}
+      this.db = null;
+    }
+  }
 }
 
 module.exports = { EmergencyOfflineVault, MAX_OFFLINE_MS };

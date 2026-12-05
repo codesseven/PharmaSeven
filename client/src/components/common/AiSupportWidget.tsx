@@ -10,7 +10,6 @@ import {
   Keyboard,
   Loader2,
   Mail,
-  Maximize2,
   Mic,
   MicOff,
   Phone,
@@ -399,7 +398,9 @@ export const AiSupportWidget: React.FC<AiSupportWidgetProps> = ({
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="fixed top-4 right-4 z-[85] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#003F46] hover:bg-[#005861] text-white text-xs font-bold shadow-md border border-teal-400/30 cursor-pointer transition-all"
+          className={`fixed right-3 sm:right-5 z-[85] inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-full bg-[#003F46] hover:bg-[#005861] text-white text-xs font-bold shadow-lg border border-teal-400/30 cursor-pointer transition-all ${
+            routePath === 'plans' ? 'bottom-4 pb-safe' : 'top-3 sm:top-4'
+          }`}
           title="AI Help"
         >
           <Bot className="w-3.5 h-3.5 text-teal-200" />
@@ -408,7 +409,7 @@ export const AiSupportWidget: React.FC<AiSupportWidgetProps> = ({
       )}
 
       {isOpen && (
-        <div className="fixed top-16 right-3 sm:right-5 z-[95] w-[calc(100vw-24px)] sm:w-[390px] h-[min(560px,calc(100vh-88px))] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-in fade-in slide-in-from-top-3 duration-150">
+        <div className="fixed top-3 sm:top-16 right-3 sm:right-5 left-3 sm:left-auto z-[95] sm:w-[390px] max-w-[calc(100vw-24px)] h-[min(560px,calc(100dvh-24px))] sm:h-[min(560px,calc(100dvh-88px))] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-in fade-in slide-in-from-top-3 duration-150">
           {/* Minimal Clean Header */}
           <div className="bg-[#003F46] text-white px-4 py-3 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
@@ -446,20 +447,6 @@ export const AiSupportWidget: React.FC<AiSupportWidgetProps> = ({
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
-
-              {isAuthenticated && onNavigateTab && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsOpen(false);
-                    onNavigateTab('ai_assistant');
-                  }}
-                  title="Open Full ChatGPT Workspace"
-                  className="p-1.5 rounded-lg hover:bg-white/15 text-teal-100 hover:text-white cursor-pointer"
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                </button>
-              )}
 
               <button
                 type="button"
@@ -519,7 +506,7 @@ export const AiSupportWidget: React.FC<AiSupportWidgetProps> = ({
                         )}
 
                         {msg.ticketResult && (
-                          <div className="grid grid-cols-3 gap-1.5 pt-1">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 pt-1">
                             <a
                               href={msg.ticketResult.whatsappUrl}
                               target="_blank"

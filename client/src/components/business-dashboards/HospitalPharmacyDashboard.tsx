@@ -422,46 +422,48 @@ export const HospitalPharmacyDashboard: React.FC<HospitalPharmacyDashboardProps>
             </button>
           </div>
 
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-              <tr>
-                <th className="p-3.5">Indent Ref</th>
-                <th className="p-3.5">Hospital Ward</th>
-                <th className="p-3.5">Bed Number</th>
-                <th className="p-3.5">Attending Physician</th>
-                <th className="p-3.5">Indenting Nurse</th>
-                <th className="p-3.5">Items</th>
-                <th className="p-3.5">Priority</th>
-                <th className="p-3.5 text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {requisitions.map((req: any) => (
-                <tr key={req.id} className="hover:bg-slate-50/70">
-                  <td className="p-3.5 font-mono font-bold text-slate-900">{req.requisitionNumber}</td>
-                  <td className="p-3.5 font-bold text-slate-900">{req.wardName || 'ICU Ward'}</td>
-                  <td className="p-3.5 font-mono font-semibold text-teal-800">{req.patientBedNumber || 'Bed-104'}</td>
-                  <td className="p-3.5 text-slate-700">{req.doctorInCharge || 'Dr. Kulkarni'}</td>
-                  <td className="p-3.5 text-slate-500">{req.requestedBy || 'Staff Nurse'}</td>
-                  <td className="p-3.5 font-bold text-slate-800">{req.itemsCount || 2} Drugs</td>
-                  <td className="p-3.5">
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                      (req.priority || 'ROUTINE') === 'STAT_EMERGENCY'
-                        ? 'bg-rose-100 text-rose-800 border border-rose-300'
-                        : 'bg-blue-100 text-blue-800'
-                    }`}>
-                      {(req.priority || 'ROUTINE').replace(/_/g, ' ')}
-                    </span>
-                  </td>
-                  <td className="p-3.5 text-right">
-                    <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[10px] font-bold">
-                      {req.status || 'DISPENSED'}
-                    </span>
-                  </td>
+          <div className="overflow-x-auto w-full">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                <tr>
+                  <th className="p-3.5">Indent Ref</th>
+                  <th className="p-3.5">Hospital Ward</th>
+                  <th className="p-3.5">Bed Number</th>
+                  <th className="p-3.5">Attending Physician</th>
+                  <th className="p-3.5">Indenting Nurse</th>
+                  <th className="p-3.5">Items</th>
+                  <th className="p-3.5">Priority</th>
+                  <th className="p-3.5 text-right">Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {requisitions.map((req: any) => (
+                  <tr key={req.id} className="hover:bg-slate-50/70">
+                    <td className="p-3.5 font-mono font-bold text-slate-900">{req.requisitionNumber}</td>
+                    <td className="p-3.5 font-bold text-slate-900">{req.wardName || 'ICU Ward'}</td>
+                    <td className="p-3.5 font-mono font-semibold text-teal-800">{req.patientBedNumber || 'Bed-104'}</td>
+                    <td className="p-3.5 text-slate-700">{req.doctorInCharge || 'Dr. Kulkarni'}</td>
+                    <td className="p-3.5 text-slate-500">{req.requestedBy || 'Staff Nurse'}</td>
+                    <td className="p-3.5 font-bold text-slate-800">{req.itemsCount || 2} Drugs</td>
+                    <td className="p-3.5">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        (req.priority || 'ROUTINE') === 'STAT_EMERGENCY'
+                          ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                          : 'bg-blue-100 text-blue-800'
+                      }`}>
+                        {(req.priority || 'ROUTINE').replace(/_/g, ' ')}
+                      </span>
+                    </td>
+                    <td className="p-3.5 text-right">
+                      <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[10px] font-bold">
+                        {req.status || 'DISPENSED'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -505,28 +507,30 @@ export const HospitalPharmacyDashboard: React.FC<HospitalPharmacyDashboardProps>
             </div>
 
             {/* Inpatient Medicines Issued */}
-            <table className="w-full text-left text-xs border border-slate-200 rounded-xl overflow-hidden mt-4">
-              <thead className="bg-slate-50 text-slate-700 font-semibold border-b">
-                <tr>
-                  <th className="p-2.5">Medication Name</th>
-                  <th className="p-2.5">Batch</th>
-                  <th className="p-2.5">Dose Qty</th>
-                  <th className="p-2.5">Unit Rate</th>
-                  <th className="p-2.5 text-right">Subtotal</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {ipdMedicines.map((m, idx) => (
-                  <tr key={idx}>
-                    <td className="p-2.5 font-bold text-slate-900">{m.name}</td>
-                    <td className="p-2.5 font-mono">{m.batch}</td>
-                    <td className="p-2.5 font-bold">{m.qty} Units</td>
-                    <td className="p-2.5 font-mono">₹{m.rate.toFixed(2)}</td>
-                    <td className="p-2.5 font-bold text-slate-900 text-right">₹{(m.qty * m.rate).toFixed(2)}</td>
+            <div className="overflow-x-auto w-full">
+              <table className="w-full text-left text-xs border border-slate-200 rounded-xl overflow-hidden mt-4">
+                <thead className="bg-slate-50 text-slate-700 font-semibold border-b">
+                  <tr>
+                    <th className="p-2.5">Medication Name</th>
+                    <th className="p-2.5">Batch</th>
+                    <th className="p-2.5">Dose Qty</th>
+                    <th className="p-2.5">Unit Rate</th>
+                    <th className="p-2.5 text-right">Subtotal</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {ipdMedicines.map((m, idx) => (
+                    <tr key={idx}>
+                      <td className="p-2.5 font-bold text-slate-900">{m.name}</td>
+                      <td className="p-2.5 font-mono">{m.batch}</td>
+                      <td className="p-2.5 font-bold">{m.qty} Units</td>
+                      <td className="p-2.5 font-mono">₹{m.rate.toFixed(2)}</td>
+                      <td className="p-2.5 font-bold text-slate-900 text-right">₹{(m.qty * m.rate).toFixed(2)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
@@ -627,7 +631,7 @@ export const HospitalPharmacyDashboard: React.FC<HospitalPharmacyDashboardProps>
       {/* Modal: Dispense Ward Indent */}
       {isDispenseModalOpen && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
               <h3 className="text-base font-bold text-slate-900">Dispense Ward Medication Indent</h3>
               <button onClick={() => setIsDispenseModalOpen(false)} className="text-slate-400 hover:text-slate-700 text-lg cursor-pointer">✕</button>
@@ -649,7 +653,7 @@ export const HospitalPharmacyDashboard: React.FC<HospitalPharmacyDashboardProps>
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Patient Bed Number *</label>
                   <input
@@ -674,7 +678,7 @@ export const HospitalPharmacyDashboard: React.FC<HospitalPharmacyDashboardProps>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Prescribing Doctor</label>
                   <input

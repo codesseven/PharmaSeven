@@ -166,8 +166,10 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate }) 
     attachmentsEnabled: true
   });
 
-  // Left sidebar state
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  // Left sidebar state (auto-collapsed on mobile phones so chat pane uses full width)
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
   const [leftTab, setLeftTab] = useState<'chats' | 'tickets'>('chats');
   const [searchQuery, setSearchQuery] = useState('');
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
@@ -820,12 +822,23 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate }) 
   };
 
   return (
-    <div className="h-[calc(100vh-118px)] min-h-[540px] bg-white rounded-3xl border border-slate-200/90 shadow-sm flex overflow-hidden relative">
+    <div className="h-[calc(100dvh-10.5rem)] lg:h-[calc(100dvh-118px)] min-h-[420px] bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-sm flex overflow-hidden relative">
+      {/* Mobile Sidebar Backdrop */}
+      {sidebarOpen && (
+        <div
+          onClick={() => setSidebarOpen(false)}
+          className="fixed inset-0 bg-slate-900/40 z-20 md:hidden"
+          aria-hidden="true"
+        />
+      )}
+
       {/* LEFT CONVERSATION & TICKETS SIDEBAR */}
       <aside
         className={`${
-          sidebarOpen ? 'w-72 translate-x-0' : 'w-0 -translate-x-full hidden'
-        } bg-[#F8FBFB] border-r border-slate-200 flex flex-col shrink-0 transition-all duration-200 z-20`}
+          sidebarOpen
+            ? 'fixed inset-y-0 left-0 md:static w-72 max-w-[85vw] translate-x-0 z-30 md:z-20'
+            : 'w-0 -translate-x-full hidden'
+        } bg-[#F8FBFB] border-r border-slate-200 flex flex-col shrink-0 transition-all duration-200`}
       >
         <div className="p-3.5 border-b border-slate-200 space-y-2.5">
           <button
@@ -838,7 +851,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate }) 
             <span>New AI Chat</span>
           </button>
 
-          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-200/70 text-[11px] font-bold">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 p-1 rounded-xl bg-slate-200/70 text-[11px] font-bold">
             <button
               type="button"
               onClick={() => setLeftTab('chats')}
@@ -1583,7 +1596,7 @@ export const AiAssistantPage: React.FC<AiAssistantPageProps> = ({ onNavigate }) 
         <div className="fixed inset-0 z-[105] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={handleCreateSupportTicket}
-            className="bg-white rounded-3xl border border-slate-200 max-w-lg w-full p-6 shadow-2xl space-y-4"
+            className="bg-white rounded-3xl border border-slate-200 max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>

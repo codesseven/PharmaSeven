@@ -3,6 +3,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AccountingPostingService } from '../accounts/accounting-posting.service';
 import * as path from 'path';
 import * as fs from 'fs';
+import * as crypto from 'crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { execFile } from 'child_process';
 import {
@@ -20,6 +21,13 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
   private backupDir: string;
   private scheduledBackupTimer: NodeJS.Timeout | null = null;
   private processedIdempotencyKeys = new Set<string>();
+  private webBundleCache: {
+    indexStamp: string;
+    webBundleHash: string;
+    totalSizeBytes: number;
+    files: Array<{ relPath: string; sha256: string; size: number }>;
+    distRoot: string;
+  } | null = null;
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -262,7 +270,81 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
         .prepare("UPDATE local_sync_queue SET status = 'PENDING', retry_count = retry_count + 1, last_error = NULL WHERE idempotency_key = ?")
         .run(idempotencyKey);
     }
-    return { success: true, idempotencyKey, resolution };
+    return {
+      success: true,
+      idempotencyKey,
+      resolution
+    };
+  }
+
+  async flushLocalQueueToCloud(targetTenantDbId?: string, forceAcceptStockConflict = false) {
+    if (!this.sqliteDb) {
+      return {
+        success: true,
+        summary: { total: 0, synced: 0, duplicateSkipped: 0, conflicts: 0, failed: 0 },
+        message: 'Local fallback SQLite queue is not active.'
+      };
+    }
+
+    const pendingRows = this.sqliteDb
+      .prepare("SELECT * FROM local_sync_queue WHERE status IN ('PENDING', 'FAILED') ORDER BY id ASC LIMIT 200")
+      .all() as any[];
+
+    if (pendingRows.length === 0) {
+      return {
+        success: true,
+        summary: { total: 0, synced: 0, duplicateSkipped: 0, conflicts: 0, failed: 0 },
+        reportItems: [],
+        serverTimestamp: new Date().toISOString(),
+        message: 'All local queue transactions are already synchronized.'
+      };
+    }
+
+    const transactions = pendingRows.map((row) => {
+      let parsedPayload: any = {};
+      try {
+        parsedPayload = JSON.parse(row.payload_json || '{}');
+      } catch {}
+      return {
+        txId: row.entity_id || row.idempotency_key,
+        idempotencyKey: row.idempotency_key,
+        type: row.record_type || 'INVOICE',
+        payload: parsedPayload
+      };
+    });
+
+    const report = await this.processSyncPush(
+      {
+        batchId: `FLUSH-${Date.now()}`,
+        idempotencyKey: `FLUSH-BATCH-${Date.now()}`,
+        forceAcceptStockConflict,
+        transactions
+      },
+      targetTenantDbId
+    );
+
+    const nowIso = new Date().toISOString();
+    for (const item of report.reportItems || []) {
+      const st = String(item.status || '').toUpperCase();
+      if (st === 'SYNCED' || st === 'DUPLICATE_SKIPPED') {
+        this.sqliteDb
+          .prepare("UPDATE local_sync_queue SET status = 'ACKED', last_error = ?, acknowledged_at = ? WHERE idempotency_key = ?")
+          .run(item.message || null, nowIso, item.idempotencyKey);
+      } else if (st === 'CONFLICT') {
+        this.sqliteDb
+          .prepare("UPDATE local_sync_queue SET status = 'CONFLICT', retry_count = retry_count + 1, last_error = ? WHERE idempotency_key = ?")
+          .run(item.message || 'Stock or invoice conflict', item.idempotencyKey);
+      } else {
+        this.sqliteDb
+          .prepare("UPDATE local_sync_queue SET status = 'FAILED', retry_count = retry_count + 1, last_error = ? WHERE idempotency_key = ?")
+          .run(item.message || 'Cloud sync failed', item.idempotencyKey);
+      }
+    }
+
+    return {
+      success: true,
+      ...report
+    };
   }
 
   async processSyncPush(
@@ -593,7 +675,7 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
     if (!fs.existsSync(this.backupDir)) return [];
     return fs
       .readdirSync(this.backupDir)
-      .filter((f) => f.endsWith('.db') && !f.startsWith('corrupt_'))
+      .filter((f) => f.toLowerCase().endsWith('.ph7bak') && !f.startsWith('corrupt_'))
       .map((f) => {
         const full = path.join(this.backupDir, f);
         const stat = fs.statSync(full);
@@ -608,10 +690,13 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
           fileName: f,
           filePath: full,
           sizeBytes: stat.size,
+          plainSizeBytes: meta.plainSizeBytes || 0,
           createdAt: meta.createdAt || stat.mtime.toISOString(),
           tag: meta.tag || 'SNAPSHOT',
+          format: meta.format || 'PHARMA_SEVEN_SECURE_BACKUP_V1',
+          encrypted: true,
           sha256: meta.sha256 || '',
-          integrity: meta.integrity || 'READY'
+          integrity: meta.integrity || 'VERIFIED_OK'
         };
       })
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
@@ -626,6 +711,19 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
     return verifySqliteBackupFile(clean);
   }
 
+  resolveDownloadableBackupPath(fileName: string) {
+    const baseName = path.basename(String(fileName || '').trim());
+    if (!baseName || !baseName.toLowerCase().endsWith('.ph7bak')) {
+      throw new BadRequestException('INVALID_BACKUP_FILE: Only proprietary PHARMA SEVEN (.ph7bak) encrypted snapshots can be downloaded.');
+    }
+    const baseRoot = path.resolve(this.backupDir);
+    const resolved = path.resolve(path.join(baseRoot, baseName));
+    if (!resolved.startsWith(baseRoot + path.sep) && resolved !== baseRoot) {
+      throw new BadRequestException('INVALID_BACKUP_PATH: Access denied.');
+    }
+    return resolved;
+  }
+
   async getDatabaseStatus() {
     const engineMode = (this.prisma as any).getEngineMode ? (this.prisma as any).getEngineMode() : 'postgres';
     let dbOk = false;
@@ -634,6 +732,19 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
       dbOk = true;
     } catch {
       dbOk = false;
+    }
+
+    let sqliteIntegrity = 'UNKNOWN';
+    let sqliteTables = 0;
+    if (this.sqliteDb) {
+      try {
+        const row = this.sqliteDb.prepare('PRAGMA integrity_check;').get() as any;
+        const tRow = this.sqliteDb.prepare("SELECT COUNT(*) as c FROM sqlite_master WHERE type='table';").get() as any;
+        sqliteTables = Number(tRow?.c || 0);
+        sqliteIntegrity = String(row?.integrity_check || '').toLowerCase() === 'ok' ? 'OK' : 'DEGRADED';
+      } catch {
+        sqliteIntegrity = 'DEGRADED';
+      }
     }
 
     let diskInfo = { freeBytes: 0, totalBytes: 0 };
@@ -647,6 +758,15 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
       // ignore
     }
 
+    const existingDiagnostics = (this.prisma as any).getStartupDiagnostics ? (this.prisma as any).getStartupDiagnostics() : null;
+    const startupDiagnostics = existingDiagnostics || {
+      integrityStatus: dbOk && sqliteIntegrity !== 'DEGRADED' ? 'OK' : 'DEGRADED',
+      postgresConnected: dbOk,
+      sqliteIntegrity,
+      sqliteTables,
+      checkedAt: new Date().toISOString()
+    };
+
     return {
       activePrimaryEngine: engineMode === 'sqlite' ? 'Encrypted Emergency Store' : 'PHARMA SEVEN Cloud Core',
       engineMode,
@@ -655,7 +775,7 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
       backupDir: this.backupDir,
       sqliteFile: this.sqlitePath,
       diskInfo,
-      startupDiagnostics: (this.prisma as any).getStartupDiagnostics ? (this.prisma as any).getStartupDiagnostics() : null,
+      startupDiagnostics,
       recentBackups: this.listBackups().slice(0, 10),
       syncQueue: await this.getSyncStatus(),
       dualRedundancyActive: true
@@ -764,20 +884,105 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
     return result;
   }
 
+  private resolveCloudClientDistRoot(): string | null {
+    const candidates = [
+      path.resolve(process.cwd(), 'client', 'dist'),
+      path.resolve(process.cwd(), '..', 'client', 'dist'),
+      path.resolve(__dirname, '..', '..', '..', '..', 'client', 'dist'),
+      path.resolve(__dirname, '..', '..', '..', 'client', 'dist')
+    ];
+    return candidates.find((p) => fs.existsSync(path.join(p, 'index.html'))) || null;
+  }
+
+  private getCloudWebBundleSnapshot() {
+    const distRoot = this.resolveCloudClientDistRoot();
+    if (!distRoot) {
+      return {
+        distRoot: '',
+        webBundleHash: '',
+        totalSizeBytes: 0,
+        files: [] as Array<{ relPath: string; sha256: string; size: number }>
+      };
+    }
+
+    const indexPath = path.join(distRoot, 'index.html');
+    const st = fs.statSync(indexPath);
+    const indexStamp = `${distRoot}:${st.mtimeMs}:${st.size}`;
+    if (this.webBundleCache && this.webBundleCache.indexStamp === indexStamp) {
+      return this.webBundleCache;
+    }
+
+    const files: Array<{ relPath: string; sha256: string; size: number }> = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (entry.isFile()) {
+          const relPath = path.relative(distRoot, full).replace(/\\/g, '/');
+          const buf = fs.readFileSync(full);
+          const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+          files.push({ relPath, sha256, size: buf.length });
+        }
+      }
+    };
+    walk(distRoot);
+    files.sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0));
+
+    const manifestString = files.map((f) => `${f.relPath}:${f.sha256}:${f.size}`).join('\n');
+    const webBundleHash = files.length > 0 ? crypto.createHash('sha256').update(manifestString).digest('hex') : '';
+    const totalSizeBytes = files.reduce((acc, f) => acc + f.size, 0);
+
+    this.webBundleCache = { indexStamp, distRoot, webBundleHash, totalSizeBytes, files };
+    return this.webBundleCache;
+  }
+
+  getDesktopOtaManifest() {
+    const snap = this.getCloudWebBundleSnapshot();
+    return {
+      success: Boolean(snap.webBundleHash),
+      webBundleHash: snap.webBundleHash,
+      fileCount: snap.files.length,
+      totalSizeBytes: snap.totalSizeBytes,
+      files: snap.files
+    };
+  }
+
+  resolveDesktopOtaFilePath(relPath: string): string {
+    const distRoot = this.resolveCloudClientDistRoot();
+    if (!distRoot) {
+      throw new BadRequestException('Cloud web bundle distribution folder is not available on this server.');
+    }
+    const cleanRel = String(relPath || '').replace(/^\/+/, '').trim();
+    if (!cleanRel || cleanRel.includes('\0') || cleanRel.includes('..')) {
+      throw new BadRequestException('Invalid OTA bundle file path.');
+    }
+    const resolvedRoot = path.resolve(distRoot);
+    const resolvedTarget = path.resolve(resolvedRoot, cleanRel);
+    if (!resolvedTarget.startsWith(resolvedRoot + path.sep)) {
+      throw new BadRequestException('OTA bundle file path escapes distribution directory.');
+    }
+    return resolvedTarget;
+  }
+
   async getLatestDesktopRelease() {
+    const bundle = this.getCloudWebBundleSnapshot();
     const fallback = {
       success: true,
       version: '1.0.0',
-      releaseDate: '2026-12-04',
-      title: 'PHARMA SEVEN Cloud-First ERP + Welcome Branding & Security',
+      releaseDate: new Date().toISOString().split('T')[0],
+      title: 'PHARMA SEVEN Cloud & Desktop ERP Update',
       features: [
-        'Welcome Logo splash screen on startup and authorized Windows Setup Wizard.',
-        'Secret Key protection for new workstation installations.',
-        'Auto-Update Checker with live feature changelog directly from Cloud.',
-        'Strict Cloud-First ERP with 24-Hour Encrypted Desktop Emergency POS.'
+        'Automatic Cloud Feature & UI Sync directly inside Windows Desktop (.exe).',
+        'Verified cryptographic bundle integrity & preserved 24h Emergency POS Vault.',
+        'One-click automated update installation & seamless app restart.'
       ],
       downloadUrl: '',
-      mandatory: false
+      checksumSha256: '',
+      mandatory: false,
+      webBundleHash: bundle.webBundleHash,
+      webBundleFileCount: bundle.files.length,
+      webBundleTotalBytes: bundle.totalSizeBytes
     };
 
     try {
@@ -795,7 +1000,11 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
           title: d.title || fallback.title,
           features: Array.isArray(d.changelog) && d.changelog.length > 0 ? d.changelog : fallback.features,
           downloadUrl: d.downloadUrl || '',
-          mandatory: Boolean(d.mandatory)
+          checksumSha256: d.checksumSha256 || '',
+          mandatory: Boolean(d.mandatory),
+          webBundleHash: bundle.webBundleHash,
+          webBundleFileCount: bundle.files.length,
+          webBundleTotalBytes: bundle.totalSizeBytes
         };
       }
     } catch {

@@ -283,7 +283,7 @@ export const TrialApplicationModal: React.FC<TrialApplicationModalProps> = ({
               </div>
 
               {/* Location & Statutory DL */}
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">City</label>
                   <input
@@ -440,7 +440,7 @@ export const TrialApplicationModal: React.FC<TrialApplicationModalProps> = ({
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-slate-600">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-600">
                     <div><strong>App Number:</strong> {searchedApp.applicationNumber}</div>
                     <div><strong>Duration:</strong> {searchedApp.requestedDays} Days</div>
                     <div><strong>Trial Type:</strong> {searchedApp.isPaidTrial ? 'Paid Trial' : 'Free Trial'}</div>

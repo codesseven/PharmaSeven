@@ -825,7 +825,7 @@ export const BarcodeLabelPrintStudioModal: React.FC<BarcodeLabelPrintStudioModal
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-3 gap-1.5">
                 {STICKER_PRESETS.map((p) => (
                   <button
                     key={p.id}
@@ -859,7 +859,7 @@ export const BarcodeLabelPrintStudioModal: React.FC<BarcodeLabelPrintStudioModal
               </div>
 
               {/* Dimension Fine-Tuning (always editable!) */}
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-3 sm:grid-cols-6 gap-2 pt-1">
                 <div>
                   <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Paper</label>
                   <select
@@ -956,7 +956,7 @@ export const BarcodeLabelPrintStudioModal: React.FC<BarcodeLabelPrintStudioModal
                 <span>2. Barcode Type &amp; Sticker Fields</span>
               </span>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {[
                   { id: '1D', label: '1D Barcode', sub: 'Code-128 / EAN', icon: Barcode },
                   { id: '2D_QR', label: '2D QR / GS1', sub: 'For 2D Guns', icon: QrCode },
@@ -987,7 +987,7 @@ export const BarcodeLabelPrintStudioModal: React.FC<BarcodeLabelPrintStudioModal
               </div>
 
               {/* Checkboxes for what appears on sticker */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                 {[
                   { key: 'showStoreName', label: 'Store Name' },
                   { key: 'showProductName', label: 'Medicine Name' },
@@ -1016,7 +1016,7 @@ export const BarcodeLabelPrintStudioModal: React.FC<BarcodeLabelPrintStudioModal
               </div>
 
               {/* Style Controls: Store Header Override, Border, Font Scale, Barcode Height */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                 <div className="sm:col-span-2">
                   <label className="block text-[10px] font-bold text-slate-600 mb-0.5">Header Text Override</label>
                   <input
@@ -1053,7 +1053,7 @@ export const BarcodeLabelPrintStudioModal: React.FC<BarcodeLabelPrintStudioModal
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] font-bold text-slate-600 whitespace-nowrap">Font {prefs.fontScalePct}%</span>
                   <input
@@ -1172,7 +1172,7 @@ export const BarcodeLabelPrintStudioModal: React.FC<BarcodeLabelPrintStudioModal
                         </button>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-5 gap-1.5">
                         <input
                           type="text"
                           value={item.barcode}

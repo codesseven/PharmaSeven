@@ -346,7 +346,7 @@ export const InterBusinessTransferModal: React.FC<InterBusinessTransferModalProp
                 </div>
 
                 {selectedBatch && (
-                  <div className="p-3 bg-teal-50/70 border border-teal-200 rounded-xl grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                  <div className="p-3 bg-teal-50/70 border border-teal-200 rounded-xl grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                     <div>
                       <p className="text-[10px] text-teal-800 font-semibold">Available Units</p>
                       <p className="font-black text-slate-900">{selectedBatch.quantity} units</p>
@@ -458,7 +458,7 @@ export const InterBusinessTransferModal: React.FC<InterBusinessTransferModalProp
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 text-[11px] font-sans">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px] font-sans">
                   <div className="p-2.5 bg-slate-50 rounded-lg">
                     <span className="text-[10px] uppercase font-bold text-slate-400">Source Entity</span>
                     <p className="font-bold text-slate-900">{successReceipt.sourceBusiness}</p>
@@ -471,24 +471,26 @@ export const InterBusinessTransferModal: React.FC<InterBusinessTransferModalProp
                   </div>
                 </div>
 
-                <table className="w-full text-left border-collapse text-[11px]">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-slate-500 font-sans">
-                      <th className="py-1">Medicine</th>
-                      <th className="py-1">Batch</th>
-                      <th className="py-1 text-right">Qty</th>
-                      <th className="py-1 text-right">Source Remainder</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr className="border-b border-slate-100">
-                      <td className="py-2 font-bold font-sans text-slate-900">{successReceipt.medicineName}</td>
-                      <td className="py-2">{successReceipt.batchNumber}</td>
-                      <td className="py-2 text-right font-black text-emerald-700">+{successReceipt.quantity}</td>
-                      <td className="py-2 text-right text-slate-600">{successReceipt.remainingSourceStock} units</td>
-                    </tr>
-                  </tbody>
-                </table>
+                <div className="overflow-x-auto w-full">
+                  <table className="w-full text-left border-collapse text-[11px]">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-slate-500 font-sans">
+                        <th className="py-1">Medicine</th>
+                        <th className="py-1">Batch</th>
+                        <th className="py-1 text-right">Qty</th>
+                        <th className="py-1 text-right">Source Remainder</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr className="border-b border-slate-100">
+                        <td className="py-2 font-bold font-sans text-slate-900">{successReceipt.medicineName}</td>
+                        <td className="py-2">{successReceipt.batchNumber}</td>
+                        <td className="py-2 text-right font-black text-emerald-700">+{successReceipt.quantity}</td>
+                        <td className="py-2 text-right text-slate-600">{successReceipt.remainingSourceStock} units</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
               {/* Actions */}

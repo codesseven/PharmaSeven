@@ -1,5 +1,11 @@
-import { Controller, Get, Post, Body, Req, UseGuards, Inject } from '@nestjs/common';
+import { Controller, Get, Post, Body, Query, Req, Res, UseGuards, Inject, BadRequestException, NotFoundException } from '@nestjs/common';
+import * as fs from 'fs';
 import { SyncService } from './sync.service';
+import {
+  MedvisionMigrationService,
+  MedvisionUploadPayload,
+  MedvisionBatchUploadPayload
+} from './medvision-migration.service';
 import { TenantGuard } from '../../common/guards/tenant.guard';
 import { CurrentTenant } from '../../common/decorators/tenant.decorator';
 import { Public } from '../../common/decorators/public.decorator';
@@ -7,7 +13,10 @@ import { Public } from '../../common/decorators/public.decorator';
 @Controller('api')
 @UseGuards(TenantGuard)
 export class SyncController {
-  constructor(@Inject(SyncService) private readonly syncService: SyncService) {}
+  constructor(
+    @Inject(SyncService) private readonly syncService: SyncService,
+    @Inject(MedvisionMigrationService) private readonly medvisionMigration: MedvisionMigrationService
+  ) {}
 
   @Public()
   @Get('sync/status')
@@ -19,6 +28,26 @@ export class SyncController {
   @Get('sync/releases/latest')
   async getLatestRelease() {
     return this.syncService.getLatestDesktopRelease();
+  }
+
+  @Public()
+  @Get('sync/desktop-ota/manifest')
+  async getDesktopOtaManifest() {
+    return this.syncService.getDesktopOtaManifest();
+  }
+
+  @Public()
+  @Get('sync/desktop-ota/file')
+  async getDesktopOtaFile(@Query('path') relPath: string, @Res() res: any) {
+    if (!relPath || !relPath.trim()) {
+      throw new BadRequestException('path query parameter is required.');
+    }
+    const cleanPath = this.syncService.resolveDesktopOtaFilePath(relPath);
+    if (!fs.existsSync(cleanPath)) {
+      throw new NotFoundException('Requested OTA bundle asset not found.');
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res.sendFile(cleanPath);
   }
 
   @Get('sync/emergency-snapshot')
@@ -50,6 +79,37 @@ export class SyncController {
   @Post('sync/resolve-conflict')
   async resolveConflict(@Body() body: { idempotencyKey: string; resolution: 'KEEP_LOCAL' | 'KEEP_CLOUD' | 'RETRY' }) {
     return this.syncService.resolveConflict(body.idempotencyKey, body.resolution);
+  }
+
+  @Post('sync/flush-queue')
+  async flushQueue(@Req() req: any, @Body() body?: { forceAcceptStockConflict?: boolean }) {
+    const tenantDbId = req.tenantDbId || req.tenantId || req.user?.tenantId;
+    return this.syncService.flushLocalQueueToCloud(tenantDbId, Boolean(body?.forceAcceptStockConflict));
+  }
+
+  @Post('sync/migrate/medvision/preview')
+  async previewMedvision(@CurrentTenant() tenant: string, @Body() body: MedvisionUploadPayload) {
+    return this.medvisionMigration.previewMedvisionUpload(tenant, body);
+  }
+
+  @Post('sync/migrate/medvision/commit')
+  async commitMedvision(@CurrentTenant() tenant: string, @Req() req: any, @Body() body: MedvisionUploadPayload) {
+    return this.medvisionMigration.commitMedvisionUpload(tenant, body, req?.user?.email);
+  }
+
+  @Post('sync/migrate/medvision/preview-batch')
+  async previewMedvisionBatch(@CurrentTenant() tenant: string, @Body() body: MedvisionBatchUploadPayload) {
+    return this.medvisionMigration.previewMedvisionBatch(tenant, body);
+  }
+
+  @Post('sync/migrate/medvision/commit-batch')
+  async commitMedvisionBatch(@CurrentTenant() tenant: string, @Req() req: any, @Body() body: MedvisionBatchUploadPayload) {
+    return this.medvisionMigration.commitMedvisionBatch(tenant, body, req?.user?.email);
+  }
+
+  @Get('sync/migrate/medvision/history')
+  async getMedvisionHistory(@CurrentTenant() tenant: string) {
+    return this.medvisionMigration.getMigrationHistory(tenant);
   }
 
   @Public()
@@ -86,5 +146,17 @@ export class SyncController {
   @Post('desktop/backup/verify')
   async verifyDesktopBackup(@Body() body: { filePath: string }) {
     return this.syncService.verifyBackup(body?.filePath);
+  }
+
+  @Get('desktop/backup/download')
+  async downloadDesktopBackup(@Query('fileName') fileName: string, @Res() res: any) {
+    if (!fileName || !fileName.trim()) {
+      throw new BadRequestException('fileName is required.');
+    }
+    const cleanPath = this.syncService.resolveDownloadableBackupPath(fileName);
+    if (!fs.existsSync(cleanPath)) {
+      throw new NotFoundException('Requested backup snapshot file does not exist.');
+    }
+    return res.download(cleanPath, cleanPath.split(/[/\\]/).pop());
   }
 }

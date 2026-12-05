@@ -199,7 +199,7 @@ export const StandardInvoiceModal: React.FC<StandardInvoiceModalProps> = ({
             </div>
 
             {/* Bill Details & Customer/Doctor Info */}
-            <div className="grid grid-cols-2 gap-4 py-3 border-b border-slate-200 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-3 border-b border-slate-200 text-xs">
               <div className="space-y-1">
                 <p className="text-[10px] font-bold uppercase text-slate-400">Bill To / Patient</p>
                 <p className="font-bold text-sm text-slate-900">{invoice.customerName}</p>
@@ -222,7 +222,7 @@ export const StandardInvoiceModal: React.FC<StandardInvoiceModalProps> = ({
             </div>
 
             {/* Items Table */}
-            <div className="py-3">
+            <div className="py-3 overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-300 text-[10px] uppercase font-bold text-slate-600 bg-slate-50">
@@ -256,7 +256,7 @@ export const StandardInvoiceModal: React.FC<StandardInvoiceModalProps> = ({
             </div>
 
             {/* Tax & Total Summary with Dynamic UPI Payment QR */}
-            <div className="pt-3 border-t-2 border-slate-200 grid grid-cols-2 gap-4 items-end">
+            <div className="pt-3 border-t-2 border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
               {/* Dynamic UPI Payment QR Code */}
               {storeProfile.printUpiQrOnA4 !== false && storeProfile.upiId ? (
                 <div className="flex items-center gap-3 p-2.5 bg-teal-50/50 rounded-xl border border-teal-200">

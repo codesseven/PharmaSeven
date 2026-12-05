@@ -222,7 +222,7 @@ export const CameraBarcodeScannerModal: React.FC<CameraBarcodeScannerModalProps>
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-4 animate-in fade-in duration-150">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-slate-200 overflow-hidden flex flex-col">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-slate-200 overflow-y-auto flex flex-col max-h-[92dvh] modal-responsive-panel">
         {/* Header */}
         <div className="px-5 py-3.5 bg-[#003F46] text-white flex items-center justify-between">
           <div className="flex items-center gap-2.5">

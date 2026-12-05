@@ -264,44 +264,46 @@ export const SurgicalStoreDashboard: React.FC<SurgicalStoreDashboardProps> = ({ 
           <span className="text-xs text-slate-500 font-mono">Live Asset Catalog</span>
         </div>
 
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-            <tr>
-              <th className="p-3.5">Serial UDI Barcode</th>
-              <th className="p-3.5">Implant / Device Name</th>
-              <th className="p-3.5">Brand</th>
-              <th className="p-3.5">CDSCO Class</th>
-              <th className="p-3.5">Calibration / Expiry</th>
-              <th className="p-3.5">MRP</th>
-              <th className="p-3.5">Hospital Rate</th>
-              <th className="p-3.5 text-right">Physical Location</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {surgicalAssets.map((asset: any) => (
-              <tr key={asset.id} className="hover:bg-slate-50/70">
-                <td className="p-3.5 font-mono font-bold text-slate-900">{asset.serialNumber}</td>
-                <td className="p-3.5 font-bold text-slate-900">{asset.productName}</td>
-                <td className="p-3.5 text-slate-600">{asset.brand}</td>
-                <td className="p-3.5">
-                  <span className="px-2 py-0.5 bg-cyan-100 text-cyan-800 rounded text-[10px] font-bold">
-                    {asset.cdscoClass}
-                  </span>
-                </td>
-                <td className="p-3.5 font-mono text-slate-600">{asset.calibrationDueDate}</td>
-                <td className="p-3.5 font-bold text-slate-700">₹{Number(asset.mrp).toLocaleString('en-IN')}</td>
-                <td className="p-3.5 font-black text-emerald-700">₹{Number(asset.hospitalRate).toLocaleString('en-IN')}</td>
-                <td className="p-3.5 text-right font-mono text-slate-600">{asset.location}</td>
+        <div className="overflow-x-auto w-full">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+              <tr>
+                <th className="p-3.5">Serial UDI Barcode</th>
+                <th className="p-3.5">Implant / Device Name</th>
+                <th className="p-3.5">Brand</th>
+                <th className="p-3.5">CDSCO Class</th>
+                <th className="p-3.5">Calibration / Expiry</th>
+                <th className="p-3.5">MRP</th>
+                <th className="p-3.5">Hospital Rate</th>
+                <th className="p-3.5 text-right">Physical Location</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {surgicalAssets.map((asset: any) => (
+                <tr key={asset.id} className="hover:bg-slate-50/70">
+                  <td className="p-3.5 font-mono font-bold text-slate-900">{asset.serialNumber}</td>
+                  <td className="p-3.5 font-bold text-slate-900">{asset.productName}</td>
+                  <td className="p-3.5 text-slate-600">{asset.brand}</td>
+                  <td className="p-3.5">
+                    <span className="px-2 py-0.5 bg-cyan-100 text-cyan-800 rounded text-[10px] font-bold">
+                      {asset.cdscoClass}
+                    </span>
+                  </td>
+                  <td className="p-3.5 font-mono text-slate-600">{asset.calibrationDueDate}</td>
+                  <td className="p-3.5 font-bold text-slate-700">₹{Number(asset.mrp).toLocaleString('en-IN')}</td>
+                  <td className="p-3.5 font-black text-emerald-700">₹{Number(asset.hospitalRate).toLocaleString('en-IN')}</td>
+                  <td className="p-3.5 text-right font-mono text-slate-600">{asset.location}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Modal: Register Serialized Surgical Asset */}
       {isNewAssetModalOpen && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
               <h3 className="text-base font-bold text-slate-900">Register Serialized Surgical Implant</h3>
               <button onClick={() => setIsNewAssetModalOpen(false)} className="text-slate-400 hover:text-slate-700 text-lg">✕</button>
@@ -320,7 +322,7 @@ export const SurgicalStoreDashboard: React.FC<SurgicalStoreDashboardProps> = ({ 
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Manufacturer Brand</label>
                   <input
@@ -345,7 +347,7 @@ export const SurgicalStoreDashboard: React.FC<SurgicalStoreDashboardProps> = ({ 
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">MRP Price (₹) *</label>
                   <input

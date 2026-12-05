@@ -229,7 +229,7 @@ export const PublicShowcasePage: React.FC<PublicShowcasePageProps> = ({
       {/* ===================================================================== */}
       {/* 1. TOP STICKY ENTERPRISE SHOWCASE NAVBAR                              */}
       {/* ===================================================================== */}
-      <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-8 h-18 flex items-center justify-between shadow-2xs">
+      <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-slate-200 px-3 sm:px-8 min-h-16 py-2 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
         {/* Brand Logo & Name */}
         <div className="flex items-center gap-3 cursor-pointer" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
           <div className="w-10 h-10 rounded-xl bg-[#003F46] p-1.5 flex items-center justify-center border border-teal-500/30 shadow-xs">
@@ -410,7 +410,7 @@ export const PublicShowcasePage: React.FC<PublicShowcasePageProps> = ({
       {/* 3. PLATFORM METRICS & HIGHLIGHTS STRIP                                */}
       {/* ===================================================================== */}
       <section className="bg-white border-b border-slate-200 py-6 px-4 sm:px-8">
-        <div className="max-w-6xl mx-auto grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
+        <div className="max-w-6xl mx-auto grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-center">
           <div className="p-3">
             <p className="text-2xl sm:text-3xl font-black text-[#003F46]">147+</p>
             <p className="text-xs font-semibold text-slate-500 mt-1 uppercase tracking-wider">Pharmacies & Stores</p>

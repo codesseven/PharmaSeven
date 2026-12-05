@@ -73,7 +73,7 @@ export const SaaSInvoiceModal: React.FC<SaaSInvoiceModalProps> = ({
 
   return (
     <div className="fixed inset-0 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-fadeIn font-sans overflow-y-auto">
-      <div className="bg-white rounded-3xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden my-6">
+      <div className="bg-white rounded-3xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-y-auto my-6 max-h-[92dvh] modal-responsive-panel">
         
         {/* ACTION TOOLBAR (Hidden during print) */}
         <div className="print:hidden px-6 py-3.5 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
@@ -223,7 +223,7 @@ export const SaaSInvoiceModal: React.FC<SaaSInvoiceModalProps> = ({
           </div>
 
           {/* SUBSCRIPTION LINE ITEMS TABLE */}
-          <div className="rounded-2xl border border-slate-200 overflow-hidden shadow-2xs">
+          <div className="rounded-2xl border border-slate-200 overflow-x-auto shadow-2xs">
             <table className="w-full text-left text-xs">
               <thead className="bg-[#003F46] text-white font-bold uppercase tracking-wider text-[10px]">
                 <tr>

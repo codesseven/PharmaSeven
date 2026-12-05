@@ -369,34 +369,36 @@ export const RetailPharmacyDashboard: React.FC<RetailPharmacyDashboardProps> = (
             No Schedule H/H1 medicines dispensed yet. Schedule H medicines billed in POS with Doctor details will automatically log here.
           </div>
         ) : (
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-              <tr>
-                <th className="p-3.5">H1 Entry ID</th>
-                <th className="p-3.5">Date</th>
-                <th className="p-3.5">Patient Name</th>
-                <th className="p-3.5">Prescribing Doctor</th>
-                <th className="p-3.5">Scheduled Medicine</th>
-                <th className="p-3.5">Batch</th>
-                <th className="p-3.5">Qty</th>
-                <th className="p-3.5 text-right">Invoice Ref</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {scheduleHList.map((reg, idx) => (
-                <tr key={reg.id || idx} className="hover:bg-slate-50/70">
-                  <td className="p-3.5 font-mono font-bold text-slate-900">{reg.id ? reg.id.slice(0, 8).toUpperCase() : `H1-${idx + 1}`}</td>
-                  <td className="p-3.5 text-slate-500">{reg.date}</td>
-                  <td className="p-3.5 font-semibold text-slate-900">{reg.patientName}</td>
-                  <td className="p-3.5 text-slate-700">{reg.doctorName} {reg.doctorRegNo ? `(${reg.doctorRegNo})` : ''}</td>
-                  <td className="p-3.5 font-medium text-slate-800">{reg.drugName}</td>
-                  <td className="p-3.5 font-mono text-slate-600">{reg.batchNumber}</td>
-                  <td className="p-3.5 font-bold text-slate-900">{reg.quantity}</td>
-                  <td className="p-3.5 font-mono text-right text-teal-700 font-semibold">{reg.invoiceNumber}</td>
+          <div className="overflow-x-auto w-full">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                <tr>
+                  <th className="p-3.5">H1 Entry ID</th>
+                  <th className="p-3.5">Date</th>
+                  <th className="p-3.5">Patient Name</th>
+                  <th className="p-3.5">Prescribing Doctor</th>
+                  <th className="p-3.5">Scheduled Medicine</th>
+                  <th className="p-3.5">Batch</th>
+                  <th className="p-3.5">Qty</th>
+                  <th className="p-3.5 text-right">Invoice Ref</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {scheduleHList.map((reg, idx) => (
+                  <tr key={reg.id || idx} className="hover:bg-slate-50/70">
+                    <td className="p-3.5 font-mono font-bold text-slate-900">{reg.id ? reg.id.slice(0, 8).toUpperCase() : `H1-${idx + 1}`}</td>
+                    <td className="p-3.5 text-slate-500">{reg.date}</td>
+                    <td className="p-3.5 font-semibold text-slate-900">{reg.patientName}</td>
+                    <td className="p-3.5 text-slate-700">{reg.doctorName} {reg.doctorRegNo ? `(${reg.doctorRegNo})` : ''}</td>
+                    <td className="p-3.5 font-medium text-slate-800">{reg.drugName}</td>
+                    <td className="p-3.5 font-mono text-slate-600">{reg.batchNumber}</td>
+                    <td className="p-3.5 font-bold text-slate-900">{reg.quantity}</td>
+                    <td className="p-3.5 font-mono text-right text-teal-700 font-semibold">{reg.invoiceNumber}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

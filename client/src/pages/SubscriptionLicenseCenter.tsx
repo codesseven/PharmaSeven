@@ -251,7 +251,7 @@ export const SubscriptionLicenseCenter: React.FC = () => {
 
       {/* Critical Expiry Alert Banner */}
       {isExpired && (
-        <div className="bg-gradient-to-r from-rose-600 to-rose-700 text-white p-4 rounded-2xl shadow-md flex items-center justify-between gap-4">
+        <div className="bg-gradient-to-r from-rose-600 to-rose-700 text-white p-4 rounded-2xl shadow-md flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
               <ShieldAlert className="w-6 h-6 text-rose-200" />
@@ -310,7 +310,7 @@ export const SubscriptionLicenseCenter: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
                   <div className="bg-white/10 backdrop-blur-xs rounded-2xl p-3 border border-white/10">
                     <span className="text-[10px] font-bold uppercase text-teal-200 block">Days Remaining</span>
                     <div className="text-xl font-black text-white mt-0.5 flex items-baseline gap-1">
@@ -367,7 +367,7 @@ export const SubscriptionLicenseCenter: React.FC = () => {
               <span className="text-[10px] font-bold uppercase tracking-wider text-teal-800">Choose Subscription Cycle</span>
               <h3 className="text-sm font-bold text-slate-800">Flexible SaaS Billing Periods</h3>
             </div>
-            <div className="grid grid-cols-4 p-1 bg-slate-100 rounded-xl text-xs font-bold text-slate-600 w-full sm:w-auto">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 p-1 bg-slate-100 rounded-xl text-xs font-bold text-slate-600 w-full sm:w-auto">
               {(['MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'ANNUAL'] as const).map(cycle => (
                 <button
                   key={cycle}
@@ -588,7 +588,7 @@ export const SubscriptionLicenseCenter: React.FC = () => {
               </div>
 
               {/* License Details Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-sans text-xs text-left p-4 bg-slate-50 rounded-2xl border border-slate-200">
+              <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-4 gap-3 font-sans text-xs text-left p-4 bg-slate-50 rounded-2xl border border-slate-200">
                 <div>
                   <span className="text-slate-400 text-[10px] uppercase font-bold block">License ID</span>
                   <strong className="text-slate-800">{effectiveCertificate.certificateNumber}</strong>
@@ -749,7 +749,7 @@ export const SubscriptionLicenseCenter: React.FC = () => {
           ========================================================================= */}
       {selectedPlanForPurchase && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-md animate-in fade-in">
-          <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-teal-100 overflow-hidden flex flex-col">
+          <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-teal-100 overflow-hidden flex flex-col max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="p-5 bg-gradient-to-r from-[#003F46] to-[#008F91] text-white flex items-center justify-between">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-widest text-teal-200">
@@ -819,7 +819,7 @@ export const SubscriptionLicenseCenter: React.FC = () => {
 
                         <div>
                           <label className="block font-bold text-slate-700 mb-1">Select Payment Method</label>
-                          <div className="grid grid-cols-3 gap-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             {(['UPI_QR', 'CARD', 'NETBANKING'] as const).map(mode => (
                               <button
                                 key={mode}
@@ -963,33 +963,35 @@ export const SubscriptionLicenseCenter: React.FC = () => {
               </div>
 
               {/* Table */}
-              <table className="w-full text-left border border-slate-200 rounded-xl overflow-hidden">
-                <thead className="bg-slate-100 text-[10px] uppercase font-bold text-slate-600">
-                  <tr>
-                    <th className="p-3">Description of Software Services</th>
-                    <th className="p-3">SAC</th>
-                    <th className="p-3 text-right">Taxable Value</th>
-                    <th className="p-3 text-right">CGST (9%)</th>
-                    <th className="p-3 text-right">SGST (9%)</th>
-                    <th className="p-3 text-right">Total (INR)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  <tr>
-                    <td className="p-3 font-semibold text-slate-900">
-                      {activeInvoiceModal.planName}
-                      <div className="text-[10px] font-normal text-slate-500">
-                        PHARMA SEVEN Cloud Pharmacy ERP &amp; Encrypted Offline Sync Engine
-                      </div>
-                    </td>
-                    <td className="p-3 font-mono">{activeInvoiceModal.sacCode}</td>
-                    <td className="p-3 text-right font-mono">₹{activeInvoiceModal.baseAmount.toLocaleString('en-IN')}</td>
-                    <td className="p-3 text-right font-mono">₹{activeInvoiceModal.cgst.toLocaleString('en-IN')}</td>
-                    <td className="p-3 text-right font-mono">₹{activeInvoiceModal.sgst.toLocaleString('en-IN')}</td>
-                    <td className="p-3 text-right font-mono font-bold text-slate-900">₹{activeInvoiceModal.totalAmount.toLocaleString('en-IN')}</td>
-                  </tr>
-                </tbody>
-              </table>
+              <div className="overflow-x-auto w-full">
+                <table className="w-full text-left border border-slate-200 rounded-xl overflow-hidden">
+                  <thead className="bg-slate-100 text-[10px] uppercase font-bold text-slate-600">
+                    <tr>
+                      <th className="p-3">Description of Software Services</th>
+                      <th className="p-3">SAC</th>
+                      <th className="p-3 text-right">Taxable Value</th>
+                      <th className="p-3 text-right">CGST (9%)</th>
+                      <th className="p-3 text-right">SGST (9%)</th>
+                      <th className="p-3 text-right">Total (INR)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    <tr>
+                      <td className="p-3 font-semibold text-slate-900">
+                        {activeInvoiceModal.planName}
+                        <div className="text-[10px] font-normal text-slate-500">
+                          PHARMA SEVEN Cloud Pharmacy ERP &amp; Encrypted Offline Sync Engine
+                        </div>
+                      </td>
+                      <td className="p-3 font-mono">{activeInvoiceModal.sacCode}</td>
+                      <td className="p-3 text-right font-mono">₹{activeInvoiceModal.baseAmount.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-right font-mono">₹{activeInvoiceModal.cgst.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-right font-mono">₹{activeInvoiceModal.sgst.toLocaleString('en-IN')}</td>
+                      <td className="p-3 text-right font-mono font-bold text-slate-900">₹{activeInvoiceModal.totalAmount.toLocaleString('en-IN')}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
 
               {/* Total & QR */}
               <div className="flex items-center justify-between border-t border-slate-200 pt-4">

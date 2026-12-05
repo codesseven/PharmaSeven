@@ -787,7 +787,7 @@ export const MedicineMasterPage: React.FC = () => {
     <div className="space-y-6">
       {/* SCANNER NOTIFICATION BANNER (FLOAT) */}
       {scannerNotification && (
-        <div className="fixed top-20 right-6 z-50 animate-in slide-in-from-top-4 duration-200">
+        <div className="fixed top-20 right-6 z-50 animate-in slide-in-from-top-4 duration-200 left-3 sm:left-auto max-w-[calc(100vw-1.5rem)] sm:max-w-md">
           <div
             className={`px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-3 backdrop-blur-md max-w-md ${
               scannerNotification.type === 'success'
@@ -1601,7 +1601,7 @@ export const MedicineMasterPage: React.FC = () => {
       {/* ============================================================= */}
       {quickEditMed && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
             <div className="px-5 py-3.5 bg-[#003F46] text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Zap className="w-4 h-4 text-amber-400 fill-amber-400" />
@@ -1625,7 +1625,7 @@ export const MedicineMasterPage: React.FC = () => {
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Selling Rate (₹)</label>
                   <input
@@ -1648,7 +1648,7 @@ export const MedicineMasterPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Rack Location</label>
                   <input
@@ -1888,7 +1888,7 @@ export const MedicineMasterPage: React.FC = () => {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">Your Purchase Price (₹)</label>
                       <input

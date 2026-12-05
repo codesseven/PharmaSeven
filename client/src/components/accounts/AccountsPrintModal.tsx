@@ -196,7 +196,7 @@ export const AccountsPrintModal: React.FC<AccountsPrintModalProps> = ({
       </div>
 
       {/* SCROLLABLE PAPER SHEET PREVIEW */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-8 flex justify-center bg-slate-800/40 print:p-0 print:bg-white print:block print:overflow-visible">
+      <div className="flex-1 overflow-auto p-3 sm:p-8 flex justify-start sm:justify-center bg-slate-800/40 print:p-0 print:bg-white print:block print:overflow-visible">
         <div
           className={`accounts-print-root bg-white text-slate-900 shadow-2xl border border-slate-300 p-6 sm:p-8 w-full ${
             orientation === 'landscape' ? 'max-w-[297mm]' : 'max-w-[210mm]'

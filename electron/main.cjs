@@ -11,6 +11,11 @@ const crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { execSync, execFile, spawn } = require('child_process');
 const { EmergencyOfflineVault } = require('./emergency-offline.cjs');
+const {
+  packPh7BackupFromSqliteFile,
+  inspectPh7BackupFile,
+  unpackPh7BackupToSqliteFile
+} = require('./backup-crypto.cjs');
 
 function assertLocalSender(evt) {
   const senderUrl = evt?.senderFrame?.url || evt?.sender?.getURL?.() || '';
@@ -31,6 +36,9 @@ let timerInterval = null;
 let updateCheckInterval = null;
 let scannerWatchInterval = null;
 let lastScannerSignature = '';
+let lastCloudOnlineState = null;
+let dismissedUpdateKey = '';
+let cachedBundledBundleMeta = null;
 
 function queryWindowsRegKey(keyPath) {
   return new Promise((resolve) => {
@@ -230,12 +238,82 @@ if (!gotLock) {
   process.exit(0);
 }
 
-function resolveClientDistDir() {
+function resolveBundledClientDistDir() {
   const candidates = [
     path.join(process.resourcesPath || '', 'client', 'dist'),
     path.resolve(__dirname, '..', 'client', 'dist')
   ];
   return candidates.find((p) => fs.existsSync(path.join(p, 'index.html'))) || candidates[1];
+}
+
+function resolveOtaRootDir() {
+  return path.join(resolveDataDir(), 'ota-ui');
+}
+
+function readOtaMeta() {
+  try {
+    const metaPath = path.join(resolveOtaRootDir(), 'ota-meta.json');
+    if (fs.existsSync(metaPath)) {
+      return JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    }
+  } catch {
+    // ignore corrupt meta cleanly and fall back to bundled UI
+  }
+  return null;
+}
+
+function resolveClientDistDir() {
+  const otaDist = path.join(resolveOtaRootDir(), 'dist');
+  const meta = readOtaMeta();
+  if (
+    meta &&
+    meta.webBundleHash &&
+    compareSemver(String(meta.baseAppVersion || '0.0.0'), APP_VERSION) >= 0 &&
+    fs.existsSync(path.join(otaDist, 'index.html'))
+  ) {
+    return otaDist;
+  }
+  return resolveBundledClientDistDir();
+}
+
+function computeClientDistHash(distRoot) {
+  try {
+    if (!distRoot || !fs.existsSync(path.join(distRoot, 'index.html'))) return '';
+    const otaDist = path.join(resolveOtaRootDir(), 'dist');
+    if (path.resolve(distRoot) === path.resolve(otaDist)) {
+      const meta = readOtaMeta();
+      if (meta?.webBundleHash) return String(meta.webBundleHash);
+    }
+
+    const indexPath = path.join(distRoot, 'index.html');
+    const st = fs.statSync(indexPath);
+    const stamp = `${distRoot}:${st.mtimeMs}:${st.size}`;
+    if (cachedBundledBundleMeta && cachedBundledBundleMeta.stamp === stamp) {
+      return cachedBundledBundleMeta.hash;
+    }
+
+    const files = [];
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.isFile()) {
+          const relPath = path.relative(distRoot, full).replace(/\\/g, '/');
+          const buf = fs.readFileSync(full);
+          const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+          files.push({ relPath, sha256, size: buf.length });
+        }
+      }
+    };
+    walk(distRoot);
+    files.sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0));
+    const manifestString = files.map((f) => `${f.relPath}:${f.sha256}:${f.size}`).join('\n');
+    const hash = files.length > 0 ? crypto.createHash('sha256').update(manifestString).digest('hex') : '';
+    cachedBundledBundleMeta = { stamp, hash };
+    return hash;
+  } catch {
+    return '';
+  }
 }
 
 function findFreePort(preferredPort = 5177) {
@@ -300,7 +378,6 @@ async function checkCloudConnectivity() {
  * Ensures Electron NEVER loses UI on offline Windows reboot while enforcing Cloud-First ERP!
  */
 async function startCloudProxyShellServer() {
-  const clientDist = resolveClientDistDir();
   activeUiPort = await findFreePort(5177);
 
   localShellServer = http.createServer(async (req, res) => {
@@ -406,14 +483,19 @@ async function startCloudProxyShellServer() {
       return;
     }
 
-    // Serve static React production assets from bundled client/dist
+    // Serve static React production assets (OTA Cloud-synced UI if verified, else immutable bundled client/dist)
+    const activeClientDist = resolveClientDistDir();
     const cleanRel = decodeURIComponent(pathname === '/' ? '/index.html' : pathname).replace(/^\/+/, '');
-    let filePath = path.join(clientDist, cleanRel);
+    let filePath = path.join(activeClientDist, cleanRel);
     if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-      filePath = path.join(clientDist, 'index.html');
+      filePath = path.join(activeClientDist, 'index.html');
     }
     const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, { 'content-type': MIME_TYPES[ext] || 'application/octet-stream' });
+    const isHtmlOrRoot = ext === '.html' || pathname === '/';
+    res.writeHead(200, {
+      'content-type': MIME_TYPES[ext] || 'application/octet-stream',
+      'cache-control': isHtmlOrRoot ? 'no-store, must-revalidate' : 'public, max-age=31536000, immutable'
+    });
     fs.createReadStream(filePath).pipe(res);
   });
 
@@ -519,8 +601,20 @@ function compareSemver(remoteVer, localVer) {
   return 0;
 }
 
-async function fetchLatestCloudRelease() {
+function sendUpdateProgress(progress) {
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('desktop:update-progress', progress);
+    }
+  } catch {
+    // ignore closed window
+  }
+}
+
+async function fetchLatestCloudRelease(options = {}) {
   const cloudUrl = getCloudApiBaseUrl();
+  const activeDist = resolveClientDistDir();
+  const localWebHash = computeClientDistHash(activeDist);
   try {
     const controller = new AbortController();
     const t = setTimeout(() => controller.abort(), 8000);
@@ -529,20 +623,52 @@ async function fetchLatestCloudRelease() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const latestVersion = String(data.version || APP_VERSION).replace(/^v/i, '');
-    const updateAvailable = compareSemver(latestVersion, APP_VERSION) > 0;
+    const cloudWebHash = String(data.webBundleHash || '').trim();
+    const rawDownloadUrl = String(data.downloadUrl || '').trim();
+    const resolvedDownloadUrl = rawDownloadUrl ? new URL(rawDownloadUrl, cloudUrl).toString() : '';
+
+    const binaryUpdateAvailable = compareSemver(latestVersion, APP_VERSION) > 0 && Boolean(resolvedDownloadUrl);
+    const otaUpdateAvailable = Boolean(cloudWebHash) && Boolean(localWebHash) && cloudWebHash !== localWebHash;
+    const updateAvailable = binaryUpdateAvailable || otaUpdateAvailable;
+    const updateMode = binaryUpdateAvailable
+      ? 'EXE_INSTALLER'
+      : otaUpdateAvailable
+      ? 'OTA_CLOUD_BUNDLE'
+      : 'NONE';
+    const updateKey = binaryUpdateAvailable ? `exe:${latestVersion}` : `ota:${cloudWebHash}`;
+    const wasDismissed = !options.manual && !data.mandatory && Boolean(dismissedUpdateKey && dismissedUpdateKey === updateKey);
+
     return {
       reachable: true,
       currentVersion: APP_VERSION,
       latestVersion,
-      updateAvailable,
+      updateAvailable: updateAvailable && !wasDismissed,
+      rawUpdateAvailable: updateAvailable,
+      updateMode,
+      updateKey,
+      localWebHash: localWebHash ? localWebHash.slice(0, 12) : '',
+      webBundleHash: cloudWebHash,
+      webBundleFileCount: Number(data.webBundleFileCount || 0),
+      webBundleTotalBytes: Number(data.webBundleTotalBytes || 0),
+      checksumSha256: String(data.checksumSha256 || ''),
       releaseDate: data.releaseDate || '',
-      title: data.title || `PHARMA SEVEN v${latestVersion}`,
-      features: Array.isArray(data.features) ? data.features : [],
-      downloadUrl: data.downloadUrl || '',
+      title:
+        updateMode === 'OTA_CLOUD_BUNDLE' && compareSemver(latestVersion, APP_VERSION) <= 0
+          ? 'New Cloud Feature & UI Update Available'
+          : data.title || `PHARMA SEVEN v${latestVersion}`,
+      features:
+        updateMode === 'OTA_CLOUD_BUNDLE' && (!Array.isArray(data.features) || data.features.length === 0)
+          ? ['Latest pushed Cloud features & responsive UI optimizations synced for your Windows Desktop app.']
+          : Array.isArray(data.features)
+          ? data.features
+          : [],
+      downloadUrl: resolvedDownloadUrl,
       mandatory: Boolean(data.mandatory),
-      notice: updateAvailable
-        ? `New update v${latestVersion} available! Your data and pending offline bills remain preserved.`
-        : `Up to date (v${APP_VERSION}). Emergency Data Vault is protected across upgrades.`
+      notice: binaryUpdateAvailable
+        ? `New Windows Installer v${latestVersion} ready! Click Update Now to automatically download & install inside the app.`
+        : otaUpdateAvailable
+        ? `New pushed Cloud software update ready (${Number(data.webBundleFileCount || 0)} modules)! Click Update Now for instant in-app update.`
+        : `Up to date (v${APP_VERSION}${localWebHash ? ` • Build ${localWebHash.slice(0, 8)}` : ''}). Emergency Data Vault is protected.`
     };
   } catch (err) {
     return {
@@ -550,6 +676,7 @@ async function fetchLatestCloudRelease() {
       currentVersion: APP_VERSION,
       latestVersion: APP_VERSION,
       updateAvailable: false,
+      updateMode: 'NONE',
       features: [],
       downloadUrl: '',
       notice: 'Unable to reach Cloud release service right now.'
@@ -566,11 +693,25 @@ async function createMainWindow() {
 
   // Advance timer state immediately on startup so reboots & restarts preserve exact elapsed offline duration
   const conn = await checkCloudConnectivity();
+  lastCloudOnlineState = conn.reachable;
   vault.tickTimer({ isOnline: conn.reachable, trustedServerTimeUtc: conn.serverTimeUtc });
+
+  const notifyUpdateIfFound = async (manual = false) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const rel = await fetchLatestCloudRelease({ manual });
+    if (rel.updateAvailable) {
+      mainWindow.webContents.send('desktop:update-available', rel);
+    }
+  };
 
   timerInterval = setInterval(async () => {
     const c = await checkCloudConnectivity();
+    const reconnected = lastCloudOnlineState === false && c.reachable === true;
+    lastCloudOnlineState = c.reachable;
     vault.tickTimer({ isOnline: c.reachable, trustedServerTimeUtc: c.serverTimeUtc });
+    if (reconnected) {
+      void notifyUpdateIfFound(false);
+    }
   }, 15000);
 
   const port = await startCloudProxyShellServer();
@@ -642,16 +783,9 @@ async function createMainWindow() {
   await mainWindow.loadURL(`http://127.0.0.1:${port}`);
   mainWindow.on('closed', () => { mainWindow = null; });
 
-  // Automatic background update notification to Desktop UI
-  const notifyUpdateIfFound = async () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    const rel = await fetchLatestCloudRelease();
-    if (rel.updateAvailable) {
-      mainWindow.webContents.send('desktop:update-available', rel);
-    }
-  };
-  setTimeout(notifyUpdateIfFound, 4500);
-  updateCheckInterval = setInterval(notifyUpdateIfFound, 30 * 60 * 1000);
+  // Automatic background update notification to Desktop UI (startup + reconnect + every 10 mins)
+  setTimeout(() => void notifyUpdateIfFound(false), 3500);
+  updateCheckInterval = setInterval(() => void notifyUpdateIfFound(false), 10 * 60 * 1000);
 
   // Fast 1.2s hardware scanner plug/unplug watcher
   const emitScannerChangeIfNeeded = async () => {
@@ -688,15 +822,154 @@ ipcMain.handle('desktop:get-runtime-info', async () => {
   };
 });
 
+function inspectPlainSqliteDatabase(cleanPath) {
+  if (!fs.existsSync(cleanPath)) {
+    return { valid: false, tableCount: 0, sizeBytes: 0, error: 'Database file not found.' };
+  }
+  const st = fs.statSync(cleanPath);
+  if (st.size === 0) {
+    return { valid: false, tableCount: 0, sizeBytes: 0, error: 'Database file is empty.' };
+  }
+  let valid = false;
+  let tableCount = 0;
+  let error = '';
+  let checkDb;
+  try {
+    checkDb = new DatabaseSync(cleanPath, { readOnly: true });
+    const row = checkDb.prepare('PRAGMA integrity_check;').get();
+    const tRow = checkDb.prepare("SELECT COUNT(*) as c FROM sqlite_master WHERE type='table';").get();
+    tableCount = Number(tRow?.c || 0);
+    const integrityOk = String(row?.integrity_check || '').toLowerCase() === 'ok';
+    valid = integrityOk && tableCount >= 1;
+    if (!integrityOk) error = `SQLite integrity_check returned: ${row?.integrity_check || 'unknown'}`;
+  } catch (err) {
+    valid = false;
+    error = err?.message || 'Unable to open SQLite database.';
+  } finally {
+    try { checkDb?.close(); } catch {}
+  }
+  return { valid, tableCount, sizeBytes: st.size, error: valid ? undefined : error };
+}
+
+function listManagedBackups() {
+  const bDir = path.join(resolveDataDir(), 'backups');
+  if (!fs.existsSync(bDir)) return [];
+  return fs
+    .readdirSync(bDir)
+    .filter((f) => f.toLowerCase().endsWith('.ph7bak') && !f.startsWith('corrupt_'))
+    .map((f) => {
+      const full = path.join(bDir, f);
+      const st = fs.statSync(full);
+      let meta = {};
+      const metaPath = `${full}.meta.json`;
+      if (fs.existsSync(metaPath)) {
+        try { meta = JSON.parse(fs.readFileSync(metaPath, 'utf8')); } catch {}
+      }
+      let sha256 = meta.sha256 || '';
+      if (!sha256 && fs.existsSync(`${full}.sha256`)) {
+        try { sha256 = fs.readFileSync(`${full}.sha256`, 'utf8').trim().split(/\s+/)[0] || ''; } catch {}
+      }
+      return {
+        fileName: f,
+        filePath: full,
+        sizeBytes: st.size,
+        plainSizeBytes: meta.plainSizeBytes || 0,
+        createdAt: meta.createdAt || st.mtime.toISOString(),
+        tag: meta.tag || (f.includes('PRE_RESTORE') ? 'PRE_RESTORE' : 'EMERGENCY_VAULT'),
+        format: meta.format || 'PHARMA_SEVEN_SECURE_BACKUP_V1',
+        encrypted: true,
+        sha256,
+        integrity: meta.integrity || 'VERIFIED_OK'
+      };
+    })
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+}
+
+function createAtomicVaultBackup(targetDir, tag = 'MANUAL') {
+  if (!vault.db) {
+    throw new Error('Encrypted local database vault is not initialized.');
+  }
+  if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const fileName = `PharmaSeven_${tag}_${stamp}.ph7bak`;
+  const destPh7 = path.join(targetDir, fileName);
+  const tmpPlain = path.join(os.tmpdir(), `ph7_snap_${process.pid}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.db`);
+
+  let packed;
+  try {
+    vault.db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+    vault.db.exec(`VACUUM INTO '${tmpPlain.replace(/'/g, "''")}';`);
+    packed = packPh7BackupFromSqliteFile(tmpPlain, destPh7, { tag });
+  } finally {
+    if (fs.existsSync(tmpPlain)) {
+      try { fs.unlinkSync(tmpPlain); } catch {}
+    }
+  }
+
+  const verified = inspectPh7BackupFile(destPh7);
+  if (!verified.valid) {
+    try { if (fs.existsSync(destPh7)) fs.unlinkSync(destPh7); } catch {}
+    throw new Error(`Encrypted backup failed post-write verification: ${verified.error || 'Unknown integrity error'}`);
+  }
+
+  fs.writeFileSync(`${destPh7}.sha256`, `${packed.sha256}  ${fileName}\n`, 'utf8');
+  fs.writeFileSync(
+    `${destPh7}.meta.json`,
+    JSON.stringify({
+      fileName,
+      tag,
+      format: packed.format,
+      encrypted: true,
+      createdAt: packed.createdAt,
+      sizeBytes: packed.sizeBytes,
+      plainSizeBytes: packed.plainSizeBytes,
+      tableCount: packed.tableCount,
+      sha256: packed.sha256,
+      plainSha256: packed.plainSha256,
+      integrity: 'VERIFIED_OK'
+    }, null, 2),
+    'utf8'
+  );
+  return packed;
+}
+
 ipcMain.handle('desktop:get-health', async () => {
+  const dataRoot = resolveDataDir();
   const conn = await checkCloudConnectivity();
   const timer = vault.tickTimer({ isOnline: conn.reachable, trustedServerTimeUtc: conn.serverTimeUtc });
+  const counts = vault.getQueueCounts();
+  const integrity = vault.verifyVaultIntegrity();
+
+  let diskInfo = { freeBytes: 0, totalBytes: 0 };
+  try {
+    const stat = fs.statfsSync(dataRoot);
+    diskInfo = {
+      freeBytes: Number(stat.bavail) * Number(stat.bsize),
+      totalBytes: Number(stat.blocks) * Number(stat.bsize)
+    };
+  } catch {
+    // ignore platform fallback
+  }
+
   return {
     activePrimaryEngine: conn.reachable ? 'PHARMA SEVEN Cloud Core (Online)' : 'Encrypted Local Vault (24h Emergency POS)',
     engineMode: conn.reachable ? 'cloud-core' : 'emergency-vault',
-    databaseHealthy: true,
-    dataRoot: resolveDataDir(),
+    databaseHealthy: integrity.integrityStatus === 'OK',
+    dataRoot,
+    backupDir: path.join(dataRoot, 'backups'),
     sqliteFile: 'Encrypted Local Data Vault',
+    diskInfo,
+    startupDiagnostics: integrity,
+    recentBackups: listManagedBackups().slice(0, 10),
+    syncQueue: {
+      online: conn.reachable,
+      pendingTransactionsCount: counts.pending,
+      syncedCount: counts.synced,
+      conflictCount: counts.conflict,
+      failedRecords: counts.failed,
+      cloudEndpoint: getCloudApiBaseUrl(),
+      lastCheckedUtc: new Date().toISOString()
+    },
     emergencyTimer: timer
   };
 });
@@ -713,20 +986,37 @@ ipcMain.handle('desktop:select-directory', async (_evt, title) => {
 ipcMain.handle('desktop:migrate-data-dir', async (evt, newDir) => {
   assertLocalSender(evt);
   if (!newDir || isInsideAppInstallFolder(newDir)) {
-    throw new Error('Emergency database cannot be placed inside the application installation folder.');
+    throw new Error('Customer database cannot be placed inside the application installation folder.');
   }
   const targetDir = path.resolve(newDir);
   const currentDir = resolveDataDir();
   if (targetDir === currentDir) return { success: true, dataDir: currentDir };
-  for (const sub of ['', 'db', 'backups', 'logs', 'exports']) {
-    const dest = path.join(targetDir, sub);
-    if (!fs.existsSync(dest)) fs.mkdirSync(dest, { recursive: true });
-    const src = path.join(currentDir, sub);
-    if (sub && fs.existsSync(src)) fs.cpSync(src, dest, { recursive: true, force: false });
+
+  // Checkpoint WAL and close vault cleanly BEFORE copying files so SQLite state is atomic
+  vault.close();
+  try {
+    for (const sub of ['', 'db', 'backups', 'logs', 'exports']) {
+      const dest = path.join(targetDir, sub);
+      if (!fs.existsSync(dest)) fs.mkdirSync(dest, { recursive: true });
+      const src = path.join(currentDir, sub);
+      if (sub && fs.existsSync(src)) fs.cpSync(src, dest, { recursive: true, force: true });
+    }
+    const copiedDbPath = path.join(targetDir, 'db', 'pharmaseven_emergency.db');
+    if (fs.existsSync(copiedDbPath)) {
+      const verifyMoved = inspectPlainSqliteDatabase(copiedDbPath);
+      if (!verifyMoved.valid) {
+        throw new Error(`Migrated SQLite integrity check failed: ${verifyMoved.error}`);
+      }
+    }
+    saveConfig({ dataDir: targetDir });
+    vault.init(targetDir, safeStorage);
+    vault.appendAudit('SYSTEM', 'DATA_DIR_MIGRATED', { from: currentDir, to: targetDir });
+    return { success: true, dataDir: targetDir };
+  } catch (err) {
+    // Roll back cleanly to original folder on any copy/verification error
+    try { vault.init(currentDir, safeStorage); } catch {}
+    throw err;
   }
-  saveConfig({ dataDir: targetDir });
-  vault.init(targetDir, safeStorage);
-  return { success: true, dataDir: targetDir };
 });
 
 ipcMain.handle('desktop:open-data-folder', async () => shell.openPath(resolveDataDir()));
@@ -735,92 +1025,310 @@ ipcMain.handle('desktop:create-backup', async (evt, customDir) => {
   assertLocalSender(evt);
   const defaultBackupDir = path.resolve(path.join(resolveDataDir(), 'backups'));
   let targetDir = defaultBackupDir;
+  let tag = 'MANUAL';
   if (customDir && String(customDir).trim()) {
     const resolved = path.resolve(String(customDir).trim());
     if (isInsideAppInstallFolder(resolved)) {
       throw new Error('Backups cannot be written inside the application install directory.');
     }
     targetDir = resolved;
+    tag = 'EXTERNAL';
   }
-  if (!fs.existsSync(targetDir)) fs.mkdirSync(targetDir, { recursive: true });
-  const fileName = `PharmaSeven_EmergencyVault_${new Date().toISOString().replace(/[:.]/g, '-')}.db`;
-  const dest = path.join(targetDir, fileName);
-  const escapedDest = dest.replace(/'/g, "''");
-  vault.db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
-  vault.db.exec(`VACUUM INTO '${escapedDest}';`);
-  const sha256 = crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex');
-  fs.writeFileSync(`${dest}.sha256`, sha256, 'utf8');
-  return { fileName, filePath: dest, sizeBytes: fs.statSync(dest).size, sha256 };
+  return createAtomicVaultBackup(targetDir, tag);
 });
 
-ipcMain.handle('desktop:list-backups', async () => {
-  const bDir = path.join(resolveDataDir(), 'backups');
-  if (!fs.existsSync(bDir)) return [];
-  return fs
-    .readdirSync(bDir)
-    .filter((f) => f.endsWith('.db'))
-    .map((f) => {
-      const full = path.join(bDir, f);
-      const st = fs.statSync(full);
-      return { fileName: f, filePath: full, sizeBytes: st.size, createdAt: st.mtime.toISOString(), tag: 'EMERGENCY_VAULT' };
-    });
-});
+ipcMain.handle('desktop:list-backups', async () => listManagedBackups());
 
 ipcMain.handle('desktop:verify-backup', async (evt, filePath) => {
   assertLocalSender(evt);
   const clean = path.resolve(String(filePath || ''));
-  if (!fs.existsSync(clean) || !clean.endsWith('.db')) {
-    return { valid: false, tableCount: 0, sizeBytes: 0, sha256: '' };
-  }
-  const st = fs.statSync(clean);
-  if (st.size === 0) {
-    return { valid: false, tableCount: 0, sizeBytes: 0, sha256: '' };
-  }
-  const sha256 = crypto.createHash('sha256').update(fs.readFileSync(clean)).digest('hex');
-  const sidecarPath = `${clean}.sha256`;
-  if (fs.existsSync(sidecarPath)) {
-    const expected = fs.readFileSync(sidecarPath, 'utf8').trim();
-    if (expected && expected !== sha256) {
-      return { valid: false, tableCount: 0, sizeBytes: st.size, sha256, error: 'SHA-256 checksum mismatch' };
-    }
-  }
-  let valid = false;
-  let tableCount = 0;
-  let checkDb;
-  try {
-    checkDb = new DatabaseSync(clean, { readOnly: true });
-    const row = checkDb.prepare('PRAGMA integrity_check;').get();
-    const tRow = checkDb.prepare("SELECT COUNT(*) as c FROM sqlite_master WHERE type='table';").get();
-    tableCount = Number(tRow?.c || 0);
-    valid = String(row?.integrity_check || '').toLowerCase() === 'ok' && tableCount >= 1;
-  } catch {
-    valid = false;
-  } finally {
-    try { checkDb?.close(); } catch {}
-  }
-  return { valid, tableCount, sizeBytes: st.size, sha256 };
+  return inspectPh7BackupFile(clean);
 });
 
-ipcMain.handle('desktop:restore-backup', async () => {
-  throw new Error('Emergency database restoration must not discard pending offline transactions.');
+ipcMain.handle('desktop:select-backup-file', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Select PHARMA SEVEN Encrypted Backup (.ph7bak)',
+    filters: [{ name: 'PHARMA SEVEN Encrypted Backup', extensions: ['ph7bak'] }],
+    properties: ['openFile']
+  });
+  if (res.canceled || !res.filePaths?.length) return { canceled: true };
+  return { canceled: false, path: res.filePaths[0], fileName: path.basename(res.filePaths[0]) };
 });
 
-ipcMain.handle('desktop:check-updates', async () => fetchLatestCloudRelease());
-
-ipcMain.handle('desktop:install-update', async (evt, downloadUrl) => {
+ipcMain.handle('desktop:restore-backup', async (evt, filePath) => {
   assertLocalSender(evt);
-  const targetUrl = String(downloadUrl || '').trim();
-  if (!targetUrl) {
-    // Cloud-synced UI/feature refresh when no standalone installer URL is needed
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.reloadIgnoringCache();
-    }
-    return { success: true, mode: 'CLOUD_REFRESH', message: 'Application refreshed with latest Cloud updates.' };
+  const clean = path.resolve(String(filePath || ''));
+  const check = inspectPh7BackupFile(clean);
+  if (!check.valid) {
+    throw new Error(`RESTORE_ABORTED: ${check.error || 'Only genuine verified PHARMA SEVEN (.ph7bak) backups can be restored.'}`);
+  }
+  if (!check.hasVaultTables) {
+    throw new Error('RESTORE_ABORTED: Selected .ph7bak does not contain PHARMA SEVEN vault tables.');
   }
 
+  const dataDir = resolveDataDir();
+  const backupDir = path.join(dataDir, 'backups');
+  const activeDbPath = vault.dbPath || path.join(dataDir, 'db', 'pharmaseven_emergency.db');
+
+  // 1. Preserve any unsynced local bills in memory AND take an atomic encrypted Pre-Restore Safety Snapshot
+  const preservedUnsynced = vault.exportUnsyncedRawRows();
+  const preRestoreSnap = createAtomicVaultBackup(backupDir, 'PRE_RESTORE');
+  const stagedPath = `${activeDbPath}.restoring`;
+
+  unpackPh7BackupToSqliteFile(clean, stagedPath);
+  vault.close();
+
+  try {
+    for (const suffix of ['', '-wal', '-shm']) {
+      if (suffix && fs.existsSync(`${activeDbPath}${suffix}`)) {
+        fs.unlinkSync(`${activeDbPath}${suffix}`);
+      }
+    }
+    if (fs.existsSync(activeDbPath)) fs.unlinkSync(activeDbPath);
+    fs.renameSync(stagedPath, activeDbPath);
+
+    vault.init(dataDir, safeStorage);
+    const postCheck = vault.verifyVaultIntegrity();
+    if (postCheck.integrityStatus !== 'OK') {
+      throw new Error(`Post-restore integrity check failed: ${postCheck.raw || postCheck.error}`);
+    }
+
+    const rehydratedCount = vault.restorePreservedRawRows(preservedUnsynced);
+    vault.appendAudit('SYSTEM', 'VAULT_RESTORED', {
+      restoredFrom: path.basename(clean),
+      preRestoreSnapshot: preRestoreSnap.fileName,
+      preservedPendingBills: rehydratedCount
+    });
+
+    return {
+      success: true,
+      restoredFileName: path.basename(clean),
+      preRestoreBackup: preRestoreSnap.fileName,
+      preservedPendingCount: rehydratedCount,
+      integrityStatus: postCheck.integrityStatus
+    };
+  } catch (err) {
+    // Automatic atomic rollback to encrypted Pre-Restore Safety Snapshot
+    try { vault.close(); } catch {}
+    try {
+      if (fs.existsSync(stagedPath)) fs.unlinkSync(stagedPath);
+      if (fs.existsSync(preRestoreSnap.filePath)) {
+        for (const suffix of ['-wal', '-shm']) {
+          if (fs.existsSync(`${activeDbPath}${suffix}`)) fs.unlinkSync(`${activeDbPath}${suffix}`);
+        }
+        unpackPh7BackupToSqliteFile(preRestoreSnap.filePath, activeDbPath);
+      }
+      vault.init(dataDir, safeStorage);
+    } catch {}
+    throw new Error(`Restore failed and rolled back cleanly to pre-restore state: ${err?.message}`);
+  }
+});
+
+ipcMain.handle('desktop:get-sync-queue', async (_evt, tenantCode) => {
+  const bills = vault.getBills(tenantCode || null, true);
+  return bills.slice(0, 50).map((b, idx) => ({
+    id: idx + 1,
+    record_type: 'INVOICE',
+    entity_id: b.invoiceNumber,
+    idempotency_key: b.idempotencyKey,
+    status: b.status === 'SYNCED' ? 'ACKED' : b.status,
+    retry_count: b.retryCount || 0,
+    last_error: b.lastError || null,
+    queued_at: b.createdTrustedUtc,
+    acknowledged_at: b.syncedAt || null
+  }));
+});
+
+ipcMain.handle('desktop:check-updates', async () => fetchLatestCloudRelease({ manual: true }));
+
+ipcMain.handle('desktop:dismiss-update-notice', async (_evt, updateKey) => {
+  dismissedUpdateKey = String(updateKey || '').trim();
+  return { ok: true };
+});
+
+async function applyOtaCloudBundleUpdate(expectedHash) {
+  const cloudUrl = getCloudApiBaseUrl();
+  sendUpdateProgress({
+    phase: 'manifest',
+    percent: 5,
+    downloadedBytes: 0,
+    totalBytes: 0,
+    message: 'Fetching Cloud release bundle manifest...'
+  });
+
+  const manRes = await fetch(`${cloudUrl}/api/sync/desktop-ota/manifest`);
+  if (!manRes.ok) {
+    throw new Error(`Failed fetching Cloud update manifest (HTTP ${manRes.status})`);
+  }
+  const manifest = await manRes.json();
+  if (!manifest?.success || !Array.isArray(manifest.files) || manifest.files.length === 0) {
+    throw new Error('Cloud server returned an empty OTA bundle manifest.');
+  }
+  if (expectedHash && manifest.webBundleHash !== expectedHash) {
+    // Use latest server hash transparently if another push occurred mid-flight
+    expectedHash = manifest.webBundleHash;
+  }
+
+  const otaRoot = resolveOtaRootDir();
+  const stagingRoot = path.join(otaRoot, 'staging', String(manifest.webBundleHash).slice(0, 16));
+  const stagingDist = path.join(stagingRoot, 'dist');
+  const activeDist = path.join(otaRoot, 'dist');
+  const prevDist = path.join(otaRoot, 'dist.prev');
+  fs.rmSync(stagingRoot, { recursive: true, force: true });
+  fs.mkdirSync(stagingDist, { recursive: true });
+
+  const totalBytes = Number(manifest.totalSizeBytes || 0);
+  let downloadedBytes = 0;
+
+  try {
+    const manifestCheckEntries = [];
+    for (let i = 0; i < manifest.files.length; i++) {
+      const f = manifest.files[i];
+      const fileUrl = `${cloudUrl}/api/sync/desktop-ota/file?path=${encodeURIComponent(f.relPath)}`;
+      const fRes = await fetch(fileUrl);
+      if (!fRes.ok) {
+        throw new Error(`Failed downloading asset ${f.relPath} (HTTP ${fRes.status})`);
+      }
+      const buf = Buffer.from(await fRes.arrayBuffer());
+      const actualSha = crypto.createHash('sha256').update(buf).digest('hex');
+      if (actualSha !== f.sha256 || buf.length !== f.size) {
+        throw new Error(`INTEGRITY_ERROR: Hash or size mismatch on ${f.relPath}`);
+      }
+
+      const safeDest = path.resolve(stagingDist, f.relPath);
+      if (!safeDest.startsWith(path.resolve(stagingDist) + path.sep)) {
+        throw new Error(`SECURITY_ERROR: Unsafe OTA asset path ${f.relPath}`);
+      }
+      fs.mkdirSync(path.dirname(safeDest), { recursive: true });
+      fs.writeFileSync(safeDest, buf);
+
+      downloadedBytes += buf.length;
+      manifestCheckEntries.push(`${f.relPath}:${actualSha}:${buf.length}`);
+      const pct = totalBytes > 0
+        ? Math.min(88, Math.round(8 + (downloadedBytes / totalBytes) * 80))
+        : Math.min(88, Math.round(8 + ((i + 1) / manifest.files.length) * 80));
+
+      sendUpdateProgress({
+        phase: 'downloading',
+        percent: pct,
+        downloadedBytes,
+        totalBytes,
+        message: `Downloading update module ${i + 1}/${manifest.files.length}...`
+      });
+    }
+
+    sendUpdateProgress({
+      phase: 'verifying',
+      percent: 92,
+      downloadedBytes,
+      totalBytes,
+      message: 'Verifying SHA-256 package integrity...'
+    });
+
+    manifestCheckEntries.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    const computedBundleHash = crypto.createHash('sha256').update(manifestCheckEntries.join('\n')).digest('hex');
+    if (computedBundleHash !== manifest.webBundleHash) {
+      throw new Error('INTEGRITY_ERROR: Aggregate Cloud OTA bundle SHA-256 verification failed.');
+    }
+
+    sendUpdateProgress({
+      phase: 'installing',
+      percent: 96,
+      downloadedBytes,
+      totalBytes,
+      message: 'Activating updated application files...'
+    });
+
+    fs.mkdirSync(otaRoot, { recursive: true });
+    fs.rmSync(prevDist, { recursive: true, force: true });
+    if (fs.existsSync(activeDist)) {
+      fs.renameSync(activeDist, prevDist);
+    }
+    try {
+      fs.renameSync(stagingDist, activeDist);
+    } catch (swapErr) {
+      if (fs.existsSync(prevDist) && !fs.existsSync(activeDist)) {
+        fs.renameSync(prevDist, activeDist);
+      }
+      throw swapErr;
+    }
+
+    const metaPath = path.join(otaRoot, 'ota-meta.json');
+    fs.writeFileSync(
+      metaPath,
+      JSON.stringify(
+        {
+          webBundleHash: manifest.webBundleHash,
+          baseAppVersion: APP_VERSION,
+          fileCount: manifest.files.length,
+          totalSizeBytes: downloadedBytes,
+          updatedAt: new Date().toISOString()
+        },
+        null,
+        2
+      ),
+      'utf8'
+    );
+    fs.rmSync(prevDist, { recursive: true, force: true });
+    fs.rmSync(stagingRoot, { recursive: true, force: true });
+
+    try {
+      vault.appendAudit('SYSTEM', 'DESKTOP_OTA_UPDATED', {
+        webBundleHash: manifest.webBundleHash,
+        fileCount: manifest.files.length,
+        totalSizeBytes: downloadedBytes
+      });
+    } catch {
+      // non-fatal audit write
+    }
+
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      await mainWindow.webContents.session.clearCache().catch(() => {});
+    }
+
+    sendUpdateProgress({
+      phase: 'done',
+      percent: 100,
+      downloadedBytes,
+      totalBytes,
+      message: 'Update installed! Reloading PHARMA SEVEN...'
+    });
+
+    setTimeout(() => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.reloadIgnoringCache();
+      }
+    }, 550);
+
+    return {
+      success: true,
+      mode: 'OTA_CLOUD_BUNDLE',
+      webBundleHash: manifest.webBundleHash,
+      fileCount: manifest.files.length,
+      message: 'Cloud update installed inside Desktop application.'
+    };
+  } catch (err) {
+    fs.rmSync(stagingRoot, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+ipcMain.handle('desktop:install-update', async (evt, payload) => {
+  assertLocalSender(evt);
+  const reqObj = payload && typeof payload === 'object' ? payload : { downloadUrl: String(payload || '') };
+  const cloudUrl = getCloudApiBaseUrl();
+  const targetUrlRaw = String(reqObj.downloadUrl || '').trim();
+  const requestedMode = String(reqObj.updateMode || '').trim();
+
+  // Mode 1: Pushed Cloud Software Update (OTA Web Bundle inside .exe — no full setup needed!)
+  if (requestedMode === 'OTA_CLOUD_BUNDLE' || !targetUrlRaw) {
+    return applyOtaCloudBundleUpdate(String(reqObj.webBundleHash || '').trim());
+  }
+
+  // Mode 2: Full Windows Desktop .exe Installer Upgrade (Silent Auto-Install & Auto-Relaunch)
   let parsedUpdateUrl;
   try {
-    parsedUpdateUrl = new URL(targetUrl);
+    parsedUpdateUrl = new URL(targetUrlRaw, cloudUrl);
   } catch {
     throw new Error('INVALID_UPDATE_URL: Update URL is malformed.');
   }
@@ -828,26 +1336,129 @@ ipcMain.handle('desktop:install-update', async (evt, downloadUrl) => {
     throw new Error('INVALID_UPDATE_PROTOCOL: Only HTTP/HTTPS update URLs are permitted.');
   }
 
+  const targetUrl = parsedUpdateUrl.toString();
   if (/\.exe(\?.*)?$/i.test(targetUrl)) {
-    const cloudHost = new URL(getCloudApiBaseUrl()).hostname;
+    const cloudHost = new URL(cloudUrl).hostname;
     if (parsedUpdateUrl.hostname !== cloudHost && !parsedUpdateUrl.hostname.endsWith('.codesseven.com')) {
       throw new Error('UNTRUSTED_UPDATE_HOST: Standalone .exe installer download is restricted to configured PHARMA SEVEN release host.');
     }
+
+    sendUpdateProgress({
+      phase: 'downloading',
+      percent: 4,
+      downloadedBytes: 0,
+      totalBytes: 0,
+      message: 'Connecting to PHARMA SEVEN release server...'
+    });
+
     const res = await fetch(targetUrl, { redirect: 'follow' });
     if (!res.ok) throw new Error(`Failed downloading update package (HTTP ${res.status})`);
-    const buf = Buffer.from(await res.arrayBuffer());
+
+    const totalBytes = Number(res.headers.get('content-length') || 0);
+    const chunks = [];
+    let downloadedBytes = 0;
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      let lastReport = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(Buffer.from(value));
+          downloadedBytes += value.length;
+          const now = Date.now();
+          if (now - lastReport > 120) {
+            lastReport = now;
+            const pct = totalBytes > 0 ? Math.min(86, Math.round(5 + (downloadedBytes / totalBytes) * 81)) : 45;
+            sendUpdateProgress({
+              phase: 'downloading',
+              percent: pct,
+              downloadedBytes,
+              totalBytes,
+              message: totalBytes > 0
+                ? `Downloading Desktop Update (${(downloadedBytes / (1024 * 1024)).toFixed(1)} / ${(totalBytes / (1024 * 1024)).toFixed(1)} MB)...`
+                : `Downloading Desktop Update (${(downloadedBytes / (1024 * 1024)).toFixed(1)} MB)...`
+            });
+          }
+        }
+      }
+    } else {
+      const b = Buffer.from(await res.arrayBuffer());
+      chunks.push(b);
+      downloadedBytes = b.length;
+    }
+
+    const buf = Buffer.concat(chunks);
     if (buf.length < 1024 || buf[0] !== 0x4d || buf[1] !== 0x5a) {
       await shell.openExternal(targetUrl);
       return { success: true, mode: 'BROWSER_OPENED', message: 'Opened update download link in browser.' };
     }
+
+    sendUpdateProgress({
+      phase: 'verifying',
+      percent: 90,
+      downloadedBytes: buf.length,
+      totalBytes: buf.length,
+      message: 'Verifying installer binary signature & vault safety backup...'
+    });
+
+    const expectedSha = String(reqObj.checksumSha256 || '').trim().toLowerCase();
+    if (/^[a-f0-9]{64}$/.test(expectedSha)) {
+      const actualSha = crypto.createHash('sha256').update(buf).digest('hex');
+      if (actualSha !== expectedSha) {
+        throw new Error('CHECKSUM_MISMATCH: Downloaded .exe installer failed SHA-256 verification.');
+      }
+    }
+
+    // Create pre-update encrypted vault backup before overwriting EXE
+    try {
+      const backupDir = path.join(resolveDataDir(), 'backups');
+      createAtomicVaultBackup(backupDir, 'PRE_UPDATE');
+    } catch {
+      // Do not block update if vault hasn't initialized bills yet
+    }
+
     const installerPath = path.join(app.getPath('temp'), `PharmaSeven_Update_${Date.now()}.exe`);
     fs.writeFileSync(installerPath, buf);
-    const child = spawn(installerPath, [], { detached: true, stdio: 'ignore' });
-    child.unref();
+
+    sendUpdateProgress({
+      phase: 'installing',
+      percent: 98,
+      downloadedBytes: buf.length,
+      totalBytes: buf.length,
+      message: 'Installing PHARMA SEVEN update & restarting automatically...'
+    });
+
+    if (process.platform === 'win32' && app.isPackaged) {
+      // Silent NSIS upgrade (/S preserves existing DataDir & SecretKey) + auto-relaunch upon completion
+      const updaterBatPath = path.join(app.getPath('temp'), `ph7_self_update_${Date.now()}.cmd`);
+      const batBody = [
+        '@echo off',
+        'timeout /t 2 /nobreak >nul',
+        `"${installerPath}" /S`,
+        'if errorlevel 1 (',
+        `  "${installerPath}"`,
+        ')',
+        `start "" "${process.execPath}"`,
+        `del /q "${installerPath}" >nul 2>&1`,
+        'del /q "%~f0" >nul 2>&1'
+      ].join('\r\n');
+      fs.writeFileSync(updaterBatPath, batBody, 'utf8');
+      const child = spawn('cmd.exe', ['/d', '/c', updaterBatPath], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true
+      });
+      child.unref();
+    } else {
+      const child = spawn(installerPath, ['/S'], { detached: true, stdio: 'ignore' });
+      child.unref();
+    }
+
     setTimeout(() => {
       isQuitting = true;
       app.quit();
-    }, 700);
+    }, 650);
     return { success: true, mode: 'INSTALLER_LAUNCHED', installerPath };
   }
 

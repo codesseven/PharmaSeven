@@ -7,10 +7,8 @@ import {
   Building,
   Printer,
   FileCheck,
-  Database,
   Save,
   CheckCircle,
-  Download,
   Upload,
   Image as ImageIcon,
   QrCode,
@@ -34,13 +32,11 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { escapeHtml } from '../utils/securityHelpers';
-import { useBranch } from '../context/BranchContext';
 import { UpiQrCode } from '../components/common/UpiQrCode';
 import { DesktopGovernancePanel } from '../components/desktop/DesktopGovernancePanel';
 
 export const SettingsPage: React.FC = () => {
   const { tenantId, storeProfile, updateStoreProfile, activeRole, user } = useAuth();
-  const { currentBranch } = useBranch();
   const isMainOwner = activeRole === 'Owner' || activeRole === 'Super Admin';
   const showBillingPrefs = ['Billing Staff', 'Pharmacist', 'Branch Manager'].includes(activeRole);
   const showInventoryPrefs = ['Inventory Manager', 'Pharmacist', 'Branch Manager', 'Accountant'].includes(activeRole);
@@ -288,54 +284,6 @@ export const SettingsPage: React.FC = () => {
       setTimeout(() => setSaveSuccess(false), 3500);
     } else {
       alert('Failed to sync store profile changes to Cloud server. Changes are saved locally in browser cache.');
-    }
-  };
-
-  const handleBackup = async () => {
-    try {
-      const [medsRes, batRes, custRes, supRes, invRes, purRes] = await Promise.all([
-        fetch('/api/medicines').then(r => (r.ok ? r.json() : [])).catch(() => []),
-        fetch('/api/batches').then(r => (r.ok ? r.json() : [])).catch(() => []),
-        fetch('/api/customers').then(r => (r.ok ? r.json() : [])).catch(() => []),
-        fetch('/api/suppliers').then(r => (r.ok ? r.json() : [])).catch(() => []),
-        fetch('/api/invoices').then(r => (r.ok ? r.json() : [])).catch(() => []),
-        fetch('/api/purchases').then(r => (r.ok ? r.json() : [])).catch(() => [])
-      ]);
-
-      const backupData = {
-        system: 'PHARMA SEVEN',
-        company: 'CODESSEVEN',
-        tenantId,
-        storeName,
-        timestamp: new Date().toISOString(),
-        branch: currentBranch.name,
-        status: 'Verified Full Store Backup',
-        counts: {
-          medicines: Array.isArray(medsRes) ? medsRes.length : 0,
-          batches: Array.isArray(batRes) ? batRes.length : 0,
-          customers: Array.isArray(custRes) ? custRes.length : 0,
-          suppliers: Array.isArray(supRes) ? supRes.length : 0,
-          invoices: Array.isArray(invRes) ? invRes.length : 0,
-          purchases: Array.isArray(purRes) ? purRes.length : 0
-        },
-        data: {
-          medicines: medsRes,
-          batches: batRes,
-          customers: custRes,
-          suppliers: supRes,
-          invoices: invRes,
-          purchases: purRes
-        }
-      };
-      const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${(storeName || 'PharmaSeven').replace(/[^a-zA-Z0-9]/g, '_')}_Backup_${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch {
-      alert('Unable to generate store backup right now.');
     }
   };
 
@@ -741,7 +689,7 @@ export const SettingsPage: React.FC = () => {
                 <label className="block font-bold text-slate-700 mb-1">
                   Default Payment Method at POS Billing
                 </label>
-                <div className="grid grid-cols-5 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-5 gap-2">
                   {(['Cash', 'UPI', 'Card', 'Credit', 'Split'] as const).map((method) => (
                     <button
                       key={method}
@@ -852,8 +800,8 @@ export const SettingsPage: React.FC = () => {
         </div>
 
         {/* SECTION 5: RECEIPT CUSTOM TERMS & RETURN POLICY ("Receipt Custom Terms") */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-5">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center">
                 <FileText className="w-4 h-4 text-[#008F91]" />
@@ -1135,7 +1083,7 @@ export const SettingsPage: React.FC = () => {
               <div className="md:col-span-2 space-y-4 text-xs">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1.5">Default Counter Payment Mode</label>
-                  <div className="grid grid-cols-5 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-5 gap-2">
                     {(['Cash', 'UPI', 'Card', 'Credit', 'Split'] as const).map((method) => (
                       <button
                         key={method}
@@ -1241,8 +1189,8 @@ export const SettingsPage: React.FC = () => {
         )}
 
         {/* SECTION 6: HARDWARE PRINTER & RECEIPT PRINT SETTINGS */}
-        <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
             <div className="flex items-center gap-2">
               <Printer className="w-5 h-5 text-[#008F91]" />
               <div>
@@ -1309,32 +1257,8 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* SECTION 7: BACKUP & DISASTER RECOVERY (Main Owner Only) */}
-        {isMainOwner && (
-          <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
-            <div>
-              <div className="flex items-center gap-2">
-                <Database className="w-5 h-5 text-[#008F91]" />
-                <h3 className="font-bold text-sm text-slate-900">Store Database Backup</h3>
-              </div>
-              <p className="text-xs text-slate-500 mt-1">
-                Download encrypted JSON backup of {storeName} inventory, customers, and invoices.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleBackup}
-              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl border border-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <Download className="w-4 h-4" />
-              <span>Download Store Backup (.json)</span>
-            </button>
-          </div>
-        )}
-
         {/* Save Changes Floating Action Bar */}
-        <div className="flex items-center justify-between bg-white p-4 rounded-2xl border border-slate-200 shadow-sm sticky bottom-4 z-20">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 sm:p-4 rounded-2xl border border-slate-200 shadow-sm sticky bottom-20 lg:bottom-4 z-20">
           <div className="flex items-center gap-2 text-xs text-slate-500">
             <ShieldCheck className="w-4 h-4 text-teal-600" />
             <span>

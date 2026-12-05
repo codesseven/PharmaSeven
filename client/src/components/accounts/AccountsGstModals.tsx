@@ -77,7 +77,7 @@ export const NewLedgerAccountModal: React.FC<{
 
   return (
     <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
         <div className="px-5 py-4 bg-[#003F46] text-white flex items-center justify-between">
           <h3 className="font-bold text-sm">Create Chart of Accounts Head</h3>
           <button onClick={onClose} className="text-slate-300 hover:text-white cursor-pointer">
@@ -99,7 +99,7 @@ export const NewLedgerAccountModal: React.FC<{
               ))}
             </select>
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div className="col-span-2">
               <label className="block font-bold text-slate-700 mb-1">Account Name *</label>
               <input
@@ -122,7 +122,7 @@ export const NewLedgerAccountModal: React.FC<{
               />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label className="block font-bold text-slate-700 mb-1">Opening Balance (₹)</label>
               <input
@@ -248,7 +248,7 @@ export const NewVoucherModal: React.FC<{
         </div>
 
         <form onSubmit={submit} className="p-5 space-y-4 overflow-y-auto text-xs">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
               <label className="block font-bold text-slate-700 mb-1">Voucher Type</label>
               <select
@@ -408,7 +408,7 @@ export const NewVoucherModal: React.FC<{
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
               />
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">TDS/TCS Amt</label>
                 <input
@@ -497,7 +497,7 @@ export const NewBankAccountModal: React.FC<{
 
   return (
     <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
         <div className="px-5 py-4 bg-[#003F46] text-white flex items-center justify-between">
           <h3 className="font-bold text-sm">Add Store Bank Account</h3>
           <button onClick={onClose} className="text-slate-300 hover:text-white cursor-pointer">
@@ -505,7 +505,7 @@ export const NewBankAccountModal: React.FC<{
           </button>
         </div>
         <form onSubmit={submit} className="p-5 space-y-3 text-xs">
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block font-bold text-slate-700 mb-1">Bank Name *</label>
               <input
@@ -541,7 +541,7 @@ export const NewBankAccountModal: React.FC<{
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
             />
           </div>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block font-bold text-slate-700 mb-1">Account Number *</label>
               <input
@@ -563,7 +563,7 @@ export const NewBankAccountModal: React.FC<{
               />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block font-bold text-slate-700 mb-1">Opening Balance (₹)</label>
               <input
@@ -644,7 +644,7 @@ export const GstConfigModal: React.FC<{
 
   return (
     <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
         <div className="px-5 py-4 bg-[#003F46] text-white flex items-center justify-between">
           <h3 className="font-bold text-sm">Configure GSTIN &amp; Registration</h3>
           <button onClick={onClose} className="text-slate-300 hover:text-white cursor-pointer">
@@ -664,7 +664,7 @@ export const GstConfigModal: React.FC<{
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold uppercase"
             />
           </div>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block font-bold text-slate-700 mb-1">Legal Name *</label>
               <input
@@ -685,7 +685,7 @@ export const GstConfigModal: React.FC<{
               />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block font-bold text-slate-700 mb-1">Registration Scheme</label>
               <select

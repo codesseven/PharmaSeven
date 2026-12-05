@@ -305,7 +305,7 @@ export const SubAdminPortal: React.FC = () => {
               <p className="text-[11px] text-teal-200/60 uppercase tracking-wider font-semibold mb-2 text-center">
                 Dev Quick Role Fill
               </p>
-              <div className="grid grid-cols-3 gap-2 text-[10px]">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[10px]">
                 <button
                   type="button"
                   onClick={() => setEmailInput('support@codesseven.com')}
@@ -339,18 +339,18 @@ export const SubAdminPortal: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#F5FAFA] flex flex-col font-sans text-slate-900">
       {/* Top Administrative Bar */}
-      <header className="bg-[#003F46] text-white px-6 py-3.5 shadow-md flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <div className="w-40 h-10 bg-black/30 rounded-xl px-2.5 py-1 flex items-center justify-center border border-teal-500/30">
+      <header className="bg-[#003F46] text-white px-3 sm:px-6 py-3 shadow-md flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-wrap">
+          <div className="w-32 sm:w-40 h-9 sm:h-10 bg-black/30 rounded-xl px-2.5 py-1 flex items-center justify-center border border-teal-500/30 shrink-0">
             <img
               src="/pharmaseven-logo-white.jpg"
               alt="PHARMA SEVEN"
-              className="max-h-8 max-w-full object-contain"
+              className="max-h-7 sm:max-h-8 max-w-full object-contain"
             />
           </div>
-          <div className="h-6 w-px bg-teal-600/40" />
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 bg-amber-500/20 text-amber-300 border border-amber-500/40 rounded-full text-[11px] font-bold uppercase tracking-wider">
+          <div className="h-6 w-px bg-teal-600/40 hidden sm:block" />
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="px-2.5 py-0.5 bg-amber-500/20 text-amber-300 border border-amber-500/40 rounded-full text-[10px] sm:text-[11px] font-bold uppercase tracking-wider">
               Sub-Admin Level 2
             </span>
             <span className="text-xs font-semibold text-teal-100">
@@ -359,21 +359,21 @@ export const SubAdminPortal: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-4">
-          <div className="text-right">
+        <div className="flex items-center gap-2 sm:gap-4 ml-auto">
+          <div className="text-right hidden sm:block">
             <div className="text-xs font-bold text-white">{subAdminUser.fullName}</div>
             <div className="text-[10px] text-teal-200/70">{subAdminUser.email}</div>
           </div>
           <button
             onClick={loadScopedData}
             title="Refresh Data"
-            className="p-2 bg-[#002D32] hover:bg-[#004850] rounded-lg text-teal-200 transition-colors"
+            className="p-2 bg-[#002D32] hover:bg-[#004850] rounded-lg text-teal-200 transition-colors cursor-pointer"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
           <button
             onClick={handleLogout}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Sign Out</span>
@@ -382,7 +382,7 @@ export const SubAdminPortal: React.FC = () => {
       </header>
 
       {/* Scopes Banner */}
-      <div className="bg-[#002D32] text-teal-200 px-6 py-2 border-b border-[#001F23] flex items-center justify-between text-xs">
+      <div className="bg-[#002D32] text-teal-200 px-3 sm:px-6 py-2 border-b border-[#001F23] flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2">
           <Shield className="w-3.5 h-3.5 text-teal-400" />
           <span className="font-semibold text-teal-100">Cryptographically Enforced Scopes:</span>
@@ -486,7 +486,7 @@ export const SubAdminPortal: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                       <tr>
@@ -544,7 +544,7 @@ export const SubAdminPortal: React.FC = () => {
                 {/* Ticket Reply Modal */}
                 {selectedTicket && (
                   <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-                    <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200">
+                    <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
                       <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
                         <div>
                           <div className="text-xs font-bold text-teal-700">{selectedTicket.id} - {selectedTicket.businessType}</div>
@@ -608,7 +608,7 @@ export const SubAdminPortal: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                       <tr>
@@ -666,7 +666,7 @@ export const SubAdminPortal: React.FC = () => {
                 {/* Payment Approval Modal */}
                 {selectedPaymentForApproval && (
                   <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-                    <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+                    <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
                       <h3 className="text-base font-bold text-slate-900 mb-2">Verify Offline Payment</h3>
                       <p className="text-xs text-slate-600 mb-4">
                         Confirming this offline payment will automatically extend the customer's subscription license by 365 days.
@@ -727,7 +727,7 @@ export const SubAdminPortal: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                       <tr>
@@ -786,7 +786,7 @@ export const SubAdminPortal: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                       <tr>

@@ -107,7 +107,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({ 
 
   return (
     <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn font-sans">
-      <div className="bg-white rounded-3xl p-6 max-w-2xl w-full shadow-2xl border border-slate-200 space-y-5 relative overflow-hidden">
+      <div className="bg-white rounded-3xl p-6 max-w-2xl w-full shadow-2xl border border-slate-200 space-y-5 relative overflow-y-auto max-h-[92dvh] modal-responsive-panel">
         {/* Top Header */}
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
           <div className="flex items-center gap-3">
@@ -301,7 +301,7 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({ 
 
             <div>
               <label className="block font-bold text-slate-700 mb-1">Select Payment Gateway Method</label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 {[
                   { id: 'UPI', label: 'UPI / QR', icon: Smartphone },
                   { id: 'CARD', label: 'Credit/Debit Card', icon: CreditCard },

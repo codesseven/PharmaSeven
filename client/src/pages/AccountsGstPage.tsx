@@ -503,7 +503,7 @@ export const AccountsGstPage: React.FC<{ initialSection?: AccountsSectionId }> =
         </div>
 
         {/* GLOBAL FILTER BAR */}
-        <div className="mt-4 pt-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2.5 text-xs print:hidden">
+        <div className="mt-4 pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 gap-2.5 text-xs print:hidden">
           <div>
             <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Financial Year</label>
             <select
@@ -604,7 +604,7 @@ export const AccountsGstPage: React.FC<{ initialSection?: AccountsSectionId }> =
       {/* ================================================================= */}
       {section === 'dashboard' && dashboard && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
             {[
               { label: 'Total Sales (Retail + B2B)', val: dashboard.kpis.totalSales, sub: `Retail: ${formatInr(dashboard.kpis.retailSales)} | B2B: ${formatInr(dashboard.kpis.b2bSales)}`, tone: 'text-[#003F46]' },
               { label: 'Total Purchases (GRN)', val: dashboard.kpis.totalPurchases, sub: `Closing Stock: ${formatInr(dashboard.kpis.closingStock)}`, tone: 'text-slate-800' },
@@ -797,22 +797,24 @@ export const AccountsGstPage: React.FC<{ initialSection?: AccountsSectionId }> =
                   </div>
                   <span className="text-xs font-extrabold text-[#008F91]">Group Total: {formatInr(subtotal)}</span>
                 </div>
-                <table className="w-full text-xs">
-                  <tbody className="divide-y divide-slate-100">
-                    {items.map((acc) => (
-                      <tr key={acc.id} className="hover:bg-teal-50/30">
-                        <td className="px-4 py-2 font-mono text-slate-500 w-24">{acc.code}</td>
-                        <td className="px-4 py-2 font-bold text-slate-800">{acc.name}</td>
-                        <td className="px-4 py-2 text-slate-500 w-32">{acc.subCategory || 'GENERAL'}</td>
-                        <td className="px-4 py-2 text-right font-mono text-slate-500 w-32">Dr: {formatInr(acc.totalDebit)}</td>
-                        <td className="px-4 py-2 text-right font-mono text-slate-500 w-32">Cr: {formatInr(acc.totalCredit)}</td>
-                        <td className="px-4 py-2 text-right font-extrabold text-[#003F46] w-36">
-                          {formatInr(acc.currentBalance)} <span className="text-[10px] text-slate-400">{acc.balanceType}</span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div className="overflow-x-auto w-full">
+                  <table className="w-full text-xs">
+                    <tbody className="divide-y divide-slate-100">
+                      {items.map((acc) => (
+                        <tr key={acc.id} className="hover:bg-teal-50/30">
+                          <td className="px-4 py-2 font-mono text-slate-500 w-24">{acc.code}</td>
+                          <td className="px-4 py-2 font-bold text-slate-800">{acc.name}</td>
+                          <td className="px-4 py-2 text-slate-500 w-32">{acc.subCategory || 'GENERAL'}</td>
+                          <td className="px-4 py-2 text-right font-mono text-slate-500 w-32">Dr: {formatInr(acc.totalDebit)}</td>
+                          <td className="px-4 py-2 text-right font-mono text-slate-500 w-32">Cr: {formatInr(acc.totalCredit)}</td>
+                          <td className="px-4 py-2 text-right font-extrabold text-[#003F46] w-36">
+                            {formatInr(acc.currentBalance)} <span className="text-[10px] text-slate-400">{acc.balanceType}</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             ))}
           </div>
@@ -930,10 +932,11 @@ export const AccountsGstPage: React.FC<{ initialSection?: AccountsSectionId }> =
                     {expandedVoucherId === v.id && (
                       <tr className="bg-slate-50/90">
                         <td colSpan={8} className="px-6 py-3">
-                          <div className="bg-white rounded-xl border border-slate-200 p-3">
+                          <div className="bg-white rounded-xl border border-slate-200 p-3 overflow-x-auto">
                             <p className="text-[11px] font-bold text-slate-500 uppercase mb-2">
                               Double-Entry Ledger Breakdown {v.costCentre ? `• Cost Centre: ${v.costCentre}` : ''} {v.tdsAmount > 0 ? `• TDS ${v.tdsSection || ''}: ${formatInr(v.tdsAmount)}` : ''}
                             </p>
+                            <div className="min-w-[540px]">
                             <div className="grid grid-cols-12 text-[11px] font-bold text-slate-400 pb-1 border-b border-slate-100">
                               <div className="col-span-2">Code</div>
                               <div className="col-span-4">Ledger Head</div>
@@ -954,6 +957,7 @@ export const AccountsGstPage: React.FC<{ initialSection?: AccountsSectionId }> =
                                 </div>
                               </div>
                             ))}
+                            </div>
                           </div>
                         </td>
                       </tr>
@@ -1106,7 +1110,7 @@ export const AccountsGstPage: React.FC<{ initialSection?: AccountsSectionId }> =
       {/* ================================================================= */}
       {section === 'banking' && banking && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
               <p className="text-[11px] font-bold uppercase text-slate-400">Cash in Hand (Counter)</p>
               <p className="text-xl font-extrabold text-[#003F46] mt-1">{formatInr(banking.cashInHand)}</p>
@@ -1234,7 +1238,7 @@ export const AccountsGstPage: React.FC<{ initialSection?: AccountsSectionId }> =
                 <option value="Other Operating Expense">General Counter / Misc Expense</option>
               </select>
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Amount (₹) *</label>
                 <input
@@ -1375,61 +1379,65 @@ export const AccountsGstPage: React.FC<{ initialSection?: AccountsSectionId }> =
             </div>
 
             {gstTabView === 'rates' && (
-              <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold">
-                  <tr>
-                    <th className="px-4 py-2.5">GST Slab %</th>
-                    <th className="px-4 py-2.5 text-right">Taxable Value</th>
-                    <th className="px-4 py-2.5 text-right">CGST</th>
-                    <th className="px-4 py-2.5 text-right">SGST</th>
-                    <th className="px-4 py-2.5 text-right">IGST</th>
-                    <th className="px-4 py-2.5 text-right">Total Output Tax</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {gstData.rateWiseBreakdown?.map((s: any) => (
-                    <tr key={s.rate} className="hover:bg-slate-50">
-                      <td className="px-4 py-2.5 font-extrabold text-[#003F46]">{s.rate}% GST Slab</td>
-                      <td className="px-4 py-2.5 text-right font-mono">{formatInr(s.taxable)}</td>
-                      <td className="px-4 py-2.5 text-right font-mono">{formatInr(s.cgst)}</td>
-                      <td className="px-4 py-2.5 text-right font-mono">{formatInr(s.sgst)}</td>
-                      <td className="px-4 py-2.5 text-right font-mono">{formatInr(s.igst)}</td>
-                      <td className="px-4 py-2.5 text-right font-mono font-bold text-[#008F91]">{formatInr(s.totalTax)}</td>
+              <div className="overflow-x-auto w-full">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold">
+                    <tr>
+                      <th className="px-4 py-2.5">GST Slab %</th>
+                      <th className="px-4 py-2.5 text-right">Taxable Value</th>
+                      <th className="px-4 py-2.5 text-right">CGST</th>
+                      <th className="px-4 py-2.5 text-right">SGST</th>
+                      <th className="px-4 py-2.5 text-right">IGST</th>
+                      <th className="px-4 py-2.5 text-right">Total Output Tax</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {gstData.rateWiseBreakdown?.map((s: any) => (
+                      <tr key={s.rate} className="hover:bg-slate-50">
+                        <td className="px-4 py-2.5 font-extrabold text-[#003F46]">{s.rate}% GST Slab</td>
+                        <td className="px-4 py-2.5 text-right font-mono">{formatInr(s.taxable)}</td>
+                        <td className="px-4 py-2.5 text-right font-mono">{formatInr(s.cgst)}</td>
+                        <td className="px-4 py-2.5 text-right font-mono">{formatInr(s.sgst)}</td>
+                        <td className="px-4 py-2.5 text-right font-mono">{formatInr(s.igst)}</td>
+                        <td className="px-4 py-2.5 text-right font-mono font-bold text-[#008F91]">{formatInr(s.totalTax)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
 
             {gstTabView === 'hsn' && (
-              <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold">
-                  <tr>
-                    <th className="px-4 py-2.5">HSN Code</th>
-                    <th className="px-4 py-2.5">Medicament Description</th>
-                    <th className="px-4 py-2.5 text-right">Rate</th>
-                    <th className="px-4 py-2.5 text-right">Taxable Value</th>
-                    <th className="px-4 py-2.5 text-right">CGST</th>
-                    <th className="px-4 py-2.5 text-right">SGST</th>
-                    <th className="px-4 py-2.5 text-right">IGST</th>
-                    <th className="px-4 py-2.5 text-right">Total Tax</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {gstData.hsnSummary?.map((h: any) => (
-                    <tr key={h.hsn} className="hover:bg-slate-50">
-                      <td className="px-4 py-2.5 font-mono font-bold text-[#003F46]">{h.hsn}</td>
-                      <td className="px-4 py-2.5 text-slate-700">{h.description}</td>
-                      <td className="px-4 py-2.5 text-right font-bold">{h.gstRate}%</td>
-                      <td className="px-4 py-2.5 text-right font-mono">{formatInr(h.taxableVal)}</td>
-                      <td className="px-4 py-2.5 text-right font-mono">{formatInr(h.cgst)}</td>
-                      <td className="px-4 py-2.5 text-right font-mono">{formatInr(h.sgst)}</td>
-                      <td className="px-4 py-2.5 text-right font-mono">{formatInr(h.igst)}</td>
-                      <td className="px-4 py-2.5 text-right font-mono font-bold text-[#008F91]">{formatInr(h.totalTax)}</td>
+              <div className="overflow-x-auto w-full">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold">
+                    <tr>
+                      <th className="px-4 py-2.5">HSN Code</th>
+                      <th className="px-4 py-2.5">Medicament Description</th>
+                      <th className="px-4 py-2.5 text-right">Rate</th>
+                      <th className="px-4 py-2.5 text-right">Taxable Value</th>
+                      <th className="px-4 py-2.5 text-right">CGST</th>
+                      <th className="px-4 py-2.5 text-right">SGST</th>
+                      <th className="px-4 py-2.5 text-right">IGST</th>
+                      <th className="px-4 py-2.5 text-right">Total Tax</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {gstData.hsnSummary?.map((h: any) => (
+                      <tr key={h.hsn} className="hover:bg-slate-50">
+                        <td className="px-4 py-2.5 font-mono font-bold text-[#003F46]">{h.hsn}</td>
+                        <td className="px-4 py-2.5 text-slate-700">{h.description}</td>
+                        <td className="px-4 py-2.5 text-right font-bold">{h.gstRate}%</td>
+                        <td className="px-4 py-2.5 text-right font-mono">{formatInr(h.taxableVal)}</td>
+                        <td className="px-4 py-2.5 text-right font-mono">{formatInr(h.cgst)}</td>
+                        <td className="px-4 py-2.5 text-right font-mono">{formatInr(h.sgst)}</td>
+                        <td className="px-4 py-2.5 text-right font-mono">{formatInr(h.igst)}</td>
+                        <td className="px-4 py-2.5 text-right font-mono font-bold text-[#008F91]">{formatInr(h.totalTax)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
 
             {gstTabView === 'sales' && (
@@ -1579,30 +1587,32 @@ export const AccountsGstPage: React.FC<{ initialSection?: AccountsSectionId }> =
             <div className="px-5 py-3 border-b border-slate-100">
               <h3 className="font-bold text-sm text-[#003F46]">Credit Notes / Sales Returns (CDNR) Impact</h3>
             </div>
-            <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold">
-                <tr>
-                  <th className="px-4 py-2.5">Credit Note #</th>
-                  <th className="px-4 py-2.5">Original Invoice</th>
-                  <th className="px-4 py-2.5">Date</th>
-                  <th className="px-4 py-2.5">Customer</th>
-                  <th className="px-4 py-2.5">Mode</th>
-                  <th className="px-4 py-2.5 text-right">Refund &amp; Tax Adj</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {gstData.creditNotes?.map((c: any) => (
-                  <tr key={c.returnNumber} className="hover:bg-slate-50">
-                    <td className="px-4 py-2.5 font-mono font-bold text-[#003F46]">{c.returnNumber}</td>
-                    <td className="px-4 py-2.5 font-mono">{c.originalInvoice}</td>
-                    <td className="px-4 py-2.5">{c.date}</td>
-                    <td className="px-4 py-2.5 font-semibold">{c.customerName}</td>
-                    <td className="px-4 py-2.5">{c.refundMode}</td>
-                    <td className="px-4 py-2.5 text-right font-mono font-bold text-rose-700">{formatInr(c.refundAmount)}</td>
+            <div className="overflow-x-auto w-full">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold">
+                  <tr>
+                    <th className="px-4 py-2.5">Credit Note #</th>
+                    <th className="px-4 py-2.5">Original Invoice</th>
+                    <th className="px-4 py-2.5">Date</th>
+                    <th className="px-4 py-2.5">Customer</th>
+                    <th className="px-4 py-2.5">Mode</th>
+                    <th className="px-4 py-2.5 text-right">Refund &amp; Tax Adj</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {gstData.creditNotes?.map((c: any) => (
+                    <tr key={c.returnNumber} className="hover:bg-slate-50">
+                      <td className="px-4 py-2.5 font-mono font-bold text-[#003F46]">{c.returnNumber}</td>
+                      <td className="px-4 py-2.5 font-mono">{c.originalInvoice}</td>
+                      <td className="px-4 py-2.5">{c.date}</td>
+                      <td className="px-4 py-2.5 font-semibold">{c.customerName}</td>
+                      <td className="px-4 py-2.5">{c.refundMode}</td>
+                      <td className="px-4 py-2.5 text-right font-mono font-bold text-rose-700">{formatInr(c.refundAmount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -1694,34 +1704,36 @@ export const AccountsGstPage: React.FC<{ initialSection?: AccountsSectionId }> =
                 </button>
               )}
             </div>
-            <table className="w-full text-xs text-left">
-              <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold">
-                <tr>
-                  <th className="px-4 py-2.5">Filed At</th>
-                  <th className="px-4 py-2.5">Return / Type</th>
-                  <th className="px-4 py-2.5">Period</th>
-                  <th className="px-4 py-2.5">GSTIN</th>
-                  <th className="px-4 py-2.5">Acknowledgement / ARN</th>
-                  <th className="px-4 py-2.5 text-right">Net Amount</th>
-                  <th className="px-4 py-2.5 text-center">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {gstData.filings?.map((f: any) => (
-                  <tr key={f.id} className="hover:bg-slate-50">
-                    <td className="px-4 py-2.5">{new Date(f.createdAt).toLocaleDateString('en-IN')}</td>
-                    <td className="px-4 py-2.5 font-extrabold text-[#003F46]">{f.returnType}</td>
-                    <td className="px-4 py-2.5">{f.period} ({f.financialYear})</td>
-                    <td className="px-4 py-2.5 font-mono">{f.gstin}</td>
-                    <td className="px-4 py-2.5 font-mono font-bold text-[#008F91]">{f.arnOrIrn}</td>
-                    <td className="px-4 py-2.5 text-right font-mono font-bold">{formatInr(f.netPaid)}</td>
-                    <td className="px-4 py-2.5 text-center">
-                      <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded-full text-[10px] font-bold">{f.status}</span>
-                    </td>
+            <div className="overflow-x-auto w-full">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold">
+                  <tr>
+                    <th className="px-4 py-2.5">Filed At</th>
+                    <th className="px-4 py-2.5">Return / Type</th>
+                    <th className="px-4 py-2.5">Period</th>
+                    <th className="px-4 py-2.5">GSTIN</th>
+                    <th className="px-4 py-2.5">Acknowledgement / ARN</th>
+                    <th className="px-4 py-2.5 text-right">Net Amount</th>
+                    <th className="px-4 py-2.5 text-center">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {gstData.filings?.map((f: any) => (
+                    <tr key={f.id} className="hover:bg-slate-50">
+                      <td className="px-4 py-2.5">{new Date(f.createdAt).toLocaleDateString('en-IN')}</td>
+                      <td className="px-4 py-2.5 font-extrabold text-[#003F46]">{f.returnType}</td>
+                      <td className="px-4 py-2.5">{f.period} ({f.financialYear})</td>
+                      <td className="px-4 py-2.5 font-mono">{f.gstin}</td>
+                      <td className="px-4 py-2.5 font-mono font-bold text-[#008F91]">{f.arnOrIrn}</td>
+                      <td className="px-4 py-2.5 text-right font-mono font-bold">{formatInr(f.netPaid)}</td>
+                      <td className="px-4 py-2.5 text-center">
+                        <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded-full text-[10px] font-bold">{f.status}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -1774,33 +1786,35 @@ export const AccountsGstPage: React.FC<{ initialSection?: AccountsSectionId }> =
                   {reportsData.trialBalance?.isBalanced ? '✓ BALANCED (Total Debit = Total Credit)' : '⚠ IMBALANCE DETECTED'}
                 </span>
               </div>
-              <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold">
-                  <tr>
-                    <th className="px-4 py-2.5">Code</th>
-                    <th className="px-4 py-2.5">Ledger Account</th>
-                    <th className="px-4 py-2.5">Group</th>
-                    <th className="px-4 py-2.5 text-right">Debit Balance (₹)</th>
-                    <th className="px-4 py-2.5 text-right">Credit Balance (₹)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {reportsData.trialBalance?.rows?.map((r: any) => (
-                    <tr key={r.code || r.id} className="hover:bg-slate-50">
-                      <td className="px-4 py-2 font-mono text-slate-500">{r.code}</td>
-                      <td className="px-4 py-2 font-bold text-slate-800">{r.accountName || r.name}</td>
-                      <td className="px-4 py-2 text-slate-500">{r.groupName || r.group}</td>
-                      <td className="px-4 py-2 text-right font-mono font-bold text-emerald-700">{r.debit > 0 ? formatInr(r.debit) : '—'}</td>
-                      <td className="px-4 py-2 text-right font-mono font-bold text-rose-700">{r.credit > 0 ? formatInr(r.credit) : '—'}</td>
+              <div className="overflow-x-auto w-full">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold">
+                    <tr>
+                      <th className="px-4 py-2.5">Code</th>
+                      <th className="px-4 py-2.5">Ledger Account</th>
+                      <th className="px-4 py-2.5">Group</th>
+                      <th className="px-4 py-2.5 text-right">Debit Balance (₹)</th>
+                      <th className="px-4 py-2.5 text-right">Credit Balance (₹)</th>
                     </tr>
-                  ))}
-                  <tr className="bg-[#003F46] text-white font-extrabold">
-                    <td colSpan={3} className="px-4 py-3 text-right">GRAND TOTAL</td>
-                    <td className="px-4 py-3 text-right font-mono">{formatInr(reportsData.trialBalance?.totalDebit)}</td>
-                    <td className="px-4 py-3 text-right font-mono">{formatInr(reportsData.trialBalance?.totalCredit)}</td>
-                  </tr>
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {reportsData.trialBalance?.rows?.map((r: any) => (
+                      <tr key={r.code || r.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-2 font-mono text-slate-500">{r.code}</td>
+                        <td className="px-4 py-2 font-bold text-slate-800">{r.accountName || r.name}</td>
+                        <td className="px-4 py-2 text-slate-500">{r.groupName || r.group}</td>
+                        <td className="px-4 py-2 text-right font-mono font-bold text-emerald-700">{r.debit > 0 ? formatInr(r.debit) : '—'}</td>
+                        <td className="px-4 py-2 text-right font-mono font-bold text-rose-700">{r.credit > 0 ? formatInr(r.credit) : '—'}</td>
+                      </tr>
+                    ))}
+                    <tr className="bg-[#003F46] text-white font-extrabold">
+                      <td colSpan={3} className="px-4 py-3 text-right">GRAND TOTAL</td>
+                      <td className="px-4 py-3 text-right font-mono">{formatInr(reportsData.trialBalance?.totalDebit)}</td>
+                      <td className="px-4 py-3 text-right font-mono">{formatInr(reportsData.trialBalance?.totalCredit)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
@@ -2002,19 +2016,19 @@ export const AccountsGstPage: React.FC<{ initialSection?: AccountsSectionId }> =
             <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
               <h3 className="font-bold text-sm text-[#003F46] mb-3">Cost Centres &amp; Department Budgets</h3>
               {isAccountantOrOwner && (
-                <form onSubmit={handleCreateCostCentre} className="grid grid-cols-12 gap-2 mb-3">
+                <form onSubmit={handleCreateCostCentre} className="grid grid-cols-1 sm:grid-cols-12 gap-2 mb-3">
                   <input
                     type="text"
                     required
                     value={ccName}
                     onChange={(e) => setCcName(e.target.value)}
                     placeholder="Department / Cost Centre"
-                    className="col-span-5 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg"
+                    className="sm:col-span-5 px-2.5 py-2 sm:py-1.5 bg-slate-50 border border-slate-200 rounded-lg"
                   />
                   <select
                     value={ccType}
                     onChange={(e) => setCcType(e.target.value as any)}
-                    className="col-span-3 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold"
+                    className="sm:col-span-3 px-2 py-2 sm:py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold"
                   >
                     <option value="COST_CENTRE">Cost Centre</option>
                     <option value="BUDGET">Budget</option>
@@ -2024,9 +2038,9 @@ export const AccountsGstPage: React.FC<{ initialSection?: AccountsSectionId }> =
                     value={ccAmount}
                     onChange={(e) => setCcAmount(e.target.value)}
                     placeholder="Budget ₹"
-                    className="col-span-2 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg"
+                    className="sm:col-span-2 px-2 py-2 sm:py-1.5 bg-slate-50 border border-slate-200 rounded-lg"
                   />
-                  <button type="submit" className="col-span-2 bg-[#008F91] text-white rounded-lg font-bold cursor-pointer">
+                  <button type="submit" className="sm:col-span-2 py-2 sm:py-1.5 bg-[#008F91] text-white rounded-lg font-bold cursor-pointer">
                     Add
                   </button>
                 </form>

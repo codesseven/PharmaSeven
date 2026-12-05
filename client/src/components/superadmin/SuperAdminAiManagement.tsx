@@ -313,7 +313,7 @@ export const SuperAdminAiManagement: React.FC<SuperAdminAiManagementProps> = ({ 
       {/* 1. ANALYTICS & TENANT USAGE */}
       {subTab === 'overview' && (
         <div className="space-y-5">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white p-4 rounded-2xl border border-slate-200">
               <div className="text-[11px] font-bold text-slate-500 flex items-center justify-between">
                 <span>Total Tokens Used</span>
@@ -574,7 +574,7 @@ export const SuperAdminAiManagement: React.FC<SuperAdminAiManagementProps> = ({ 
               placeholder="Document Title (e.g. GSTR-1 Export Guide)"
               className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
             />
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <select
                 value={docModule}
                 onChange={(e) => setDocModule(e.target.value)}
@@ -732,12 +732,12 @@ export const SuperAdminAiManagement: React.FC<SuperAdminAiManagementProps> = ({ 
 
           {editingTicket && (
             <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
-              <form onSubmit={handleUpdateTicket} className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-3 shadow-2xl">
+              <form onSubmit={handleUpdateTicket} className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-3 shadow-2xl max-h-[92dvh] overflow-y-auto modal-responsive-panel">
                 <h4 className="font-black text-sm text-[#003F46]">
                   Resolve {editingTicket.ticketNumber}: {editingTicket.subject}
                 </h4>
                 <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl">{editingTicket.issueDescription}</p>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <select
                     value={ticketStatus}
                     onChange={(e) => setTicketStatus(e.target.value)}

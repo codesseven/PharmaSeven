@@ -437,7 +437,7 @@ export const DoctorPortal: React.FC<DoctorPortalProps> = ({ onNavigate, initialT
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Age *</label>
                   <input
@@ -487,7 +487,7 @@ export const DoctorPortal: React.FC<DoctorPortalProps> = ({ onNavigate, initialT
             </div>
 
             {/* Vitals Strip */}
-            <div className="pt-2 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <div className="p-2.5 bg-slate-50 border border-slate-100 rounded-xl">
                 <span className="text-[10px] text-slate-400 font-bold uppercase">Blood Pressure</span>
                 <input
@@ -715,45 +715,47 @@ export const DoctorPortal: React.FC<DoctorPortalProps> = ({ onNavigate, initialT
             </div>
           </div>
 
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-              <tr>
-                <th className="p-3.5">Patient Name</th>
-                <th className="p-3.5">Contact Number</th>
-                <th className="p-3.5">Clinical Allergies</th>
-                <th className="p-3.5">Medical History Notes</th>
-                <th className="p-3.5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {patients
-                .filter(p => !searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase()) || (p.phone && p.phone.includes(searchQuery)))
-                .map((pt, idx) => (
-                  <tr key={pt.id || idx} className="hover:bg-slate-50/70">
-                    <td className="p-3.5 font-bold text-slate-900">{pt.name}</td>
-                    <td className="p-3.5 font-mono text-slate-600">{pt.phone || 'N/A'}</td>
-                    <td className="p-3.5">
-                      {pt.allergies ? (
-                        <span className="px-2.5 py-0.5 bg-rose-100 text-rose-800 rounded-full text-[10px] font-bold">
-                          ⚠️ {pt.allergies}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">No known allergies</span>
-                      )}
-                    </td>
-                    <td className="p-3.5 text-slate-600">{pt.notes || 'Routine consultation history'}</td>
-                    <td className="p-3.5 text-right">
-                      <button
-                        onClick={() => handleSelectPatient(pt)}
-                        className="px-3 py-1 bg-[#008F91] hover:bg-[#007577] text-white rounded-lg text-xs font-bold transition-colors"
-                      >
-                        New Rx
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
+          <div className="overflow-x-auto w-full">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                <tr>
+                  <th className="p-3.5">Patient Name</th>
+                  <th className="p-3.5">Contact Number</th>
+                  <th className="p-3.5">Clinical Allergies</th>
+                  <th className="p-3.5">Medical History Notes</th>
+                  <th className="p-3.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {patients
+                  .filter(p => !searchQuery || p.name.toLowerCase().includes(searchQuery.toLowerCase()) || (p.phone && p.phone.includes(searchQuery)))
+                  .map((pt, idx) => (
+                    <tr key={pt.id || idx} className="hover:bg-slate-50/70">
+                      <td className="p-3.5 font-bold text-slate-900">{pt.name}</td>
+                      <td className="p-3.5 font-mono text-slate-600">{pt.phone || 'N/A'}</td>
+                      <td className="p-3.5">
+                        {pt.allergies ? (
+                          <span className="px-2.5 py-0.5 bg-rose-100 text-rose-800 rounded-full text-[10px] font-bold">
+                            ⚠️ {pt.allergies}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">No known allergies</span>
+                        )}
+                      </td>
+                      <td className="p-3.5 text-slate-600">{pt.notes || 'Routine consultation history'}</td>
+                      <td className="p-3.5 text-right">
+                        <button
+                          onClick={() => handleSelectPatient(pt)}
+                          className="px-3 py-1 bg-[#008F91] hover:bg-[#007577] text-white rounded-lg text-xs font-bold transition-colors"
+                        >
+                          New Rx
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -768,56 +770,58 @@ export const DoctorPortal: React.FC<DoctorPortalProps> = ({ onNavigate, initialT
             <span className="text-xs text-teal-800 font-bold font-mono">Total {prescriptions.length} Records</span>
           </div>
 
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-              <tr>
-                <th className="p-3.5">Rx Reference</th>
-                <th className="p-3.5">Patient Details</th>
-                <th className="p-3.5">Diagnosis</th>
-                <th className="p-3.5">Prescribed Medicines</th>
-                <th className="p-3.5">Dispensation Status</th>
-                <th className="p-3.5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {prescriptions.map((rx: any) => {
-                const meds = Array.isArray(rx.medicinesJson) ? rx.medicinesJson : [];
-                return (
-                  <tr key={rx.id} className="hover:bg-slate-50/70">
-                    <td className="p-3.5 font-mono font-bold text-teal-900">
-                      {rx.id ? `RX-2026-${rx.id.slice(0, 4)}` : 'RX-2026-9912'}
-                    </td>
-                    <td className="p-3.5">
-                      <div className="font-bold text-slate-900">{rx.patientName}</div>
-                      <div className="text-[11px] text-slate-500">{rx.patientAge ? `${rx.patientAge} Yrs` : 'Adult'}</div>
-                    </td>
-                    <td className="p-3.5 font-semibold text-slate-800">{rx.diagnosis || 'General Consultation'}</td>
-                    <td className="p-3.5">
-                      <div className="font-medium text-slate-700">{meds.length} Medicines</div>
-                      <div className="text-[10px] text-slate-500">
-                        {meds.slice(0, 2).map((m: any) => m.name).join(', ')}
-                        {meds.length > 2 && '...'}
-                      </div>
-                    </td>
-                    <td className="p-3.5">
-                      <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[10px] font-bold">
-                        Digitally Signed
-                      </span>
-                    </td>
-                    <td className="p-3.5 text-right">
-                      <button
-                        onClick={() => setSelectedRxForPrint(rx)}
-                        className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition-colors inline-flex items-center gap-1"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        <span>Print</span>
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div className="overflow-x-auto w-full">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                <tr>
+                  <th className="p-3.5">Rx Reference</th>
+                  <th className="p-3.5">Patient Details</th>
+                  <th className="p-3.5">Diagnosis</th>
+                  <th className="p-3.5">Prescribed Medicines</th>
+                  <th className="p-3.5">Dispensation Status</th>
+                  <th className="p-3.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {prescriptions.map((rx: any) => {
+                  const meds = Array.isArray(rx.medicinesJson) ? rx.medicinesJson : [];
+                  return (
+                    <tr key={rx.id} className="hover:bg-slate-50/70">
+                      <td className="p-3.5 font-mono font-bold text-teal-900">
+                        {rx.id ? `RX-2026-${rx.id.slice(0, 4)}` : 'RX-2026-9912'}
+                      </td>
+                      <td className="p-3.5">
+                        <div className="font-bold text-slate-900">{rx.patientName}</div>
+                        <div className="text-[11px] text-slate-500">{rx.patientAge ? `${rx.patientAge} Yrs` : 'Adult'}</div>
+                      </td>
+                      <td className="p-3.5 font-semibold text-slate-800">{rx.diagnosis || 'General Consultation'}</td>
+                      <td className="p-3.5">
+                        <div className="font-medium text-slate-700">{meds.length} Medicines</div>
+                        <div className="text-[10px] text-slate-500">
+                          {meds.slice(0, 2).map((m: any) => m.name).join(', ')}
+                          {meds.length > 2 && '...'}
+                        </div>
+                      </td>
+                      <td className="p-3.5">
+                        <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[10px] font-bold">
+                          Digitally Signed
+                        </span>
+                      </td>
+                      <td className="p-3.5 text-right">
+                        <button
+                          onClick={() => setSelectedRxForPrint(rx)}
+                          className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition-colors inline-flex items-center gap-1"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>Print</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -866,7 +870,7 @@ export const DoctorPortal: React.FC<DoctorPortalProps> = ({ onNavigate, initialT
               </div>
 
               {/* Patient Bar */}
-              <div className="bg-slate-50 p-3 rounded-lg grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+              <div className="bg-slate-50 p-3 rounded-lg grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                 <div>
                   <span className="text-slate-400 text-[10px] font-bold uppercase">Patient Name</span>
                   <div className="font-bold text-slate-900">{selectedRxForPrint.patientName}</div>
@@ -896,31 +900,33 @@ export const DoctorPortal: React.FC<DoctorPortalProps> = ({ onNavigate, initialT
               {/* Rx Symbol & Medication Table */}
               <div>
                 <div className="text-2xl font-black text-[#003F46] font-serif mb-2">℞</div>
-                <table className="w-full text-left text-xs border border-slate-200">
-                  <thead className="bg-slate-100 font-bold text-slate-700">
-                    <tr>
-                      <th className="p-2 border-b">#</th>
-                      <th className="p-2 border-b">Medicine Name &amp; Composition</th>
-                      <th className="p-2 border-b">Dosage &amp; Frequency</th>
-                      <th className="p-2 border-b">Duration</th>
-                      <th className="p-2 border-b">Instructions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {(Array.isArray(selectedRxForPrint.medicines) ? selectedRxForPrint.medicines : (Array.isArray(selectedRxForPrint.medicinesJson) ? selectedRxForPrint.medicinesJson : [])).map((m: any, idx: number) => (
-                      <tr key={idx}>
-                        <td className="p-2 font-bold">{idx + 1}</td>
-                        <td className="p-2">
-                          <div className="font-bold text-slate-900">{m.name}</div>
-                          <div className="text-[10px] text-teal-800">{m.generic}</div>
-                        </td>
-                        <td className="p-2 font-semibold">{m.dosage || '1 Tab'} • {m.frequency || 'BD'}</td>
-                        <td className="p-2 font-semibold">{m.duration || '5 Days'}</td>
-                        <td className="p-2 text-slate-600">{m.instructions || 'After Food'}</td>
+                <div className="overflow-x-auto w-full">
+                  <table className="w-full text-left text-xs border border-slate-200">
+                    <thead className="bg-slate-100 font-bold text-slate-700">
+                      <tr>
+                        <th className="p-2 border-b">#</th>
+                        <th className="p-2 border-b">Medicine Name &amp; Composition</th>
+                        <th className="p-2 border-b">Dosage &amp; Frequency</th>
+                        <th className="p-2 border-b">Duration</th>
+                        <th className="p-2 border-b">Instructions</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {(Array.isArray(selectedRxForPrint.medicines) ? selectedRxForPrint.medicines : (Array.isArray(selectedRxForPrint.medicinesJson) ? selectedRxForPrint.medicinesJson : [])).map((m: any, idx: number) => (
+                        <tr key={idx}>
+                          <td className="p-2 font-bold">{idx + 1}</td>
+                          <td className="p-2">
+                            <div className="font-bold text-slate-900">{m.name}</div>
+                            <div className="text-[10px] text-teal-800">{m.generic}</div>
+                          </td>
+                          <td className="p-2 font-semibold">{m.dosage || '1 Tab'} • {m.frequency || 'BD'}</td>
+                          <td className="p-2 font-semibold">{m.duration || '5 Days'}</td>
+                          <td className="p-2 text-slate-600">{m.instructions || 'After Food'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
               {/* Advice */}

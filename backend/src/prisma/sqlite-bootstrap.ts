@@ -2,10 +2,24 @@
 // Works 100% standalone inside Electron (Node 24 built-in node:sqlite) without PostgreSQL or Prisma CLI.
 
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
+import * as zlib from 'zlib';
 import * as crypto from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { DatabaseSync } from 'node:sqlite';
+
+const PH7_BACKUP_MAGIC = Buffer.from('PH7BAK01', 'ascii');
+const PH7_DEFAULT_ROOT_SECRET = 'CODESSEVEN::PHARMA_SEVEN::PROPRIETARY_ATOMIC_BACKUP_MASTER_KEY::V1';
+
+function getPh7BackupKeys(salt: Buffer) {
+  const envSecret = String(process.env.PHARMASEVEN_BACKUP_SECRET || process.env.PHARMASEVEN_LICENSE_MASTER_SECRET || '').trim();
+  const base = envSecret ? `${PH7_DEFAULT_ROOT_SECRET}::${envSecret}` : PH7_DEFAULT_ROOT_SECRET;
+  const master = Buffer.from(base, 'utf8');
+  const encKey = Buffer.from(crypto.hkdfSync('sha256', master, salt, Buffer.from('PH7BAK01:AES256GCM'), 32));
+  const hmacKey = Buffer.from(crypto.hkdfSync('sha256', master, salt, Buffer.from('PH7BAK01:HMACSHA256'), 32));
+  return { encKey, hmacKey };
+}
 
 export function resolveDesktopDataRoot(): string {
   if (process.env.PHARMA_DATA_DIR && process.env.PHARMA_DATA_DIR.trim()) {
@@ -68,51 +82,123 @@ export function sha256File(filePath: string): string {
 
 export function verifySqliteBackupFile(backupFilePath: string): {
   valid: boolean;
+  encrypted?: boolean;
+  format?: string;
   tableCount: number;
   sha256: string;
   sizeBytes: number;
+  plainSizeBytes?: number;
   error?: string;
 } {
+  let tmpPlain = '';
   try {
-    if (!fs.existsSync(backupFilePath)) {
+    const clean = path.resolve(String(backupFilePath || ''));
+    if (!fs.existsSync(clean)) {
       return { valid: false, tableCount: 0, sha256: '', sizeBytes: 0, error: 'Backup file does not exist' };
     }
-    const stat = fs.statSync(backupFilePath);
-    const db = new DatabaseSync(backupFilePath, { readOnly: true });
+    if (!clean.toLowerCase().endsWith('.ph7bak')) {
+      return {
+        valid: false,
+        encrypted: false,
+        tableCount: 0,
+        sha256: '',
+        sizeBytes: fs.statSync(clean).size,
+        error: 'UNSUPPORTED_BACKUP_FORMAT: Only proprietary PHARMA SEVEN (.ph7bak) encrypted backups are accepted.'
+      };
+    }
+
+    const raw = fs.readFileSync(clean);
+    const fileSha = crypto.createHash('sha256').update(raw).digest('hex');
+
+    const shaSidecar = `${clean}.sha256`;
+    if (fs.existsSync(shaSidecar)) {
+      const expected = fs.readFileSync(shaSidecar, 'utf8').trim().split(/\s+/)[0];
+      if (expected && expected.toLowerCase() !== fileSha.toLowerCase()) {
+        return {
+          valid: false,
+          encrypted: true,
+          tableCount: 0,
+          sha256: fileSha,
+          sizeBytes: raw.length,
+          error: 'Sidecar SHA-256 checksum mismatch (file modified or corrupted)'
+        };
+      }
+    }
+
+    if (raw.length < 96 || !raw.subarray(0, 8).equals(PH7_BACKUP_MAGIC)) {
+      return {
+        valid: false,
+        encrypted: false,
+        tableCount: 0,
+        sha256: fileSha,
+        sizeBytes: raw.length,
+        error: 'INVALID_PH7_SIGNATURE: File is not a genuine PHARMA SEVEN (.ph7bak) encrypted backup.'
+      };
+    }
+
+    const hdrLen = raw.readUInt32BE(8);
+    const hdrEnd = 12 + hdrLen;
+    if (hdrLen < 2 || hdrEnd + 16 + 12 + 16 + 32 > raw.length) {
+      return { valid: false, encrypted: true, tableCount: 0, sha256: fileSha, sizeBytes: raw.length, error: 'Corrupt backup container header.' };
+    }
+
+    const header = JSON.parse(raw.subarray(12, hdrEnd).toString('utf8'));
+    if (header?.vendor !== 'CODESSEVEN' || !String(header?.format || '').startsWith('PHARMA_SEVEN')) {
+      return { valid: false, encrypted: true, tableCount: 0, sha256: fileSha, sizeBytes: raw.length, error: 'Unauthorized backup vendor metadata.' };
+    }
+
+    const salt = raw.subarray(hdrEnd, hdrEnd + 16);
+    const iv = raw.subarray(hdrEnd + 16, hdrEnd + 28);
+    const authTag = raw.subarray(hdrEnd + 28, hdrEnd + 44);
+    const macOffset = raw.length - 32;
+    const ciphertext = raw.subarray(hdrEnd + 44, macOffset);
+    const givenHmac = raw.subarray(macOffset);
+    const bodyWithoutMac = raw.subarray(0, macOffset);
+
+    const { encKey, hmacKey } = getPh7BackupKeys(salt);
+    const expectedHmac = crypto.createHmac('sha256', hmacKey).update(bodyWithoutMac).digest();
+    if (!crypto.timingSafeEqual(givenHmac, expectedHmac)) {
+      return { valid: false, encrypted: true, tableCount: 0, sha256: fileSha, sizeBytes: raw.length, error: 'TAMPER_DETECTED: PHARMA SEVEN HMAC signature check failed.' };
+    }
+
+    const decipher = crypto.createDecipheriv('aes-256-gcm', encKey, iv);
+    decipher.setAuthTag(authTag);
+    const compressed = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    const plainBytes = zlib.gunzipSync(compressed);
+
+    const actualPlainSha = crypto.createHash('sha256').update(plainBytes).digest('hex');
+    if (header.plainSha256 && actualPlainSha !== header.plainSha256) {
+      return { valid: false, encrypted: true, tableCount: 0, sha256: fileSha, sizeBytes: raw.length, error: 'Decrypted payload SHA-256 mismatch.' };
+    }
+
+    tmpPlain = path.join(os.tmpdir(), `ph7_be_vrf_${process.pid}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.db`);
+    fs.writeFileSync(tmpPlain, plainBytes);
+    const db = new DatabaseSync(tmpPlain, { readOnly: true });
     try {
       const check = db.prepare('PRAGMA integrity_check;').get() as { integrity_check?: string };
       const tables = db
         .prepare("SELECT COUNT(*) as c FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
         .get() as { c: number };
-      const ok = check?.integrity_check === 'ok' && (tables?.c || 0) >= 10;
-      const hash = sha256File(backupFilePath);
-
-      const shaSidecar = `${backupFilePath}.sha256`;
-      if (fs.existsSync(shaSidecar)) {
-        const expected = fs.readFileSync(shaSidecar, 'utf8').trim().split(/\s+/)[0];
-        if (expected && expected.toLowerCase() !== hash.toLowerCase()) {
-          return {
-            valid: false,
-            tableCount: tables?.c || 0,
-            sha256: hash,
-            sizeBytes: stat.size,
-            error: 'SHA-256 checksum mismatch (file modified or corrupted)'
-          };
-        }
-      }
-
+      const ok = check?.integrity_check === 'ok' && (tables?.c || 0) >= 1;
       return {
         valid: ok,
+        encrypted: true,
+        format: header.format,
         tableCount: tables?.c || 0,
-        sha256: hash,
-        sizeBytes: stat.size,
+        sha256: fileSha,
+        sizeBytes: raw.length,
+        plainSizeBytes: plainBytes.length,
         error: ok ? undefined : `Integrity check failed: ${JSON.stringify(check)}`
       };
     } finally {
       db.close();
     }
   } catch (err: any) {
-    return { valid: false, tableCount: 0, sha256: '', sizeBytes: 0, error: err?.message || 'Unknown error' };
+    return { valid: false, encrypted: true, tableCount: 0, sha256: '', sizeBytes: 0, error: err?.message || 'Backup verification failed' };
+  } finally {
+    if (tmpPlain && fs.existsSync(tmpPlain)) {
+      try { fs.unlinkSync(tmpPlain); } catch {}
+    }
   }
 }
 
@@ -120,41 +206,98 @@ export function createSqliteAtomicBackup(
   sourceDbPath: string,
   backupDir: string,
   tag = 'AUTO'
-): { filePath: string; fileName: string; sizeBytes: number; sha256: string; createdAt: string } {
+): { filePath: string; fileName: string; sizeBytes: number; plainSizeBytes: number; sha256: string; createdAt: string; format: string; encrypted: boolean } {
   if (!fs.existsSync(backupDir)) {
     fs.mkdirSync(backupDir, { recursive: true });
   }
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const fileName = `PharmaSeven_${tag}_${stamp}.db`;
+  const fileName = `PharmaSeven_${tag}_${stamp}.ph7bak`;
   const targetPath = path.join(backupDir, fileName);
+  const tmpSnap = path.join(os.tmpdir(), `ph7_be_snap_${process.pid}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.db`);
 
-  const db = new DatabaseSync(sourceDbPath);
+  let plainBytes: Buffer;
+  let tableCount = 0;
   try {
-    db.exec('PRAGMA busy_timeout = 8000;');
+    const db = new DatabaseSync(sourceDbPath);
     try {
-      db.exec('PRAGMA wal_checkpoint(PASSIVE);');
-    } catch {
-      // Ignore if journal mode is DELETE
+      db.exec('PRAGMA busy_timeout = 8000;');
+      try {
+        db.exec('PRAGMA wal_checkpoint(PASSIVE);');
+      } catch {
+        // Ignore if journal mode is DELETE
+      }
+      db.exec(`VACUUM INTO '${tmpSnap.replace(/'/g, "''")}';`);
+    } finally {
+      db.close();
     }
-    const escapedTarget = targetPath.replace(/'/g, "''");
-    db.exec(`VACUUM INTO '${escapedTarget}';`);
+
+    const vDb = new DatabaseSync(tmpSnap, { readOnly: true });
+    try {
+      const check = vDb.prepare('PRAGMA integrity_check;').get() as { integrity_check?: string };
+      if (check?.integrity_check !== 'ok') {
+        throw new Error(`Source snapshot failed PRAGMA integrity_check: ${check?.integrity_check}`);
+      }
+      const tables = vDb.prepare("SELECT COUNT(*) as c FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").get() as { c: number };
+      tableCount = Number(tables?.c || 0);
+    } finally {
+      vDb.close();
+    }
+    plainBytes = fs.readFileSync(tmpSnap);
   } finally {
-    db.close();
+    if (fs.existsSync(tmpSnap)) {
+      try { fs.unlinkSync(tmpSnap); } catch {}
+    }
   }
 
+  const plainSha256 = crypto.createHash('sha256').update(plainBytes).digest('hex');
+  const compressed = zlib.gzipSync(plainBytes, { level: 9 });
+  const salt = crypto.randomBytes(16);
+  const iv = crypto.randomBytes(12);
+  const { encKey, hmacKey } = getPh7BackupKeys(salt);
+
+  const cipher = crypto.createCipheriv('aes-256-gcm', encKey, iv);
+  const ciphertext = Buffer.concat([cipher.update(compressed), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+
+  const createdAt = new Date().toISOString();
+  const headerObj = {
+    format: 'PHARMA_SEVEN_SECURE_BACKUP_V1',
+    vendor: 'CODESSEVEN',
+    tag,
+    createdAt,
+    tableCount,
+    plainSizeBytes: plainBytes.length,
+    plainSha256,
+    cipher: 'aes-256-gcm',
+    compression: 'gzip'
+  };
+  const headerBuf = Buffer.from(JSON.stringify(headerObj), 'utf8');
+  const lenBuf = Buffer.alloc(4);
+  lenBuf.writeUInt32BE(headerBuf.length, 0);
+
+  const bodyWithoutMac = Buffer.concat([PH7_BACKUP_MAGIC, lenBuf, headerBuf, salt, iv, authTag, ciphertext]);
+  const hmac = crypto.createHmac('sha256', hmacKey).update(bodyWithoutMac).digest();
+  const finalPacket = Buffer.concat([bodyWithoutMac, hmac]);
+
+  fs.writeFileSync(targetPath, finalPacket);
   const verify = verifySqliteBackupFile(targetPath);
   if (!verify.valid) {
-    throw new Error(`Backup verification failed immediately after creation: ${verify.error}`);
+    try { if (fs.existsSync(targetPath)) fs.unlinkSync(targetPath); } catch {}
+    throw new Error(`Encrypted backup verification failed immediately after creation: ${verify.error}`);
   }
 
   fs.writeFileSync(`${targetPath}.sha256`, `${verify.sha256}  ${fileName}\n`, 'utf8');
   const meta = {
     fileName,
     tag,
-    createdAt: new Date().toISOString(),
+    format: headerObj.format,
+    encrypted: true,
+    createdAt,
     sizeBytes: verify.sizeBytes,
+    plainSizeBytes: plainBytes.length,
     tableCount: verify.tableCount,
     sha256: verify.sha256,
+    plainSha256,
     integrity: 'VERIFIED_OK'
   };
   fs.writeFileSync(`${targetPath}.meta.json`, JSON.stringify(meta, null, 2), 'utf8');
@@ -177,8 +320,11 @@ export function createSqliteAtomicBackup(
     filePath: targetPath,
     fileName,
     sizeBytes: verify.sizeBytes,
+    plainSizeBytes: plainBytes.length,
     sha256: verify.sha256,
-    createdAt: meta.createdAt
+    createdAt,
+    format: headerObj.format,
+    encrypted: true
   };
 }
 

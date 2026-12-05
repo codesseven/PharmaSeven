@@ -737,7 +737,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
 
       {/* Floating Selection Bar for Quick Print ("mala vatan to data kadhata ala pahijen") */}
       {selectedCount > 0 && (
-        <div className="fixed bottom-6 right-6 z-40 bg-[#003F46] text-white px-5 py-3 rounded-2xl shadow-2xl border border-teal-500/40 flex items-center gap-4 animate-in slide-in-from-bottom duration-200 no-print">
+        <div className="fixed bottom-20 lg:bottom-6 right-3 sm:right-6 left-3 sm:left-auto max-w-[calc(100vw-1.5rem)] z-40 bg-[#003F46] text-white px-4 sm:px-5 py-3 rounded-2xl shadow-2xl border border-teal-500/40 flex flex-wrap items-center justify-between gap-3 animate-in slide-in-from-bottom duration-200 no-print">
           <div className="flex items-center gap-2">
             <CheckSquare className="w-4 h-4 text-teal-300" />
             <span className="text-xs font-bold font-mono">
@@ -812,7 +812,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="border border-slate-200 rounded-xl overflow-hidden text-xs">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto text-xs">
                 <table className="w-full text-left">
                   <thead className="bg-slate-100 font-bold uppercase text-[10px] text-slate-700">
                     <tr>
@@ -873,7 +873,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
           {subTab === 'b2b-sales' && (
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
               <h3 className="font-black text-sm text-[#003F46]">B2B Wholesale Commercial Sales Register</h3>
-              <div className="border border-slate-200 rounded-xl overflow-hidden text-xs">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto text-xs">
                 <table className="w-full text-left">
                   <thead className="bg-slate-100 font-bold uppercase text-[10px] text-slate-700">
                     <tr>
@@ -1062,7 +1062,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
           {subTab === 'drug-recalls' && (
             <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
               <h3 className="font-black text-sm text-[#003F46]">National Drug Recall Action Taken Register</h3>
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-slate-600 font-bold uppercase text-[10px]">
                     <tr>
@@ -1148,7 +1148,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
           {subTab === 'profit-loss' && (
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
               <h3 className="font-black text-sm text-[#003F46]">Audited Statement of Profit &amp; Loss ({financialYear})</h3>
-              <div className="border border-slate-200 rounded-xl overflow-hidden text-xs">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto text-xs">
                 <table className="w-full text-left">
                   <thead className="bg-slate-100 font-bold uppercase text-[10px] text-slate-700">
                     <tr><th className="py-2.5 px-3">Revenue / Expenditure Head</th><th className="py-2.5 px-3 text-right">Amount (₹)</th></tr>
@@ -1200,7 +1200,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
           {subTab === 'trial-balance' && (
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
               <h3 className="font-black text-sm text-[#003F46]">Audited Trial Balance ({financialYear})</h3>
-              <div className="border border-slate-200 rounded-xl overflow-hidden text-xs">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto text-xs">
                 <table className="w-full text-left">
                   <thead className="bg-slate-100 font-bold uppercase text-[10px] text-slate-700">
                     <tr><th className="py-2 px-3">Account Head</th><th className="py-2 px-3 text-right">Debit Balance (₹)</th><th className="py-2 px-3 text-right">Credit Balance (₹)</th></tr>
@@ -1244,7 +1244,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
           {subTab === 'depreciation' && (
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
               <h3 className="font-black text-sm text-[#003F46]">Fixed Assets Depreciation Schedule ({financialYear})</h3>
-              <div className="border border-slate-200 rounded-xl overflow-hidden text-xs">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto text-xs">
                 <table className="w-full text-left">
                   <thead className="bg-slate-100 font-bold uppercase text-[10px] text-slate-700">
                     <tr>
@@ -1320,7 +1320,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
                 </button>
               </div>
 
-              <div className="border border-slate-200 rounded-xl overflow-hidden text-xs">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto text-xs">
                 <table className="w-full text-left">
                   <thead className="bg-slate-100 font-bold uppercase text-[10px] text-slate-700">
                     <tr>
@@ -1383,7 +1383,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
           {subTab === 'schedule-x' && (
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
               <h3 className="font-black text-sm text-[#003F46]">Schedule X &amp; NDPS Controlled Drugs Daily Register</h3>
-              <div className="border border-slate-200 rounded-xl overflow-hidden text-xs">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto text-xs">
                 <table className="w-full text-left">
                   <thead className="bg-slate-100 font-bold uppercase text-[10px] text-slate-700">
                     <tr>
@@ -1421,7 +1421,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
           {subTab === 'expired-quarantine' && (
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
               <h3 className="font-black text-sm text-[#003F46]">Expired &amp; Contaminated Goods Disposal Register</h3>
-              <div className="border border-slate-200 rounded-xl overflow-hidden text-xs">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto text-xs">
                 <table className="w-full text-left">
                   <thead className="bg-slate-100 font-bold uppercase text-[10px] text-slate-700">
                     <tr>
@@ -1494,7 +1494,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
                 <span className="font-mono font-black text-teal-900 text-base">₹{totalValuationAtCost.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
               </div>
 
-              <div className="border border-slate-200 rounded-xl overflow-hidden text-xs">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto text-xs">
                 <table className="w-full text-left">
                   <thead className="bg-slate-100 font-bold uppercase text-[10px] text-slate-700">
                     <tr>
@@ -1764,7 +1764,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
             </div>
 
             {/* Document Preview Sheet */}
-            <div className="flex-1 overflow-y-auto bg-slate-300/85 p-4 sm:p-8 flex justify-center modal-print-container">
+            <div className="flex-1 overflow-auto bg-slate-300/85 p-3 sm:p-8 flex justify-start sm:justify-center modal-print-container">
               <div
                 className={`bg-white shadow-2xl rounded-none text-slate-900 border border-slate-300 print:border-none print:shadow-none printable-area transition-all duration-150 relative ${
                   printPaperSize === 'thermal'
@@ -1788,7 +1788,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
                 {/* Letterhead */}
                 {letterheadMode !== 'plain' && (
                   <div className="border-b-2 border-[#003F46] pb-3 mb-4 relative z-10">
-                    <div className="flex justify-between items-start gap-4">
+                    <div className="flex flex-wrap justify-between items-start gap-3 sm:gap-4">
                       <div className="space-y-0.5">
                         <h1 className="text-xl font-black text-[#003F46] tracking-tight uppercase">
                           {businessName}
@@ -1817,7 +1817,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
                         </p>
                       </div>
 
-                      <div className="border border-slate-300 bg-slate-50 p-2.5 rounded-sm text-[10px] space-y-1 min-w-[210px] font-mono shrink-0">
+                      <div className="border border-slate-300 bg-slate-50 p-2.5 rounded-sm text-[10px] space-y-1 w-full sm:w-auto sm:min-w-[210px] font-mono shrink-0">
                         <div className="flex justify-between"><span className="text-slate-500 uppercase">Audit Ref:</span><strong className="text-slate-900">PS-{financialYear}-099</strong></div>
                         <div className="flex justify-between"><span className="text-slate-500 uppercase">Date:</span><strong className="text-slate-900">{new Date().toLocaleDateString('en-IN')}</strong></div>
                         <div className="flex justify-between"><span className="text-slate-500 uppercase">Period:</span><strong className="text-teal-900">{financialYear}</strong></div>
@@ -2001,7 +2001,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
                       <strong>Statutory Regulatory Declaration:</strong> Certified that the particulars furnished above represent a true, accurate and complete statement extracted directly from the live PharmaSeven Enterprise Distribution Depot database in accordance with the Drugs and Cosmetics Act, 1940 and GST Outward Supplies Rules. All pharmaceutical items conform to cold-chain compliance (2°C-8°C / 15°C-25°C) and licensed FEFO batch disbursement protocol.
                     </p>
 
-                    <div className="grid grid-cols-2 gap-8 pt-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-8 pt-4">
                       <div className="border border-slate-300 p-3 rounded-xs space-y-6">
                         <div className="flex justify-between items-center text-[10px]">
                           <span className="font-bold uppercase text-slate-700">Prepared &amp; Verified By:</span>

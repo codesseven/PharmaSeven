@@ -893,7 +893,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
     <div className="space-y-6">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-5 right-5 z-50 bg-[#003F46] text-white px-4 py-3 rounded-2xl shadow-2xl border border-teal-500/40 flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-300">
+        <div className="fixed top-5 right-5 z-50 bg-[#003F46] text-white px-4 py-3 rounded-2xl shadow-2xl border border-teal-500/40 flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-300 left-3 sm:left-auto max-w-[calc(100vw-1.5rem)] sm:max-w-md">
           <Sparkles className="w-5 h-5 text-[#FF8A00] animate-pulse" />
           <span className="text-xs font-bold">{toastMessage}</span>
         </div>
@@ -945,7 +945,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
 
 
       {/* KPI Ribbon */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Certified Vendors</span>
@@ -1032,7 +1032,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
 
         {/* Search & Mode Toggles */}
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative min-w-[220px]">
+          <div className="relative w-full sm:w-auto sm:min-w-[220px]">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               ref={searchInputRef}
@@ -1069,7 +1069,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
       {/* TAB 1: SUPPLIERS DIRECTORY                                    */}
       {/* ============================================================= */}
       {activeTab === 'suppliers' && viewMode === 'table' && (
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-xs">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[10px]">
               <tr>
@@ -1605,7 +1605,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
       {/* ============================================================= */}
       {isConnectModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full border border-slate-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
             <div className="px-5 py-4 bg-[#003F46] text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <LinkIcon className="w-5 h-5 text-[#16B8B0]" />
@@ -1687,7 +1687,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
       {/* ============================================================= */}
       {isOrderModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 overflow-y-auto">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-4xl w-full border border-slate-200 overflow-hidden my-4 animate-in fade-in">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-4xl w-full border border-slate-200 overflow-y-auto my-4 animate-in fade-in max-h-[92dvh] modal-responsive-panel">
             {/* Modal Header */}
             <div className="px-6 py-4 bg-[#003F46] text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -1835,7 +1835,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
               </div>
 
               {/* Order Items Table (RATES & SCHEMES 100% LOCKED) */}
-              <div className="border border-slate-200 rounded-2xl overflow-hidden">
+              <div className="border border-slate-200 rounded-2xl overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-100/70 border-b border-slate-200 text-slate-700 font-bold">
                     <tr>
@@ -2052,7 +2052,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
       {/* ============================================================= */}
       {isInvoiceModalOpen && selectedInvoiceOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-3xl w-full border border-slate-200 overflow-hidden my-4">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-3xl w-full border border-slate-200 overflow-y-auto my-4 max-h-[92dvh] modal-responsive-panel">
             <div className="px-6 py-4 bg-[#003F46] text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <FileText className="w-5 h-5 text-[#16B8B0]" />
@@ -2066,7 +2066,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
             </div>
 
             <div className="p-6 space-y-5 text-xs max-h-[80vh] overflow-y-auto font-sans">
-              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 grid grid-cols-2 gap-4">
+              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Supplier / Wholesale Distributor</span>
                   <strong className="text-sm font-black text-slate-900 block mt-0.5">{selectedInvoiceOrder.supplierName}</strong>
@@ -2088,7 +2088,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-2 text-center p-3 bg-teal-50/60 rounded-xl border border-teal-200">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-center p-3 bg-teal-50/60 rounded-xl border border-teal-200">
                 <div>
                   <span className="text-[10px] text-teal-800 font-bold block">Tax Invoice No</span>
                   <span className="font-mono font-black text-xs text-[#003F46]">{selectedInvoiceOrder.supplierInvoiceNumber}</span>
@@ -2111,7 +2111,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
                 </div>
               </div>
 
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-100 border-b border-slate-200 text-slate-700 font-bold">
                     <tr>
@@ -2145,7 +2145,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
               </div>
 
               <div className="flex justify-end">
-                <div className="w-64 space-y-1.5 p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs">
+                <div className="w-full sm:w-64 space-y-1.5 p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs">
                   <div className="flex justify-between text-slate-600">
                     <span>Taxable Amount:</span>
                     <span className="font-semibold">₹{selectedInvoiceOrder.taxableAmount.toFixed(2)}</span>
@@ -2192,7 +2192,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
       {/* ============================================================= */}
       {isInwardModalOpen && inwardOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-xl w-full border border-slate-200 overflow-hidden">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-xl w-full border border-slate-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
             <div className="px-6 py-4 bg-[#003F46] text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <PackageCheck className="w-5 h-5 text-emerald-400" />
@@ -2220,7 +2220,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
               </div>
 
               {/* Items Summary to Inward */}
-              <div className="border border-slate-200 rounded-xl overflow-hidden max-h-48 overflow-y-auto">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-48 overflow-y-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold">
                     <tr>
@@ -2292,7 +2292,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
       {/* ============================================================= */}
       {isPaymentModalOpen && paymentSupplier && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full border border-slate-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
             <div className="px-5 py-4 bg-[#003F46] text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <CreditCard className="w-5 h-5 text-[#FF8A00]" />
@@ -2324,7 +2324,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Payment Mode</label>
                   <select
@@ -2384,7 +2384,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
       {/* ADD SUPPLIER MODAL */}
       {isSupplierModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-y-auto max-h-[92dvh] modal-responsive-panel">
             <div className="bg-[#003F46] text-white px-5 py-3.5 flex items-center justify-between">
               <h3 className="text-sm font-bold">{editingSupplier ? 'Edit Supplier' : '+ Add New Supplier'}</h3>
               <button onClick={() => setIsSupplierModalOpen(false)} className="text-teal-200 hover:text-white cursor-pointer"><X className="w-4 h-4" /></button>
@@ -2424,7 +2424,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
                 <label className="block font-bold text-slate-700 mb-1">Supplier / Agency Name *</label>
                 <input required type="text" value={supplierFormData.name} onChange={(e) => setSupplierFormData({ ...supplierFormData, name: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Contact Person</label>
                   <input type="text" value={supplierFormData.contactPerson} onChange={(e) => setSupplierFormData({ ...supplierFormData, contactPerson: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
@@ -2434,7 +2434,7 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
                   <input type="text" value={supplierFormData.phone} onChange={(e) => setSupplierFormData({ ...supplierFormData, phone: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl" />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">GSTIN</label>
                   <input type="text" value={supplierFormData.gstin} onChange={(e) => setSupplierFormData({ ...supplierFormData, gstin: e.target.value })} className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono" />

@@ -9,6 +9,7 @@ files:
   - electron/main.cjs
   - electron/preload.cjs
   - electron/emergency-offline.cjs
+  - electron/backup-crypto.cjs
   - electron/build-assets/**/*
   - package.json
   - "!backend/**"

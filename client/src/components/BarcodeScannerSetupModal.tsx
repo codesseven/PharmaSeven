@@ -567,7 +567,7 @@ export const BarcodeScannerSetupModal: React.FC<BarcodeScannerSetupModalProps> =
                     <span className="text-[10px] text-slate-400 font-mono">{scanMetrics.timestamp}</span>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-4 gap-3 text-center">
                     <div className="p-2.5 bg-slate-800/80 rounded-xl border border-slate-700">
                       <span className="text-[10px] text-slate-400 uppercase font-semibold block">Scanned Code</span>
                       <span className="text-sm font-black text-amber-300 font-mono">{lastScannedCode}</span>
@@ -711,7 +711,7 @@ export const BarcodeScannerSetupModal: React.FC<BarcodeScannerSetupModalProps> =
                 <span className="text-xs font-bold text-slate-800 block">
                   1. Duplicate Scan Action (When same medicine is scanned again):
                 </span>
-                <div className="grid grid-cols-2 gap-3 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   <label
                     className={`p-3 rounded-xl border flex items-center gap-2.5 cursor-pointer transition-all ${
                       localConfig.duplicateAction === 'increment'
@@ -810,7 +810,7 @@ export const BarcodeScannerSetupModal: React.FC<BarcodeScannerSetupModalProps> =
                   </button>
                 </div>
 
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                   {[
                     { id: 'chime', label: 'Modern Chime (1800Hz)' },
                     { id: 'beep', label: 'Retail Beep (1200Hz)' },
@@ -864,7 +864,7 @@ export const BarcodeScannerSetupModal: React.FC<BarcodeScannerSetupModalProps> =
                 <h4 className="text-xs font-bold text-slate-800">
                   5. Hardware Scanner Gun Speed (Sensitivity):
                 </h4>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {[
                     { ms: 60, label: 'Wired Laser (60ms)', desc: 'USB Cable 1D Gun' },
                     { ms: 160, label: 'EVM EWLS-126 / 2D (160ms)', desc: 'Recommended: 2.4G Wireless & 2D QR' },

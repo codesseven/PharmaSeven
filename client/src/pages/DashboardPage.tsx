@@ -1,15 +1,30 @@
 // PHARMA SEVEN - Multi-Business SaaS ERP Executive Dashboard
 // A Product by CODESSEVEN | Theme: #008F91 Primary Teal, #003F46 Dark Teal
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import type { Invoice } from '../types';
-import { RetailPharmacyDashboard } from '../components/business-dashboards/RetailPharmacyDashboard';
-import { DistributorDashboard } from '../components/business-dashboards/DistributorDashboard';
-import { HospitalPharmacyDashboard } from '../components/business-dashboards/HospitalPharmacyDashboard';
-import { SuperStockistDashboard } from '../components/business-dashboards/SuperStockistDashboard';
-import { PharmaManufacturingDashboard } from '../components/business-dashboards/PharmaManufacturingDashboard';
-import { SurgicalStoreDashboard } from '../components/business-dashboards/SurgicalStoreDashboard';
-import { DoctorPortal } from '../components/business-dashboards/DoctorPortal';
+
+const RetailPharmacyDashboard = React.lazy(() =>
+  import('../components/business-dashboards/RetailPharmacyDashboard').then((m) => ({ default: m.RetailPharmacyDashboard }))
+);
+const DistributorDashboard = React.lazy(() =>
+  import('../components/business-dashboards/DistributorDashboard').then((m) => ({ default: m.DistributorDashboard }))
+);
+const HospitalPharmacyDashboard = React.lazy(() =>
+  import('../components/business-dashboards/HospitalPharmacyDashboard').then((m) => ({ default: m.HospitalPharmacyDashboard }))
+);
+const SuperStockistDashboard = React.lazy(() =>
+  import('../components/business-dashboards/SuperStockistDashboard').then((m) => ({ default: m.SuperStockistDashboard }))
+);
+const PharmaManufacturingDashboard = React.lazy(() =>
+  import('../components/business-dashboards/PharmaManufacturingDashboard').then((m) => ({ default: m.PharmaManufacturingDashboard }))
+);
+const SurgicalStoreDashboard = React.lazy(() =>
+  import('../components/business-dashboards/SurgicalStoreDashboard').then((m) => ({ default: m.SurgicalStoreDashboard }))
+);
+const DoctorPortal = React.lazy(() =>
+  import('../components/business-dashboards/DoctorPortal').then((m) => ({ default: m.DoctorPortal }))
+);
 
 interface DashboardPageProps {
   onNavigate: (tab: string) => void;
@@ -42,7 +57,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   }, [businessType]);
 
   return (
-    <div className="space-y-6">
+    <Suspense
+      fallback={
+        <div className="space-y-4 animate-pulse">
+          <div className="h-24 rounded-2xl bg-white border border-slate-200/80" />
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="h-28 rounded-2xl bg-white border border-slate-200/80" />
+            <div className="h-28 rounded-2xl bg-white border border-slate-200/80" />
+            <div className="h-28 rounded-2xl bg-white border border-slate-200/80" />
+            <div className="h-28 rounded-2xl bg-white border border-slate-200/80" />
+          </div>
+        </div>
+      }
+    >
+      <div className="space-y-6">
       {/* 1. Dedicated Wholesale Distributor ERP Dashboard */}
       {businessType === 'WHOLESALE_DISTRIBUTOR' && (
         <DistributorDashboard onNavigate={onNavigate} />
@@ -81,6 +109,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       {businessType === 'DOCTOR' && (
         <DoctorPortal onNavigate={onNavigate} />
       )}
-    </div>
+      </div>
+    </Suspense>
   );
 };

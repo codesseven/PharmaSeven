@@ -1413,7 +1413,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
                   </PieChart>
                 </ResponsiveContainer>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                 <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#008F91]"></span><span>Antibiotics (35%)</span></div>
                 <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#16B8B0]"></span><span>Cardiovascular (25%)</span></div>
                 <div className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-[#3984D6]"></span><span>Gastro (20%)</span></div>
@@ -2059,7 +2059,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
                           <span className="font-bold text-slate-700">Cash Discount (CD%):</span>
                           <span className="font-mono text-emerald-700 font-bold">-₹{cashDiscountAmount.toFixed(2)}</span>
                         </div>
-                        <div className="grid grid-cols-4 gap-1.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
                           {[0, 1, 2, 3].map(pct => (
                             <button
                               key={pct}
@@ -2141,7 +2141,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
                         <label className="block font-bold text-slate-700 text-xs">
                           Payment Mode <span className="text-[10px] font-normal text-slate-400">(F9 to cycle)</span>
                         </label>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           {[
                             { id: 'Cash', label: '💵 Cash (F9)' },
                             { id: 'UPI', label: '📱 UPI / QR' },
@@ -2358,7 +2358,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
               ))}
             </div>
 
-            <div className="relative w-64">
+            <div className="relative w-full sm:w-64">
               <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
               <input
                 type="text"
@@ -2828,7 +2828,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
                     </div>
 
                     {/* Action Buttons Grid */}
-                    <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                       <button
                         type="button"
                         onClick={() => openKhatabookModal(ret)}
@@ -2888,7 +2888,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
               <p className="text-xs text-slate-500">Price to Retailer (PTR), GST Rates &amp; Active Wholesale Schemes</p>
             </div>
 
-            <div className="relative w-64">
+            <div className="relative w-full sm:w-64">
               <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
               <input
                 type="text"
@@ -2982,7 +2982,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-200">
                     <div>
                       <span className="text-slate-400 block text-[10px]">Total Capacity</span>
                       <span className="font-bold text-slate-800">{wh.capacity || '10,000 Boxes'}</span>
@@ -3025,7 +3025,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
       {/* ========================================================================= */}
       {isBatchModalOpen && selectedProductForBatch && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <h3 className="text-base font-bold text-slate-900">{selectedProductForBatch.name}</h3>
@@ -3071,7 +3071,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
                 ))}
               </div>
 
-              <div className="grid grid-cols-3 gap-3 pt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Billed Qty</label>
                   <input
@@ -3137,7 +3137,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
       {/* ========================================================================= */}
       {isParkedModalOpen && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <PauseCircle className="w-5 h-5 text-amber-600" />
@@ -3220,7 +3220,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
               <button onClick={() => setSelectedOrder(null)} className="text-slate-400 hover:text-slate-700 text-lg cursor-pointer">✕</button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 text-xs bg-slate-50 p-3.5 rounded-xl">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-slate-50 p-3.5 rounded-xl">
               <div>
                 <span className="text-slate-500">Retailer Address:</span>
                 <p className="font-semibold text-slate-900">{selectedOrder.retailerAddress || 'Bengaluru, Karnataka'}</p>
@@ -3241,7 +3241,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
 
             <div>
               <h4 className="font-bold text-xs text-slate-900 mb-2">Order Line Items</h4>
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-100 text-slate-700 font-semibold">
                     <tr>
@@ -3396,7 +3396,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
                 </div>
 
                 {/* Buyer & Dispatch Particulars */}
-                <div className="grid grid-cols-2 gap-4 bg-slate-50 p-3 rounded-lg border border-slate-200">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-3 rounded-lg border border-slate-200">
                   <div>
                     <span className="text-[10px] font-bold uppercase text-slate-400 tracking-wider">Billed To (Chemist / Consignee):</span>
                     <h4 className="font-bold text-slate-900 text-xs mt-0.5">{activeTaxInvoiceOrder.retailerName}</h4>
@@ -3414,7 +3414,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
                 </div>
 
                 {/* Items Table */}
-                <div className="border border-slate-300 rounded overflow-hidden">
+                <div className="border border-slate-300 rounded overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300">
                       <tr>
@@ -3459,7 +3459,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
                 </div>
 
                 {/* Total Calculation & Settlement */}
-                <div className="grid grid-cols-2 gap-4 pt-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                   <div className="p-3 bg-slate-50 rounded border border-slate-200 text-[11px] space-y-1">
                     <span className="font-bold text-slate-800">RTGS / NEFT Settlement Bank Details:</span>
                     <p>Bank: <strong>HDFC Bank Ltd</strong> &bull; A/C: <strong>50200088991122</strong></p>
@@ -3516,7 +3516,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
                         Live Ledger Synced
                       </span>
                     </div>
-                    <div className="grid grid-cols-4 gap-2 text-center pt-0.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-center pt-0.5">
                       <div className="bg-white/80 p-1.5 rounded-lg border border-slate-200">
                         <span className="text-[10px] text-slate-500 block">Previous Balance</span>
                         <span className="font-mono font-bold text-slate-800 text-xs">
@@ -3649,7 +3649,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
       {/* ========================================================================= */}
       {isDispatchModalOpen && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <Truck className="w-5 h-5 text-blue-600" />
@@ -3715,7 +3715,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
       {/* ========================================================================= */}
       {isConnectModalOpen && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <UserCheck className="w-5 h-5 text-[#008F91]" />
@@ -3739,7 +3739,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Approved Credit Limit (₹)</label>
                   <input
@@ -3803,7 +3803,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
       {/* ========================================================================= */}
       {editingCatalogItem && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Edit PTR &amp; Scheme</h3>
@@ -4163,51 +4163,53 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
                       No past wholesale invoices recorded for this chemist yet. Generate a bill via the Wholesale POS counter to start transaction ledger.
                     </div>
                   ) : (
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px] sticky top-0">
-                        <tr>
-                          <th className="py-2.5 px-3">Order / Invoice #</th>
-                          <th className="py-2.5 px-3">Date</th>
-                          <th className="py-2.5 px-3 text-center">Items</th>
-                          <th className="py-2.5 px-3">Payment Terms</th>
-                          <th className="py-2.5 px-3 text-right">Invoice Total (₹)</th>
-                          <th className="py-2.5 px-3 text-center">Fulfillment</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 font-mono">
-                        {chemistHistoryData.orders.map((ord: any) => (
-                          <tr key={ord.id || ord.orderNumber} className="hover:bg-slate-50/80 transition-colors">
-                            <td className="py-2.5 px-3">
-                              <span className="font-bold text-slate-900 block">{ord.supplierInvoiceNumber || ord.invoiceNumber || ord.orderNumber}</span>
-                              <span className="text-[10px] text-slate-400">{ord.orderNumber}</span>
-                            </td>
-                            <td className="py-2.5 px-3 text-slate-600 font-sans">
-                              {(ord.orderDate || ord.invoiceDate || '').slice(0, 10)}
-                            </td>
-                            <td className="py-2.5 px-3 text-center font-bold font-sans">
-                              {ord.items?.length || 1} lines
-                            </td>
-                            <td className="py-2.5 px-3 font-sans text-slate-700">
-                              {ord.paymentTerms || 'Cash'}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-black text-slate-900">
-                              ₹{Number(ord.totalAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                            </td>
-                            <td className="py-2.5 px-3 text-center font-sans">
-                              <span
-                                className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                                  ord.status === 'GRN_VERIFIED' || ord.status === 'DELIVERED'
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                    : 'bg-blue-50 text-blue-700 border border-blue-200'
-                                }`}
-                              >
-                                {ord.status === 'GRN_VERIFIED' ? 'GRN Inwarded' : ord.status}
-                              </span>
-                            </td>
+                    <div className="overflow-x-auto w-full">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px] sticky top-0">
+                          <tr>
+                            <th className="py-2.5 px-3">Order / Invoice #</th>
+                            <th className="py-2.5 px-3">Date</th>
+                            <th className="py-2.5 px-3 text-center">Items</th>
+                            <th className="py-2.5 px-3">Payment Terms</th>
+                            <th className="py-2.5 px-3 text-right">Invoice Total (₹)</th>
+                            <th className="py-2.5 px-3 text-center">Fulfillment</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 font-mono">
+                          {chemistHistoryData.orders.map((ord: any) => (
+                            <tr key={ord.id || ord.orderNumber} className="hover:bg-slate-50/80 transition-colors">
+                              <td className="py-2.5 px-3">
+                                <span className="font-bold text-slate-900 block">{ord.supplierInvoiceNumber || ord.invoiceNumber || ord.orderNumber}</span>
+                                <span className="text-[10px] text-slate-400">{ord.orderNumber}</span>
+                              </td>
+                              <td className="py-2.5 px-3 text-slate-600 font-sans">
+                                {(ord.orderDate || ord.invoiceDate || '').slice(0, 10)}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-bold font-sans">
+                                {ord.items?.length || 1} lines
+                              </td>
+                              <td className="py-2.5 px-3 font-sans text-slate-700">
+                                {ord.paymentTerms || 'Cash'}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-black text-slate-900">
+                                ₹{Number(ord.totalAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-sans">
+                                <span
+                                  className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                                    ord.status === 'GRN_VERIFIED' || ord.status === 'DELIVERED'
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : 'bg-blue-50 text-blue-700 border border-blue-200'
+                                  }`}
+                                >
+                                  {ord.status === 'GRN_VERIFIED' ? 'GRN Inwarded' : ord.status}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   )}
                 </div>
               </div>
@@ -4255,7 +4257,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
       {/* ========================================================================= */}
       {approvalModalRequest && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <CheckCheck className="w-5 h-5 text-emerald-600" />
@@ -4630,7 +4632,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
       {/* ========================================================================= */}
       {isPaymentModalOpen && payingChemist && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2.5">
                 <div className="p-2.5 bg-rose-100 text-rose-700 rounded-2xl">
@@ -4695,7 +4697,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Payment Mode</label>
                   <select

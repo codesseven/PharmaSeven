@@ -2785,7 +2785,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
           {/* MODE 3: Walk-in Quick Inputs & Convert Option */}
           {customerMode === 'walkin' && !selectedCustomer && (
             <div className="space-y-2">
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div className="relative">
                   <User className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
@@ -3306,7 +3306,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
             </div>
 
             {/* Payment Method Selector */}
-            <div className="grid grid-cols-5 gap-1 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xs:grid-cols-3 sm:grid-cols-5 gap-1.5 pt-1">
               {(['Cash', 'UPI', 'Card', 'Credit', 'Split'] as const).map(mode => (
                 <button
                   key={mode}
@@ -3350,7 +3350,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                   <span>Split Payment Breakdown:</span>
                   <span className="text-teal-800 font-mono">Total: ₹{grandTotal}</span>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
                     <label className="text-[10px] text-slate-500 block">Cash Amount (₹)</label>
                     <input
@@ -3538,7 +3538,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
       {/* MODAL 1: Create New Customer */}
       {isNewCustomerModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-slate-200 overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full border border-slate-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
             <div className="px-5 py-3.5 bg-[#003F46] text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <UserPlus className="w-4 h-4 text-[#16B8B0]" />
@@ -3550,7 +3550,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
             </div>
 
             <form onSubmit={handleCreateNewCustomer} className="p-5 space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Patient Full Name *</label>
                   <input
@@ -3575,7 +3575,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Gender</label>
                   <select
@@ -3657,7 +3657,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
       {/* MODAL 2: Register Doctor */}
       {isAddDoctorModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
             <div className="px-5 py-3.5 bg-[#003F46] text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Stethoscope className="w-4 h-4 text-[#16B8B0]" />
@@ -3681,7 +3681,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Medical Reg # (Council)</label>
                   <input
@@ -3770,7 +3770,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
               {returnOriginalInvoice && (
                 <div className="space-y-4">
                   {/* Bill Details */}
-                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                     <div>
                       <span className="text-slate-400 block">Customer:</span>
                       <strong className="text-slate-800">{returnOriginalInvoice.customerName || 'Walk-in'}</strong>
@@ -3820,7 +3820,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                   </div>
 
                   {/* Return Reason & Stock Condition */}
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">Return Reason</label>
                       <select
@@ -4020,7 +4020,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
 
       {/* Floating Action Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 animate-in slide-in-from-bottom-3 duration-200">
+        <div className="fixed bottom-20 lg:bottom-6 right-3 sm:right-6 left-3 sm:left-auto z-50 max-w-[calc(100vw-1.5rem)] sm:max-w-md animate-in slide-in-from-bottom-3 duration-200">
           <div className={`px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2.5 text-xs font-bold border backdrop-blur-md ${
             toastMessage.type === 'success'
               ? 'bg-emerald-950/90 text-emerald-200 border-emerald-500/40 shadow-emerald-900/30'

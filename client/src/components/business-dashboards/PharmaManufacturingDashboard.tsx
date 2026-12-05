@@ -264,52 +264,54 @@ export const PharmaManufacturingDashboard: React.FC<PharmaManufacturingDashboard
           <span className="text-xs text-slate-500 font-mono">Live Shopfloor Feed</span>
         </div>
 
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-            <tr>
-              <th className="p-3.5">Batch Number</th>
-              <th className="p-3.5">Pharmaceutical Product</th>
-              <th className="p-3.5">Batch Size</th>
-              <th className="p-3.5">Mfg Date</th>
-              <th className="p-3.5">Expiry Date</th>
-              <th className="p-3.5">COA Number</th>
-              <th className="p-3.5">Schedule M Audit</th>
-              <th className="p-3.5 text-right">QC Release Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {batches.map((b: any) => (
-              <tr key={b.id} className="hover:bg-slate-50/70">
-                <td className="p-3.5 font-mono font-bold text-slate-900">{b.batchNumber}</td>
-                <td className="p-3.5 font-bold text-slate-900">{b.productName}</td>
-                <td className="p-3.5 font-mono font-semibold text-slate-700">{Number(b.plannedUnits).toLocaleString()} Tabs</td>
-                <td className="p-3.5 text-slate-600">{b.mfgDate}</td>
-                <td className="p-3.5 text-slate-600">{b.expiryDate}</td>
-                <td className="p-3.5 font-mono text-teal-700 font-semibold">{b.coaNumber}</td>
-                <td className="p-3.5">
-                  <span className="px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded text-[10px] font-bold">
-                    COMPLIANT
-                  </span>
-                </td>
-                <td className="p-3.5 text-right">
-                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                    b.qcStatus === 'PASSED_RELEASED'
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-amber-100 text-amber-800'
-                  }`}>
-                    {b.qcStatus.replace(/_/g, ' ')}
-                  </span>
-                </td>
+        <div className="overflow-x-auto w-full">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+              <tr>
+                <th className="p-3.5">Batch Number</th>
+                <th className="p-3.5">Pharmaceutical Product</th>
+                <th className="p-3.5">Batch Size</th>
+                <th className="p-3.5">Mfg Date</th>
+                <th className="p-3.5">Expiry Date</th>
+                <th className="p-3.5">COA Number</th>
+                <th className="p-3.5">Schedule M Audit</th>
+                <th className="p-3.5 text-right">QC Release Status</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {batches.map((b: any) => (
+                <tr key={b.id} className="hover:bg-slate-50/70">
+                  <td className="p-3.5 font-mono font-bold text-slate-900">{b.batchNumber}</td>
+                  <td className="p-3.5 font-bold text-slate-900">{b.productName}</td>
+                  <td className="p-3.5 font-mono font-semibold text-slate-700">{Number(b.plannedUnits).toLocaleString()} Tabs</td>
+                  <td className="p-3.5 text-slate-600">{b.mfgDate}</td>
+                  <td className="p-3.5 text-slate-600">{b.expiryDate}</td>
+                  <td className="p-3.5 font-mono text-teal-700 font-semibold">{b.coaNumber}</td>
+                  <td className="p-3.5">
+                    <span className="px-2 py-0.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded text-[10px] font-bold">
+                      COMPLIANT
+                    </span>
+                  </td>
+                  <td className="p-3.5 text-right">
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                      b.qcStatus === 'PASSED_RELEASED'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}>
+                      {b.qcStatus.replace(/_/g, ' ')}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* Modal: Launch Batch Production */}
       {isNewBatchModalOpen && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
               <h3 className="text-base font-bold text-slate-900">Initiate Batch Manufacturing Record (BMR)</h3>
               <button onClick={() => setIsNewBatchModalOpen(false)} className="text-slate-400 hover:text-slate-700 text-lg">✕</button>
@@ -328,7 +330,7 @@ export const PharmaManufacturingDashboard: React.FC<PharmaManufacturingDashboard
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Planned Production Units *</label>
                   <input

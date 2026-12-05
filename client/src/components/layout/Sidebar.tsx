@@ -21,8 +21,7 @@ import {
   ChevronRight,
   X,
   KeyRound,
-  Stethoscope,
-  Bot
+  Stethoscope
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSync } from '../../context/SyncContext';
@@ -111,7 +110,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'accounts', label: 'Accounts & B2B GST', icon: FileSpreadsheet, permission: 'accounts', badge: 'GSTR-1' },
     { id: 'reports', label: 'Reports & Compliance', icon: BarChart3, permission: 'reports', badge: '10 Suites' },
     { id: 'settings', label: isMainOwner ? 'Distributor Profile' : 'Printer & Desk Settings', icon: Settings, permission: 'settings', badge: isMainOwner ? '20B/21B' : 'Local' },
-    { id: 'ai_assistant', label: 'AI Assistant', icon: Bot, permission: 'dashboard', badge: 'ChatGPT' },
     { id: 'subscription', label: 'Subscription & License', icon: KeyRound, permission: 'subscription', badge: 'Cloud Plan' },
   ];
 
@@ -127,7 +125,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'accounts', label: 'Hospital Billing & GST', icon: FileSpreadsheet, permission: 'accounts', badge: 'GSTR-1' },
     { id: 'reports', label: 'NABH Audit & Consumption', icon: BarChart3, permission: 'reports', badge: null },
     { id: 'settings', label: isMainOwner ? 'Hospital Facility Setup' : 'Printer & Desk Settings', icon: Settings, permission: 'settings', badge: null },
-    { id: 'ai_assistant', label: 'AI Assistant', icon: Bot, permission: 'dashboard', badge: 'ChatGPT' },
     { id: 'subscription', label: 'Subscription & License', icon: KeyRound, permission: 'subscription', badge: 'Cloud Plan' },
   ];
 
@@ -140,7 +137,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'accounts', label: 'Accounts & GST', icon: FileSpreadsheet, permission: 'accounts', badge: 'GST' },
     { id: 'reports', label: 'Practice Analytics', icon: BarChart3, permission: 'dashboard', badge: null },
     { id: 'settings', label: isMainOwner ? 'Council Registration' : 'Printer & Desk Settings', icon: Settings, permission: 'settings', badge: isMainOwner ? 'NMC' : null },
-    { id: 'ai_assistant', label: 'AI Assistant', icon: Bot, permission: 'dashboard', badge: 'ChatGPT' },
     { id: 'subscription', label: 'Subscription & License', icon: KeyRound, permission: 'subscription', badge: 'Cloud Plan' },
   ];
 
@@ -155,7 +151,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'accounts', label: 'Company Claims & GST', icon: FileSpreadsheet, permission: 'accounts', badge: 'GSTR-1' },
     { id: 'reports', label: 'Secondary Sales Analytics', icon: BarChart3, permission: 'reports', badge: null },
     { id: 'settings', label: isMainOwner ? 'Stockist Profile' : 'Printer & Desk Settings', icon: Settings, permission: 'settings', badge: null },
-    { id: 'ai_assistant', label: 'AI Assistant', icon: Bot, permission: 'dashboard', badge: 'ChatGPT' },
     { id: 'subscription', label: 'Subscription & License', icon: KeyRound, permission: 'subscription', badge: 'Cloud Plan' },
   ];
 
@@ -175,7 +170,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'sync', label: 'Sync Center', icon: RefreshCw, permission: 'sync', badge: pendingRecords.length > 0 ? `${pendingRecords.length}` : null },
     { id: 'admin', label: 'Admin Control Center', icon: Building2, permission: 'admin', badge: 'Staff & Security' },
     { id: 'settings', label: settingsLabel, icon: Settings, permission: 'settings', badge: null },
-    { id: 'ai_assistant', label: 'AI Assistant', icon: Bot, permission: 'dashboard', badge: 'ChatGPT' },
     { id: 'subscription', label: 'Subscription & License', icon: KeyRound, permission: 'subscription', badge: 'Cloud Plan' },
   ];
 

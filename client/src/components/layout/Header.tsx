@@ -31,8 +31,7 @@ import {
   Package,
   MapPin,
   FileCheck2,
-  Cloud,
-  Bot
+  Cloud
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSync } from '../../context/SyncContext';
@@ -46,17 +45,15 @@ interface HeaderProps {
   openGlobalSearch?: () => void;
   onNavigate?: (tab: string) => void;
   onOpenMobileMenu?: () => void;
-  onOpenAiSupport?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   onSearch,
   openGlobalSearch,
   onNavigate,
-  onOpenMobileMenu,
-  onOpenAiSupport
+  onOpenMobileMenu
 }) => {
-  const { user, activeRole, baseRole, switchRole, logout, tenantId, storeProfile, switchTenant, is2FAVerified } = useAuth();
+  const { user, activeRole, baseRole, switchRole, logout, tenantId, storeProfile, is2FAVerified } = useAuth();
   const canSwitchRoles = baseRole === 'Owner' || baseRole === 'Super Admin';
   const formatRoleLabel = (r: Role) => (r === 'Branch Manager' ? 'Store Manager' : r);
   const { isOnline, toggleOnline, pendingRecords, isSyncing, triggerManualSync } = useSync();
@@ -65,9 +62,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const [showNotifications, setShowNotifications] = useState(false);
   const [showRoleMenu, setShowRoleMenu] = useState(false);
-  const [showStoreMenu, setShowStoreMenu] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [myBusinesses, setMyBusinesses] = useState<any[]>([]);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [tenantStats, setTenantStats] = useState<{ staffCount: number | null; activeStaffCount: number | null; terminalCount: number | null }>({
     staffCount: null,
@@ -153,47 +148,8 @@ export const Header: React.FC<HeaderProps> = ({
     }).catch(() => {});
   };
 
-  React.useEffect(() => {
-    const fetchBusinesses = async () => {
-      try {
-        const res = await fetch('/api/tenant/my-businesses');
-        if (res.ok) {
-          const data = await res.json();
-          if (data.businesses && data.businesses.length > 0) {
-            setMyBusinesses(data.businesses);
-          }
-        }
-      } catch {
-        // offline fallback
-      }
-    };
-    fetchBusinesses();
-  }, [tenantId]);
-
-  const allAvailablePackages = [
-    { type: 'RETAIL_PHARMACY', label: 'Retail Pharmacy', icon: '🏪', desc: 'Chemist & Druggist Counter POS' },
-    { type: 'WHOLESALE_DISTRIBUTOR', label: 'Wholesale & B2B', icon: '🚚', desc: 'Bulk Supply & Route Dispatch' },
-    { type: 'GENERIC_PHARMACY', label: 'Generic Medicine Hub', icon: '💊', desc: 'Affordable Salt Substitutes' },
-    { type: 'HOSPITAL_PHARMACY', label: 'Hospital Multi-Ward', icon: '🏥', desc: 'IPD & Crash Cart Dispensary' },
-    { type: 'DOCTOR', label: 'Doctor Clinic & Rx', icon: '🩺', desc: 'Clinical Practice & Digital Prescriptions' },
-    { type: 'SURGICAL_STORE', label: 'Surgical & Supplies', icon: '🩹', desc: 'Implants & Sterilization UDI' },
-  ];
-
   const activeBusinessType = localStorage.getItem('tenant_business_type') || 'RETAIL_PHARMACY';
   const isDistributor = activeBusinessType === 'WHOLESALE_DISTRIBUTOR';
-
-  // Real businesses only for this logged-in account
-  const realBusinesses = myBusinesses.length > 0
-    ? myBusinesses
-    : [
-        {
-          id: tenantId,
-          tenantId: tenantId,
-          businessName: storeProfile?.storeName || (isDistributor ? 'Apex Pharma Distributors' : 'Sai Samarth Medical Stores'),
-          businessType: activeBusinessType,
-          role: user?.role || 'Owner'
-        }
-      ];
 
   const roles: Role[] = [
     'Owner',
@@ -267,13 +223,13 @@ export const Header: React.FC<HeaderProps> = ({
   });
 
   return (
-    <header className="h-16 bg-white border-b border-slate-200 px-3 sm:px-4 lg:px-6 flex items-center justify-between sticky top-0 z-30 shadow-xs gap-2 sm:gap-3">
+    <header className="h-16 bg-white border-b border-slate-200 px-2.5 sm:px-4 lg:px-6 flex items-center justify-between sticky top-0 z-30 shadow-xs gap-1.5 sm:gap-3 pt-safe">
       {/* Left Area: Mobile Hamburger + Global Search */}
-      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-        {/* Mobile Hamburger Drawer Trigger */}
+      <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1 max-w-[200px] sm:max-w-xs lg:max-w-sm">
+        {/* Mobile/Tablet Hamburger Drawer Trigger */}
         <button
           onClick={onOpenMobileMenu}
-          className="p-1.5 -ml-1 text-slate-700 hover:bg-slate-100 rounded-xl lg:hidden cursor-pointer shrink-0"
+          className="p-2 -ml-1 text-slate-700 hover:bg-slate-100 rounded-xl lg:hidden cursor-pointer shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center"
           aria-label="Open Navigation"
           title="Open Navigation"
         >
@@ -281,7 +237,7 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         {/* Global Search Bar (Universal Command Palette Trigger) */}
-        <div className="w-32 sm:w-44 md:w-56 lg:w-64 shrink-0">
+        <div className="flex-1 min-w-0">
           <div
             onClick={() => {
               if (openGlobalSearch) openGlobalSearch();
@@ -294,8 +250,8 @@ export const Header: React.FC<HeaderProps> = ({
             <input
               type="text"
               readOnly
-              placeholder="Search or jump to... (Ctrl + K)"
-              className="w-full pl-8 sm:pl-9 pr-14 py-1.5 bg-slate-50 group-hover:bg-slate-100/80 border border-slate-200 group-hover:border-teal-400 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:outline-none transition-all cursor-pointer shadow-2xs"
+              placeholder="Search... (Ctrl+K)"
+              className="w-full pl-8 pr-2 sm:pr-14 py-2 bg-slate-50 group-hover:bg-slate-100/80 border border-slate-200 group-hover:border-teal-400 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:outline-none transition-all cursor-pointer shadow-2xs truncate"
             />
             <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[9px] font-mono font-bold text-slate-400 group-hover:text-teal-700 bg-white group-hover:bg-teal-50 rounded border border-slate-200 group-hover:border-teal-300 absolute right-2 top-1/2 -translate-y-1/2 transition-colors shadow-2xs">
               <span>⌘</span><span>K</span>
@@ -305,87 +261,9 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* Center / Right Control Panel */}
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <div className="flex items-center gap-1 sm:gap-2 shrink-0">
         {/* Instant Multi-Business Workspace Switcher (Main Owner Only) */}
         {canSwitchRoles && activeRole === 'Owner' && <WorkspaceSwitcher />}
-
-        {/* Active Medical Store Switcher (Shown on 3xl ultra-wide screens only) */}
-        <div className="relative hidden 3xl:block">
-          <button
-            onClick={() => {
-              setShowStoreMenu(!showStoreMenu);
-              setShowRoleMenu(false);
-              setShowNotifications(false);
-            }}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-teal-50/80 border border-teal-300 rounded-lg text-xs font-bold text-[#003F46] hover:bg-teal-100 transition-colors shadow-2xs cursor-pointer shrink-0"
-            title="Active Pharmacy Store Account"
-          >
-            <Building className="w-3.5 h-3.5 text-[#008F91] shrink-0" />
-            <span className="max-w-[120px] lg:max-w-[150px] truncate">
-              {isDistributor ? 'Apex Distributors' : (storeProfile?.storeName || 'Sai Samarth')}
-            </span>
-            <ChevronDown className="w-3 h-3 text-teal-700 shrink-0" />
-          </button>
-
-          {showStoreMenu && (
-            <div className="absolute left-0 mt-2 w-72 bg-white rounded-xl shadow-2xl border border-slate-200 py-2 z-50 animate-in fade-in zoom-in-95">
-              <div className="px-3 pb-2 border-b border-slate-100">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  {isDistributor ? 'Current Wholesale Enterprise' : 'Current Medical Store'}
-                </p>
-                <p className="font-bold text-xs text-[#003F46] mt-0.5">{storeProfile?.storeName || (isDistributor ? 'Apex Pharma Distributors' : 'Sai Samarth Medical Store')}</p>
-                <p className="text-[10px] text-teal-700 font-medium">
-                  {isDistributor ? 'Wholesale DL: 20B/21B • PS-DIS-000001' : `DL: ${storeProfile?.drugLicence20B || 'MH-MZ4-20B-29841'}`}
-                </p>
-              </div>
-
-              <div className="px-3 py-1.5 text-[10px] font-bold uppercase text-slate-400">
-                Active Business Account
-              </div>
-
-              {realBusinesses.map(b => {
-                const bId = b.tenantId || b.id;
-                const isCurrent = true;
-                const pkg = allAvailablePackages.find(p => p.type === b.businessType) || allAvailablePackages[0];
-
-                return (
-                  <div
-                    key={bId}
-                    className="mx-2 mb-1 p-2.5 rounded-xl border border-teal-200 bg-teal-50/60 flex flex-col gap-1"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="truncate flex items-center gap-1.5 text-xs font-bold text-[#003F46]">
-                        <span>{pkg.icon}</span>
-                        <span>{b.businessName}</span>
-                      </span>
-                      <span className="text-[9px] px-1.5 py-0.5 bg-teal-600 text-white rounded font-bold shrink-0">Active</span>
-                    </div>
-                    <div className="flex items-center justify-between text-[10px] text-slate-500 mt-0.5">
-                      <span className="text-teal-700 font-semibold">{pkg.label}</span>
-                      <span>Role: <strong>{b.role || 'Owner'}</strong></span>
-                    </div>
-                  </div>
-                );
-              })}
-
-              {/* Only show Super Admin root link if user is actually root super admin */}
-              {user?.role === 'Super Admin' && (
-                <div className="pt-2 border-t border-slate-100 px-2 mt-1">
-                  <a
-                    href="#/super-admin"
-                    className="w-full flex items-center justify-between px-3 py-2 bg-slate-900 hover:bg-black text-white text-[11px] font-bold rounded-lg transition-colors"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-teal-400" />
-                      <span>CODESSEVEN Super Admin</span>
-                    </span>
-                    <span className="text-[9px] bg-teal-500/30 text-teal-300 px-1.5 py-0.5 rounded font-mono">ROOT</span>
-                  </a>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
 
         {/* Online / Offline Status Badge */}
         <button
@@ -423,19 +301,6 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         )}
 
-        {/* AI Technical Support Trigger */}
-        {onOpenAiSupport && (
-          <button
-            type="button"
-            onClick={onOpenAiSupport}
-            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#003F46] border border-teal-200 text-xs font-bold transition-colors cursor-pointer shrink-0"
-            title="Open Aria AI Technical Support Engineer"
-          >
-            <Bot className="w-3.5 h-3.5 text-[#008F91]" />
-            <span>AI Support</span>
-          </button>
-        )}
-
         {/* Real-time System Alerts & Notifications Popover */}
         <div className="relative">
           <button
@@ -455,7 +320,7 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
 
           {showNotifications && (
-            <div className="absolute right-0 mt-2 w-[340px] sm:w-[390px] max-w-[calc(100vw-1.5rem)] bg-white rounded-2xl shadow-2xl border border-slate-200 py-2.5 z-50 animate-in fade-in zoom-in-95 duration-100">
+            <div className="fixed left-3 right-3 top-16 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[390px] max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-5rem)] overflow-hidden bg-white rounded-2xl shadow-2xl border border-slate-200 py-2.5 z-50 animate-in fade-in zoom-in-95 duration-100">
               <div className="px-4 py-2 border-b border-slate-100 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-black text-slate-800">Live Store Alerts</span>
@@ -539,37 +404,12 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </div>
 
-        {/* License & Subscription Status Pill (Main Owner Only, 3xl ultra-wide screens) */}
-        {(activeRole === 'Owner' || activeRole === 'Super Admin') && (
-          <button
-            onClick={() => setIsUpgradeModalOpen(true)}
-            className={`hidden 3xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-all shrink-0 whitespace-nowrap ${
-              licenseStatus === 'ACTIVE'
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                : isGracePeriod
-                ? 'bg-amber-50 text-amber-700 border-amber-300 hover:bg-amber-100 animate-pulse'
-                : 'bg-rose-50 text-rose-700 border-rose-300 hover:bg-rose-100'
-            }`}
-            title="Click to view license status or upgrade subscription"
-          >
-            <KeyRound className="w-3.5 h-3.5 shrink-0" />
-            <span className="whitespace-nowrap">
-              {licenseStatus === 'ACTIVE'
-                ? `License: ${license?.planCode || 'YEARLY'} (${daysRemaining}d)`
-                : isGracePeriod
-                ? `Grace Period (${graceDaysRemaining}d)`
-                : 'Renew License'}
-            </span>
-          </button>
-        )}
-
         {/* Role Switcher Pill & Enterprise Account Control Center */}
         <div ref={roleMenuRef} className="relative shrink-0">
           <button
             onClick={() => {
               setShowRoleMenu(!showRoleMenu);
               setShowNotifications(false);
-              setShowStoreMenu(false);
             }}
             className={`flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-xl text-xs font-medium transition-all shrink-0 border cursor-pointer ${
               showRoleMenu
@@ -604,7 +444,7 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
 
           {showRoleMenu && (
-            <div className="absolute right-0 mt-2 w-[355px] sm:w-[395px] max-w-[calc(100vw-1rem)] max-h-[86vh] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-slate-200/90 z-50 overflow-x-hidden">
+            <div className="fixed left-3 right-3 top-16 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[395px] max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-5rem)] overflow-y-auto bg-white rounded-2xl shadow-2xl border border-slate-200/90 z-50 overflow-x-hidden">
               {/* 1. Identity & Compliance Banner */}
               <div
                 className="bg-[#003F46] bg-gradient-to-br from-[#003F46] via-[#00555D] to-[#007478] text-white px-4 py-3.5"

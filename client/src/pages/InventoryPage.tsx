@@ -574,7 +574,7 @@ export const InventoryPage: React.FC = () => {
     <div className="space-y-6">
       {/* FLOATING TOAST NOTIFICATION */}
       {toastMsg && (
-        <div className="fixed top-20 right-6 z-50 animate-in slide-in-from-top-4 duration-200">
+        <div className="fixed top-20 right-6 z-50 animate-in slide-in-from-top-4 duration-200 left-3 sm:left-auto max-w-[calc(100vw-1.5rem)] sm:max-w-md">
           <div
             className={`px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-2.5 backdrop-blur-md text-xs font-bold ${
               toastMsg.type === 'success'
@@ -1195,7 +1195,7 @@ export const InventoryPage: React.FC = () => {
       {/* ============================================================= */}
       {selectedItemForAdjust && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
             <div className="px-5 py-4 bg-[#003F46] text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <SlidersHorizontal className="w-5 h-5 text-[#16B8B0]" />
@@ -1315,7 +1315,7 @@ export const InventoryPage: React.FC = () => {
       {/* ============================================================= */}
       {transferModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
             <div className="px-5 py-4 bg-[#003F46] text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <ArrowRightLeft className="w-5 h-5 text-[#16B8B0]" />
@@ -1428,7 +1428,7 @@ export const InventoryPage: React.FC = () => {
             </div>
 
             <div className="p-6 space-y-4 text-xs overflow-y-auto">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Target Distributor / Vendor</label>
                   <input
@@ -1451,7 +1451,7 @@ export const InventoryPage: React.FC = () => {
               </div>
 
               {/* Items Table */}
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <div className="border border-slate-200 rounded-xl overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 text-[10px] uppercase font-bold text-slate-500">
                     <tr>
@@ -1618,30 +1618,32 @@ export const InventoryPage: React.FC = () => {
                 </div>
               </div>
 
-              <table className="w-full text-left text-xs border border-slate-200">
-                <thead className="bg-slate-100 font-bold text-[10px] uppercase text-slate-600">
-                  <tr>
-                    <th className="py-2 px-3 border-b">Rack</th>
-                    <th className="py-2 px-3 border-b">Medicine Name</th>
-                    <th className="py-2 px-3 border-b text-center">System Qty</th>
-                    <th className="py-2 px-3 border-b text-center">Physical Count</th>
-                    <th className="py-2 px-3 border-b text-center">Variance (+/-)</th>
-                    <th className="py-2 px-3 border-b">Auditor Check</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredItems.map(item => (
-                    <tr key={item.id} className="hover:bg-slate-50">
-                      <td className="py-2 px-3 font-mono font-bold">{item.rackNumber}</td>
-                      <td className="py-2 px-3 font-bold text-slate-900">{item.name}</td>
-                      <td className="py-2 px-3 text-center font-bold">{item.currentStock}</td>
-                      <td className="py-2 px-3 text-center border-l border-r border-slate-200">____</td>
-                      <td className="py-2 px-3 text-center border-r border-slate-200">____</td>
-                      <td className="py-2 px-3">[  ] Verified</td>
+              <div className="overflow-x-auto w-full">
+                <table className="w-full text-left text-xs border border-slate-200">
+                  <thead className="bg-slate-100 font-bold text-[10px] uppercase text-slate-600">
+                    <tr>
+                      <th className="py-2 px-3 border-b">Rack</th>
+                      <th className="py-2 px-3 border-b">Medicine Name</th>
+                      <th className="py-2 px-3 border-b text-center">System Qty</th>
+                      <th className="py-2 px-3 border-b text-center">Physical Count</th>
+                      <th className="py-2 px-3 border-b text-center">Variance (+/-)</th>
+                      <th className="py-2 px-3 border-b">Auditor Check</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredItems.map(item => (
+                      <tr key={item.id} className="hover:bg-slate-50">
+                        <td className="py-2 px-3 font-mono font-bold">{item.rackNumber}</td>
+                        <td className="py-2 px-3 font-bold text-slate-900">{item.name}</td>
+                        <td className="py-2 px-3 text-center font-bold">{item.currentStock}</td>
+                        <td className="py-2 px-3 text-center border-l border-r border-slate-200">____</td>
+                        <td className="py-2 px-3 text-center border-r border-slate-200">____</td>
+                        <td className="py-2 px-3">[  ] Verified</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
 
             <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between">

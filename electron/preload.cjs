@@ -12,13 +12,21 @@ contextBridge.exposeInMainWorld('pharmaDesktop', {
   createBackup: (customDir) => ipcRenderer.invoke('desktop:create-backup', customDir),
   listBackups: () => ipcRenderer.invoke('desktop:list-backups'),
   verifyBackup: (filePath) => ipcRenderer.invoke('desktop:verify-backup', filePath),
+  selectBackupFile: () => ipcRenderer.invoke('desktop:select-backup-file'),
   restoreBackup: (filePath) => ipcRenderer.invoke('desktop:restore-backup', filePath),
+  getSyncQueue: (tenantCode) => ipcRenderer.invoke('desktop:get-sync-queue', tenantCode),
   checkUpdates: () => ipcRenderer.invoke('desktop:check-updates'),
-  installUpdate: (downloadUrl) => ipcRenderer.invoke('desktop:install-update', downloadUrl),
+  installUpdate: (updatePayload) => ipcRenderer.invoke('desktop:install-update', updatePayload),
+  dismissUpdateNotice: (updateKey) => ipcRenderer.invoke('desktop:dismiss-update-notice', updateKey),
   onUpdateAvailable: (callback) => {
     const handler = (_event, info) => callback(info);
     ipcRenderer.on('desktop:update-available', handler);
     return () => ipcRenderer.removeListener('desktop:update-available', handler);
+  },
+  onUpdateProgress: (callback) => {
+    const handler = (_event, progress) => callback(progress);
+    ipcRenderer.on('desktop:update-progress', handler);
+    return () => ipcRenderer.removeListener('desktop:update-progress', handler);
   },
   openDataFolder: () => ipcRenderer.invoke('desktop:open-data-folder'),
 

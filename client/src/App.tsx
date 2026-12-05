@@ -1,7 +1,7 @@
 // PHARMA SEVEN - Complete Pharmacy ERP Software
 // A Product by CODESSEVEN | Smart Pharmacy. Smarter Business.
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { BranchProvider } from './context/BranchContext';
 import { SyncProvider, useSync } from './context/SyncContext';
@@ -15,8 +15,6 @@ import { StandardInvoiceModal } from './components/modals/StandardInvoiceModal';
 import { LicenseActivationModal } from './components/modals/LicenseActivationModal';
 import { TrialExpiredModal } from './components/modals/TrialExpiredModal';
 import { TrialApplicationModal } from './components/modals/TrialApplicationModal';
-import { SuperAdminPortal } from './components/superadmin/SuperAdminPortal';
-import { SubAdminPortal } from './components/superadmin/SubAdminPortal';
 import { CommandPalette } from './components/common/CommandPalette';
 import { GlobalDialogHost } from './components/common/GlobalDialogHost';
 import { AiSupportWidget } from './components/common/AiSupportWidget';
@@ -25,30 +23,43 @@ import { DESKTOP_SHORTCUT_DEFINITIONS, matchesShortcut, useDesktopShortcutMap } 
 import type { Invoice } from './types';
 import { AlertTriangle, KeyRound, ShieldAlert, WifiOff, RefreshCw, Clock, Lock, Download, Sparkles, X } from 'lucide-react';
 
-// Pages
-import { DashboardPage } from './pages/DashboardPage';
-import { POSBillingPage } from './pages/POSBillingPage';
-import { SalesPage } from './pages/SalesPage';
-import { PurchasePage } from './pages/PurchasePage';
-import { InventoryPage } from './pages/InventoryPage';
-import { MedicineMasterPage } from './pages/MedicineMasterPage';
-import { BatchExpiryPage } from './pages/BatchExpiryPage';
-import { CustomersPage } from './pages/CustomersPage';
-import { SuppliersPage } from './pages/SuppliersPage';
-import { AccountsGstPage } from './pages/AccountsGstPage';
-import { ReportsAnalyticsPage } from './pages/ReportsAnalyticsPage';
-import { CompliancePage } from './pages/CompliancePage';
-import { SyncCenterPage } from './pages/SyncCenterPage';
-import { AdminManagementPage } from './pages/AdminManagementPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { AuthLoginPage } from './pages/AuthLoginPage';
-import { PublicShowcasePage } from './pages/PublicShowcasePage';
-import { SubscriptionLicenseCenter } from './pages/SubscriptionLicenseCenter';
-import { PublicLicenseVerificationPage } from './pages/PublicLicenseVerificationPage';
-import { DistributorDashboard } from './components/business-dashboards/DistributorDashboard';
-import { DoctorPortal } from './components/business-dashboards/DoctorPortal';
-
+// Lazy-loaded Portals & Pages for optimal mobile/low-end device performance
+const SuperAdminPortal = React.lazy(() => import('./components/superadmin/SuperAdminPortal').then(m => ({ default: m.SuperAdminPortal })));
+const SubAdminPortal = React.lazy(() => import('./components/superadmin/SubAdminPortal').then(m => ({ default: m.SubAdminPortal })));
+const DashboardPage = React.lazy(() => import('./pages/DashboardPage').then(m => ({ default: m.DashboardPage })));
+const POSBillingPage = React.lazy(() => import('./pages/POSBillingPage').then(m => ({ default: m.POSBillingPage })));
+const SalesPage = React.lazy(() => import('./pages/SalesPage').then(m => ({ default: m.SalesPage })));
+const PurchasePage = React.lazy(() => import('./pages/PurchasePage').then(m => ({ default: m.PurchasePage })));
+const InventoryPage = React.lazy(() => import('./pages/InventoryPage').then(m => ({ default: m.InventoryPage })));
+const MedicineMasterPage = React.lazy(() => import('./pages/MedicineMasterPage').then(m => ({ default: m.MedicineMasterPage })));
+const BatchExpiryPage = React.lazy(() => import('./pages/BatchExpiryPage').then(m => ({ default: m.BatchExpiryPage })));
+const CustomersPage = React.lazy(() => import('./pages/CustomersPage').then(m => ({ default: m.CustomersPage })));
+const SuppliersPage = React.lazy(() => import('./pages/SuppliersPage').then(m => ({ default: m.SuppliersPage })));
+const AccountsGstPage = React.lazy(() => import('./pages/AccountsGstPage').then(m => ({ default: m.AccountsGstPage })));
+const ReportsAnalyticsPage = React.lazy(() => import('./pages/ReportsAnalyticsPage').then(m => ({ default: m.ReportsAnalyticsPage })));
+const CompliancePage = React.lazy(() => import('./pages/CompliancePage').then(m => ({ default: m.CompliancePage })));
+const SyncCenterPage = React.lazy(() => import('./pages/SyncCenterPage').then(m => ({ default: m.SyncCenterPage })));
+const AdminManagementPage = React.lazy(() => import('./pages/AdminManagementPage').then(m => ({ default: m.AdminManagementPage })));
+const SettingsPage = React.lazy(() => import('./pages/SettingsPage').then(m => ({ default: m.SettingsPage })));
+const AuthLoginPage = React.lazy(() => import('./pages/AuthLoginPage').then(m => ({ default: m.AuthLoginPage })));
+const PublicShowcasePage = React.lazy(() => import('./pages/PublicShowcasePage').then(m => ({ default: m.PublicShowcasePage })));
+const SubscriptionLicenseCenter = React.lazy(() => import('./pages/SubscriptionLicenseCenter').then(m => ({ default: m.SubscriptionLicenseCenter })));
+const PublicLicenseVerificationPage = React.lazy(() => import('./pages/PublicLicenseVerificationPage').then(m => ({ default: m.PublicLicenseVerificationPage })));
+const DistributorDashboard = React.lazy(() => import('./components/business-dashboards/DistributorDashboard').then(m => ({ default: m.DistributorDashboard })));
+const DoctorPortal = React.lazy(() => import('./components/business-dashboards/DoctorPortal').then(m => ({ default: m.DoctorPortal })));
 const AiAssistantPage = React.lazy(() => import('./pages/AiAssistantPage'));
+
+const PageLoadingSkeleton: React.FC = () => (
+  <div className="p-4 sm:p-6 space-y-4 animate-pulse w-full max-w-[1600px] mx-auto">
+    <div className="h-16 rounded-2xl bg-white border border-slate-200/80" />
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="h-24 rounded-2xl bg-white border border-slate-200/80" />
+      <div className="h-24 rounded-2xl bg-white border border-slate-200/80" />
+      <div className="h-24 rounded-2xl bg-white border border-slate-200/80" />
+      <div className="h-24 rounded-2xl bg-white border border-slate-200/80" />
+    </div>
+  </div>
+);
 
 const MainApp: React.FC = () => {
   const { isAuthenticated, user, tenantId, activeRole, hasPermission } = useAuth();
@@ -83,29 +94,49 @@ const MainApp: React.FC = () => {
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState<boolean>(false);
-  const [aiSupportOpenSignal, setAiSupportOpenSignal] = useState<number>(0);
   const shortcutMap = useDesktopShortcutMap();
 
   const [isTrialExpiredModalOpen, setIsTrialExpiredModalOpen] = useState<boolean>(false);
   const [desktopUpdateNotice, setDesktopUpdateNotice] = useState<any>(null);
   const [isInstallingDesktopUpdate, setIsInstallingDesktopUpdate] = useState<boolean>(false);
+  const [desktopUpdateProgress, setDesktopUpdateProgress] = useState<{
+    phase: string;
+    percent: number;
+    downloadedBytes: number;
+    totalBytes: number;
+    message: string;
+  } | null>(null);
+  const [desktopUpdateError, setDesktopUpdateError] = useState<string | null>(null);
 
   useEffect(() => {
     const desktopApi = (window as any).pharmaDesktop;
     if (!desktopApi?.isElectron) return;
-    let unsub: (() => void) | undefined;
+    let unsubAvailable: (() => void) | undefined;
+    let unsubProgress: (() => void) | undefined;
     if (typeof desktopApi.onUpdateAvailable === 'function') {
-      unsub = desktopApi.onUpdateAvailable((info: any) => {
-        if (info?.updateAvailable) setDesktopUpdateNotice(info);
+      unsubAvailable = desktopApi.onUpdateAvailable((info: any) => {
+        if (info?.updateAvailable) {
+          setDesktopUpdateError(null);
+          setDesktopUpdateNotice(info);
+        }
+      });
+    }
+    if (typeof desktopApi.onUpdateProgress === 'function') {
+      unsubProgress = desktopApi.onUpdateProgress((prog: any) => {
+        if (prog) setDesktopUpdateProgress(prog);
       });
     }
     if (typeof desktopApi.checkUpdates === 'function') {
       desktopApi.checkUpdates().then((info: any) => {
-        if (info?.updateAvailable) setDesktopUpdateNotice(info);
+        if (info?.updateAvailable) {
+          setDesktopUpdateError(null);
+          setDesktopUpdateNotice(info);
+        }
       }).catch(() => {});
     }
     return () => {
-      if (unsub) unsub();
+      if (unsubAvailable) unsubAvailable();
+      if (unsubProgress) unsubProgress();
     };
   }, []);
 
@@ -429,52 +460,6 @@ const MainApp: React.FC = () => {
     setActiveReceiptModalInvoice(newInvoice);
   };
 
-  // Dedicated CODESSEVEN Super Admin Route (/super-admin or #/super-admin)
-  // Accessible ONLY via dedicated URL
-  if (routePath === 'super-admin') {
-    return <SuperAdminPortal />;
-  }
-
-  // Dedicated CODESSEVEN Sub Admin Route (/sub-admin or #/sub-admin)
-  // Accessible ONLY via dedicated URL
-  if (routePath === 'sub-admin') {
-    return <SubAdminPortal />;
-  }
-
-  // Dedicated Public License Verification Route (/verify-license or #/verify-license)
-  if (routePath === 'verify-license') {
-    return <PublicLicenseVerificationPage />;
-  }
-
-  // Shared AI Technical Support Chatbot (available across Login, Plans, Offline Lock, and all ERP modules)
-  const renderSupportChatbot = () => (
-    <AiSupportWidget
-      currentTab={currentTab}
-      routePath={routePath}
-      onNavigateTab={(tab) => setCurrentTab(tab)}
-      onOpenShortcuts={isDesktopElectron ? () => setIsShortcutsModalOpen(true) : undefined}
-      externalOpenSignal={aiSupportOpenSignal}
-    />
-  );
-
-  // Dedicated Public Showcase, Features & Plans Portal (/plans, #/plans, /pricing, #/features)
-  // Accessible to prospective clients, new customers, chemists, and distributors
-  if (routePath === 'plans') {
-    return (
-      <>
-        <PublicShowcasePage
-          onBackToLogin={() => {
-            window.location.hash = '#/login';
-          }}
-          onSelectPlan={(planId) => {
-            window.location.hash = '#/login?register=true';
-          }}
-        />
-        {renderSupportChatbot()}
-      </>
-    );
-  }
-
   // Enforce Desktop-ONLY Emergency Offline POS module lock & Post-Recovery Sync Lock
   useEffect(() => {
     if (isDesktopElectron && !isOnline) {
@@ -485,6 +470,63 @@ const MainApp: React.FC = () => {
       setCurrentTab('sync');
     }
   }, [isDesktopElectron, isOnline, requiresRecoveryLock, currentTab]);
+
+  // Dedicated CODESSEVEN Super Admin Route (/super-admin or #/super-admin)
+  // Accessible ONLY via dedicated URL
+  if (routePath === 'super-admin') {
+    return (
+      <Suspense fallback={<PageLoadingSkeleton />}>
+        <SuperAdminPortal />
+      </Suspense>
+    );
+  }
+
+  // Dedicated CODESSEVEN Sub Admin Route (/sub-admin or #/sub-admin)
+  // Accessible ONLY via dedicated URL
+  if (routePath === 'sub-admin') {
+    return (
+      <Suspense fallback={<PageLoadingSkeleton />}>
+        <SubAdminPortal />
+      </Suspense>
+    );
+  }
+
+  // Dedicated Public License Verification Route (/verify-license or #/verify-license)
+  if (routePath === 'verify-license') {
+    return (
+      <Suspense fallback={<PageLoadingSkeleton />}>
+        <PublicLicenseVerificationPage />
+      </Suspense>
+    );
+  }
+
+  // Shared AI Technical Support Chatbot (available across Login, Plans, Offline Lock, and all ERP modules)
+  const renderSupportChatbot = () => (
+    <AiSupportWidget
+      currentTab={currentTab}
+      routePath={routePath}
+      onNavigateTab={(tab) => setCurrentTab(tab)}
+      onOpenShortcuts={isDesktopElectron ? () => setIsShortcutsModalOpen(true) : undefined}
+    />
+  );
+
+  // Dedicated Public Showcase, Features & Plans Portal (/plans, #/plans, /pricing, #/features)
+  // Accessible to prospective clients, new customers, chemists, and distributors
+  if (routePath === 'plans') {
+    return (
+      <Suspense fallback={<PageLoadingSkeleton />}>
+        <PublicShowcasePage
+          onBackToLogin={() => {
+            window.location.hash = '#/login';
+          }}
+          onSelectPlan={(_planId) => {
+            window.location.hash = '#/login?register=true';
+          }}
+        />
+        {renderSupportChatbot()}
+      </Suspense>
+    );
+  }
 
   // Regular Client Medical Store Application:
   // If not authenticated or routed to /login, display the Client Medical Store Login Screen
@@ -517,10 +559,10 @@ const MainApp: React.FC = () => {
       );
     }
     return (
-      <>
+      <Suspense fallback={<PageLoadingSkeleton />}>
         <AuthLoginPage />
         {renderSupportChatbot()}
-      </>
+      </Suspense>
     );
   }
 
@@ -581,7 +623,6 @@ const MainApp: React.FC = () => {
           }}
           onNavigate={(tab) => setCurrentTab(tab)}
           onOpenMobileMenu={() => setMobileNavOpen(true)}
-          onOpenAiSupport={() => setAiSupportOpenSignal(prev => prev + 1)}
         />
 
         {/* Persistent 24-Hour Desktop Emergency Offline Banner OR Recovery Sync Gate */}
@@ -634,16 +675,16 @@ const MainApp: React.FC = () => {
 
         {/* Persistent License Grace / Expiry Warning Banners */}
         {isGracePeriod && (
-          <div className="bg-amber-500 text-slate-900 px-6 py-2 flex items-center justify-between text-xs font-semibold shadow-xs">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-slate-900" />
+          <div className="bg-amber-500 text-slate-900 px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold shadow-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-slate-900 shrink-0" />
               <span>
                 Offline Grace Active: Your license expired. Active POS billing will continue without interruption for {graceDaysRemaining} more days.
               </span>
             </div>
             <button
               onClick={() => setIsUpgradeModalOpen(true)}
-              className="px-3 py-1 bg-slate-900 text-white rounded-lg text-xs font-bold hover:bg-black transition-colors"
+              className="px-3 py-1.5 bg-slate-900 text-white rounded-lg text-xs font-bold hover:bg-black transition-colors shrink-0 cursor-pointer"
             >
               Renew Online Now
             </button>
@@ -651,16 +692,16 @@ const MainApp: React.FC = () => {
         )}
 
         {licenseStatus === 'EXPIRED' && (
-          <div className="bg-rose-600 text-white px-6 py-2 flex items-center justify-between text-xs font-semibold shadow-xs">
-            <div className="flex items-center gap-2">
-              <ShieldAlert className="w-4 h-4 text-white" />
+          <div className="bg-rose-600 text-white px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold shadow-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldAlert className="w-4 h-4 text-white shrink-0" />
               <span>
                 Subscription Grace Period Ended: Operating in restricted data-viewing mode. Historical data &amp; exports remain 100% safe.
               </span>
             </div>
             <button
               onClick={() => setIsUpgradeModalOpen(true)}
-              className="px-3 py-1 bg-white text-rose-700 rounded-lg text-xs font-bold hover:bg-slate-100 transition-colors"
+              className="px-3 py-1.5 bg-white text-rose-700 rounded-lg text-xs font-bold hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
             >
               Enter License Key / Renew
             </button>
@@ -668,7 +709,8 @@ const MainApp: React.FC = () => {
         )}
 
         {/* Viewport Content Router */}
-        <main className="flex-1 p-3 sm:p-4 lg:p-6 pb-24 md:pb-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-3 sm:p-4 lg:p-6 pb-24 lg:pb-8 max-w-[1600px] 2xl:max-w-[1760px] w-full mx-auto min-w-0">
+          <Suspense fallback={<PageLoadingSkeleton />}>
           {currentTab === 'dashboard' && (
             <DashboardPage
               onNavigate={(tab) => setCurrentTab(tab)}
@@ -745,29 +787,41 @@ const MainApp: React.FC = () => {
             </React.Suspense>
           )}
           {currentTab === 'subscription' && hasPermission('subscription') && <SubscriptionLicenseCenter />}
+          </Suspense>
         </main>
       </div>
 
-      {/* Desktop Auto-Update Modal (Triggered when Cloud publishes a newer version / new features) */}
-      {desktopUpdateNotice?.updateAvailable && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-3xl shadow-2xl border border-teal-200 max-w-md w-full overflow-hidden">
+      {/* Desktop (.EXE ONLY) Auto-Update Modal — Triggered when Cloud code is pushed or a new .exe release ships */}
+      {isDesktopElectron && desktopUpdateNotice?.updateAvailable && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/75 backdrop-blur-xs p-3 sm:p-4">
+          <div className="bg-white rounded-3xl shadow-2xl border border-teal-200 max-w-md w-full max-h-[90dvh] overflow-y-auto modal-responsive-panel">
             <div className="bg-linear-to-r from-[#003F46] to-[#007476] text-white px-6 py-4 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
                   <Sparkles className="w-5 h-5 text-amber-300" />
                 </div>
                 <div>
-                  <h3 className="font-black text-sm">New Update Available!</h3>
-                  <p className="text-[11px] text-teal-100">
-                    PHARMA SEVEN v{desktopUpdateNotice.latestVersion} (Current: v{desktopUpdateNotice.currentVersion})
+                  <div className="flex items-center gap-1.5">
+                    <h3 className="font-black text-sm">New Update Available!</h3>
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-400/25 border border-emerald-300/40 text-[9px] font-extrabold uppercase tracking-wide text-emerald-100">
+                      Desktop .EXE
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-teal-100 mt-0.5">
+                    {desktopUpdateNotice.updateMode === 'OTA_CLOUD_BUNDLE'
+                      ? `Cloud Build Sync Ready (${desktopUpdateNotice.webBundleFileCount || 'Latest'} modules)`
+                      : `PHARMA SEVEN v${desktopUpdateNotice.latestVersion} (Current: v${desktopUpdateNotice.currentVersion})`}
                   </p>
                 </div>
               </div>
-              {!desktopUpdateNotice.mandatory && (
+              {!desktopUpdateNotice.mandatory && !isInstallingDesktopUpdate && (
                 <button
                   type="button"
-                  onClick={() => setDesktopUpdateNotice(null)}
+                  onClick={() => {
+                    const desktopApi = (window as any).pharmaDesktop;
+                    desktopApi?.dismissUpdateNotice?.(desktopUpdateNotice.updateKey || '').catch(() => {});
+                    setDesktopUpdateNotice(null);
+                  }}
                   className="text-teal-100 hover:text-white p-1 rounded-lg cursor-pointer"
                 >
                   <X className="w-4 h-4" />
@@ -791,14 +845,46 @@ const MainApp: React.FC = () => {
                   </ul>
                 </div>
               )}
+
+              {isInstallingDesktopUpdate && desktopUpdateProgress && (
+                <div className="bg-slate-50 border border-teal-200 rounded-2xl p-3.5 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-bold text-[#003F46]">
+                    <span className="truncate pr-2">{desktopUpdateProgress.message || 'Updating PHARMA SEVEN...'}</span>
+                    <span className="shrink-0 font-mono text-[#008F91]">{Math.min(100, Math.max(0, desktopUpdateProgress.percent || 0))}%</span>
+                  </div>
+                  <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-linear-to-r from-[#008F91] to-emerald-500 transition-all duration-200 rounded-full"
+                      style={{ width: `${Math.min(100, Math.max(4, desktopUpdateProgress.percent || 0))}%` }}
+                    />
+                  </div>
+                  {desktopUpdateProgress.totalBytes > 0 && (
+                    <p className="text-[10px] text-slate-500 font-mono text-right">
+                      {(desktopUpdateProgress.downloadedBytes / (1024 * 1024)).toFixed(2)} MB /{' '}
+                      {(desktopUpdateProgress.totalBytes / (1024 * 1024)).toFixed(2)} MB
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {desktopUpdateError && (
+                <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl p-3 text-xs font-semibold">
+                  {desktopUpdateError}
+                </div>
+              )}
+
               <p className="text-[11px] text-slate-500">
-                Your local Emergency Data Vault and pending invoices stay 100% preserved during updates.
+                Your local Encrypted SQLite Vault and pending invoices stay 100% preserved and auto-backed up during update.
               </p>
               <div className="flex items-center justify-end gap-2 pt-1">
-                {!desktopUpdateNotice.mandatory && (
+                {!desktopUpdateNotice.mandatory && !isInstallingDesktopUpdate && (
                   <button
                     type="button"
-                    onClick={() => setDesktopUpdateNotice(null)}
+                    onClick={() => {
+                      const desktopApi = (window as any).pharmaDesktop;
+                      desktopApi?.dismissUpdateNotice?.(desktopUpdateNotice.updateKey || '').catch(() => {});
+                      setDesktopUpdateNotice(null);
+                    }}
                     className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
                   >
                     Later
@@ -810,20 +896,36 @@ const MainApp: React.FC = () => {
                   onClick={async () => {
                     const desktopApi = (window as any).pharmaDesktop;
                     if (!desktopApi?.installUpdate) return;
+                    setDesktopUpdateError(null);
                     setIsInstallingDesktopUpdate(true);
+                    setDesktopUpdateProgress({
+                      phase: 'starting',
+                      percent: 4,
+                      downloadedBytes: 0,
+                      totalBytes: 0,
+                      message: 'Preparing automated in-app update...'
+                    });
                     try {
-                      await desktopApi.installUpdate(desktopUpdateNotice.downloadUrl || '');
-                      setDesktopUpdateNotice(null);
+                      await desktopApi.installUpdate({
+                        downloadUrl: desktopUpdateNotice.downloadUrl || '',
+                        updateMode: desktopUpdateNotice.updateMode || '',
+                        webBundleHash: desktopUpdateNotice.webBundleHash || '',
+                        latestVersion: desktopUpdateNotice.latestVersion || '',
+                        checksumSha256: desktopUpdateNotice.checksumSha256 || ''
+                      });
                     } catch (err: any) {
-                      alert(err?.message || 'Update failed.');
-                    } finally {
+                      setDesktopUpdateError(err?.message || 'Automatic update failed. Please try again.');
                       setIsInstallingDesktopUpdate(false);
                     }
                   }}
-                  className="px-5 py-2 rounded-xl bg-[#008F91] hover:bg-[#007476] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm disabled:opacity-50 cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl bg-[#008F91] hover:bg-[#007476] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm disabled:opacity-60 cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
-                  <span>{isInstallingDesktopUpdate ? 'Updating...' : 'Update Now'}</span>
+                  <span>
+                    {isInstallingDesktopUpdate
+                      ? `Installing (${desktopUpdateProgress?.percent ?? 0}%)...`
+                      : 'Update Now'}
+                  </span>
                 </button>
               </div>
             </div>

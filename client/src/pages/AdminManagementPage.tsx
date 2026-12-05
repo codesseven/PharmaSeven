@@ -489,7 +489,7 @@ export const AdminManagementPage: React.FC = () => {
       )}
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
             <span>Enrolled Staff</span>
@@ -617,7 +617,7 @@ export const AdminManagementPage: React.FC = () => {
           </div>
 
           {/* Staff Table */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px]">
                 <tr>
@@ -1085,7 +1085,7 @@ export const AdminManagementPage: React.FC = () => {
       {/* ==================================================================== */}
       {isAddStaffOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full border border-slate-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
             <div className="px-6 py-4 bg-[#003F46] text-white flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-sm">Enroll Staff &amp; Assign Role</h3>
@@ -1109,7 +1109,7 @@ export const AdminManagementPage: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Official Email *</label>
                   <input
@@ -1133,7 +1133,7 @@ export const AdminManagementPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Assigned Role</label>
                   <select
@@ -1202,7 +1202,7 @@ export const AdminManagementPage: React.FC = () => {
       {/* ==================================================================== */}
       {isPairTerminalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full border border-slate-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
             <div className="px-6 py-4 bg-[#003F46] text-white flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-sm">Pair POS Counter Station</h3>
@@ -1226,7 +1226,7 @@ export const AdminManagementPage: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Terminal Hardware Type</label>
                   <select
@@ -1283,7 +1283,7 @@ export const AdminManagementPage: React.FC = () => {
       {/* ==================================================================== */}
       {editingStaff && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full border border-slate-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
             <div className="px-6 py-4 bg-[#003F46] text-white flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-sm">Edit Staff Profile &amp; Role</h3>
@@ -1305,7 +1305,7 @@ export const AdminManagementPage: React.FC = () => {
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:border-[#008F91] focus:bg-white"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">Role</label>
                   <select
@@ -1368,7 +1368,7 @@ export const AdminManagementPage: React.FC = () => {
       {/* ==================================================================== */}
       {resetPinTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full border border-slate-200 overflow-hidden">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full border border-slate-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
             <div className="px-6 py-4 bg-[#003F46] text-white flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-sm">Reset POS PIN / Password</h3>

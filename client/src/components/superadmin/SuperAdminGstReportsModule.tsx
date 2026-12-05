@@ -700,28 +700,30 @@ export const SuperAdminGstReportsModule: React.FC<SuperAdminGstReportsProps> = (
               <CheckCircle2 className="w-3 h-3" /> Statutory Ready
             </span>
           </div>
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold border-b border-slate-200">
-              <tr>
-                <th className="px-4 py-3">Code</th>
-                <th className="px-4 py-3">Account Head</th>
-                <th className="px-4 py-3">Account Group</th>
-                <th className="px-4 py-3 text-right">Debit (Dr)</th>
-                <th className="px-4 py-3 text-right">Credit (Cr)</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {companyLedgerRows.map((row) => (
-                <tr key={row.code} className="hover:bg-teal-50/30">
-                  <td className="px-4 py-3 font-mono font-bold text-teal-800">{row.code}</td>
-                  <td className="px-4 py-3 font-semibold text-slate-800">{row.head}</td>
-                  <td className="px-4 py-3 text-slate-500">{row.group}</td>
-                  <td className="px-4 py-3 text-right font-mono">{row.dr ? fmtInr(row.dr) : '—'}</td>
-                  <td className="px-4 py-3 text-right font-mono font-bold text-[#003F46]">{row.cr ? fmtInr(row.cr) : '—'}</td>
+          <div className="overflow-x-auto w-full">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold border-b border-slate-200">
+                <tr>
+                  <th className="px-4 py-3">Code</th>
+                  <th className="px-4 py-3">Account Head</th>
+                  <th className="px-4 py-3">Account Group</th>
+                  <th className="px-4 py-3 text-right">Debit (Dr)</th>
+                  <th className="px-4 py-3 text-right">Credit (Cr)</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {companyLedgerRows.map((row) => (
+                  <tr key={row.code} className="hover:bg-teal-50/30">
+                    <td className="px-4 py-3 font-mono font-bold text-teal-800">{row.code}</td>
+                    <td className="px-4 py-3 font-semibold text-slate-800">{row.head}</td>
+                    <td className="px-4 py-3 text-slate-500">{row.group}</td>
+                    <td className="px-4 py-3 text-right font-mono">{row.dr ? fmtInr(row.dr) : '—'}</td>
+                    <td className="px-4 py-3 text-right font-mono font-bold text-[#003F46]">{row.cr ? fmtInr(row.cr) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -879,7 +881,7 @@ export const SuperAdminGstReportsModule: React.FC<SuperAdminGstReportsProps> = (
       {/* ADVANCED PAPER & PRINT STUDIO MODAL */}
       {isPrintOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full border border-slate-200 overflow-hidden">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-2xl w-full border border-slate-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
             <div className="bg-[#003F46] text-white px-6 py-4 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <Printer className="w-5 h-5 text-[#16B8B0]" />

@@ -2001,6 +2001,7 @@ export class SuperAdminService {
       title: String(dto.title || `PHARMA SEVEN v${cleanVersion} Update`).trim(),
       changelog: changelog.length > 0 ? changelog : ['Performance improvements and new ERP features'],
       downloadUrl: String(dto.downloadUrl || '').trim(),
+      checksumSha256: String(dto.checksumSha256 || '').trim(),
       mandatory: Boolean(dto.mandatory)
     };
 

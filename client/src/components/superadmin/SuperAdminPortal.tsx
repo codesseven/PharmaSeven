@@ -2498,7 +2498,7 @@ export const SuperAdminPortal: React.FC = () => {
         </div>
 
         {/* Live Metrics Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80">
             <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Total Registered</span>
             <p className="text-xl font-black text-slate-900 mt-0.5">{opts.items.length}</p>
@@ -3294,7 +3294,7 @@ export const SuperAdminPortal: React.FC = () => {
 
         {/* Global Copied Feedback Toast */}
         {copyFeedback && (
-          <div className="fixed top-20 right-6 z-50 px-4 py-2 bg-emerald-600 text-white text-xs font-bold rounded-2xl shadow-xl flex items-center gap-2 animate-bounce">
+          <div className="fixed top-20 right-6 z-50 px-4 py-2 bg-emerald-600 text-white text-xs font-bold rounded-2xl shadow-xl flex items-center gap-2 animate-bounce left-3 sm:left-auto max-w-[calc(100vw-1.5rem)] sm:max-w-md">
             <CheckCircle2 className="w-4 h-4" />
             <span>{copyFeedback}</span>
           </div>
@@ -3578,7 +3578,7 @@ export const SuperAdminPortal: React.FC = () => {
                   </div>
                   <h4 className="font-extrabold text-slate-900 text-sm truncate">{leaderboard[1].businessName}</h4>
                   <p className="text-xs text-slate-500">{leaderboard[1].ownerName} • {leaderboard[1].tenantCode}</p>
-                  <div className="mt-4 pt-3 border-t border-slate-200/80 grid grid-cols-2 gap-2 text-xs">
+                  <div className="mt-4 pt-3 border-t border-slate-200/80 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                     <div>
                       <span className="text-[10px] text-slate-400 font-bold uppercase">Total Invoices</span>
                       <p className="font-black text-slate-900 text-sm">{leaderboard[1].totalInvoices} Bills</p>
@@ -3609,7 +3609,7 @@ export const SuperAdminPortal: React.FC = () => {
                   </div>
                   <h4 className="font-extrabold text-slate-900 text-base truncate">{leaderboard[0].businessName}</h4>
                   <p className="text-xs text-amber-900/80 font-medium">{leaderboard[0].ownerName} • {leaderboard[0].tenantCode}</p>
-                  <div className="mt-4 pt-3 border-t border-amber-200 grid grid-cols-2 gap-2 text-xs">
+                  <div className="mt-4 pt-3 border-t border-amber-200 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                     <div>
                       <span className="text-[10px] text-amber-700 font-bold uppercase">Total Invoices</span>
                       <p className="font-black text-slate-900 text-base">{leaderboard[0].totalInvoices} Bills</p>
@@ -3636,7 +3636,7 @@ export const SuperAdminPortal: React.FC = () => {
                   </div>
                   <h4 className="font-extrabold text-slate-900 text-sm truncate">{leaderboard[2].businessName}</h4>
                   <p className="text-xs text-slate-500">{leaderboard[2].ownerName} • {leaderboard[2].tenantCode}</p>
-                  <div className="mt-4 pt-3 border-t border-amber-200/80 grid grid-cols-2 gap-2 text-xs">
+                  <div className="mt-4 pt-3 border-t border-amber-200/80 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                     <div>
                       <span className="text-[10px] text-slate-400 font-bold uppercase">Total Invoices</span>
                       <p className="font-black text-slate-900 text-sm">{leaderboard[2].totalInvoices} Bills</p>
@@ -3791,7 +3791,7 @@ export const SuperAdminPortal: React.FC = () => {
 
             {/* Subscription & Revenue Analytics Dashboard Cards */}
             {subscriptionAnalytics && (
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-5 gap-3">
                 <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-xs">
                   <span className="text-[10px] uppercase font-bold text-slate-400 block">Active Free Trials</span>
                   <div className="text-2xl font-black text-teal-700 mt-1">{subscriptionAnalytics.activeTrials}</div>
@@ -3821,7 +3821,7 @@ export const SuperAdminPortal: React.FC = () => {
             )}
 
             {/* Status Counter Pills */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-5 gap-3">
               <div className="p-3.5 bg-white rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
                 <div>
                   <span className="text-[10px] uppercase font-bold text-slate-400">Total Applications</span>
@@ -4561,7 +4561,7 @@ export const SuperAdminPortal: React.FC = () => {
             </div>
 
             {/* Quick KPI Cards */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
               <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
                 <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Sub-Admins</div>
                 <div className="text-2xl font-black text-slate-900 mt-1">
@@ -4602,103 +4602,105 @@ export const SuperAdminPortal: React.FC = () => {
                 <span className="text-xs text-slate-500 font-mono">Platform Tier: CODESSEVEN Enterprise</span>
               </div>
 
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                  <tr>
-                    <th className="p-3.5">Administrator</th>
-                    <th className="p-3.5">Tier & Role</th>
-                    <th className="p-3.5">Delegated Permission Scopes</th>
-                    <th className="p-3.5">Account Status</th>
-                    <th className="p-3.5">Last Login / IP</th>
-                    <th className="p-3.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {subAdmins.map((admin) => {
-                    const isRoot = admin.adminLevel === 'ROOT_SUPER_ADMIN';
-                    return (
-                      <tr key={admin.id} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="p-3.5">
-                          <div className="font-bold text-slate-900">{admin.fullName}</div>
-                          <div className="text-[11px] text-slate-500 font-mono">{admin.email}</div>
-                          <div className="text-[10px] text-slate-400">{admin.phone}</div>
-                        </td>
-                        <td className="p-3.5">
-                          <span
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                              isRoot
-                                ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                                : 'bg-teal-50 text-teal-800 border border-teal-200'
-                            }`}
-                          >
-                            {isRoot ? 'ROOT SUPER ADMIN' : admin.subAdminRole}
-                          </span>
-                        </td>
-                        <td className="p-3.5">
-                          <div className="flex flex-wrap gap-1 max-w-sm">
-                            {admin.permissionScopes?.map((scope: string) => (
-                              <span
-                                key={scope}
-                                className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold ${
-                                  scope === 'ALL'
-                                    ? 'bg-rose-100 text-rose-800 font-bold'
-                                    : 'bg-slate-100 text-slate-700'
-                                }`}
-                              >
-                                {scope}
-                              </span>
-                            ))}
-                          </div>
-                        </td>
-                        <td className="p-3.5">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              admin.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
-                            }`}
-                          >
-                            {admin.isActive ? 'ACTIVE' : 'DEACTIVATED'}
-                          </span>
-                        </td>
-                        <td className="p-3.5 text-slate-600 font-mono text-[11px]">
-                          {admin.lastLoginAt ? new Date(admin.lastLoginAt).toLocaleString() : 'Never'}
-                          {admin.lastLoginIp && (
-                            <div className="text-[10px] text-slate-400">{admin.lastLoginIp}</div>
-                          )}
-                        </td>
-                        <td className="p-3.5 text-right">
-                          {isRoot ? (
-                            <span className="text-[10px] font-bold text-slate-400 uppercase">Primary Authority</span>
-                          ) : (
-                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                              <button
-                                onClick={() => handleToggleSubAdminStatus(admin.id)}
-                                className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
-                                  admin.isActive
-                                    ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
-                                    : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
-                                }`}
-                              >
-                                {admin.isActive ? 'Disable' : 'Enable'}
-                              </button>
-                              <AdvRowActions
-                                compact
-                                onEdit={() => openAdvEdit('subadmin', admin)}
-                                onDelete={() => openAdvDelete('subadmin', admin.id, `${admin.fullName} (${admin.email})`)}
-                              />
+              <div className="overflow-x-auto w-full">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                    <tr>
+                      <th className="p-3.5">Administrator</th>
+                      <th className="p-3.5">Tier & Role</th>
+                      <th className="p-3.5">Delegated Permission Scopes</th>
+                      <th className="p-3.5">Account Status</th>
+                      <th className="p-3.5">Last Login / IP</th>
+                      <th className="p-3.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {subAdmins.map((admin) => {
+                      const isRoot = admin.adminLevel === 'ROOT_SUPER_ADMIN';
+                      return (
+                        <tr key={admin.id} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="p-3.5">
+                            <div className="font-bold text-slate-900">{admin.fullName}</div>
+                            <div className="text-[11px] text-slate-500 font-mono">{admin.email}</div>
+                            <div className="text-[10px] text-slate-400">{admin.phone}</div>
+                          </td>
+                          <td className="p-3.5">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                isRoot
+                                  ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                  : 'bg-teal-50 text-teal-800 border border-teal-200'
+                              }`}
+                            >
+                              {isRoot ? 'ROOT SUPER ADMIN' : admin.subAdminRole}
+                            </span>
+                          </td>
+                          <td className="p-3.5">
+                            <div className="flex flex-wrap gap-1 max-w-sm">
+                              {admin.permissionScopes?.map((scope: string) => (
+                                <span
+                                  key={scope}
+                                  className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold ${
+                                    scope === 'ALL'
+                                      ? 'bg-rose-100 text-rose-800 font-bold'
+                                      : 'bg-slate-100 text-slate-700'
+                                  }`}
+                                >
+                                  {scope}
+                                </span>
+                              ))}
                             </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                          </td>
+                          <td className="p-3.5">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                admin.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
+                              }`}
+                            >
+                              {admin.isActive ? 'ACTIVE' : 'DEACTIVATED'}
+                            </span>
+                          </td>
+                          <td className="p-3.5 text-slate-600 font-mono text-[11px]">
+                            {admin.lastLoginAt ? new Date(admin.lastLoginAt).toLocaleString() : 'Never'}
+                            {admin.lastLoginIp && (
+                              <div className="text-[10px] text-slate-400">{admin.lastLoginIp}</div>
+                            )}
+                          </td>
+                          <td className="p-3.5 text-right">
+                            {isRoot ? (
+                              <span className="text-[10px] font-bold text-slate-400 uppercase">Primary Authority</span>
+                            ) : (
+                              <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                                <button
+                                  onClick={() => handleToggleSubAdminStatus(admin.id)}
+                                  className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                                    admin.isActive
+                                      ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                                  }`}
+                                >
+                                  {admin.isActive ? 'Disable' : 'Enable'}
+                                </button>
+                                <AdvRowActions
+                                  compact
+                                  onEdit={() => openAdvEdit('subadmin', admin)}
+                                  onDelete={() => openAdvDelete('subadmin', admin.id, `${admin.fullName} (${admin.email})`)}
+                                />
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
 
             {/* Modal: Create Delegated Sub Admin */}
             {isCreateSubAdminModalOpen && (
               <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-                <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200">
+                <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
                   <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
                     <div>
                       <h3 className="text-base font-bold text-slate-900">Provision Delegated Sub-Admin Account</h3>
@@ -4713,7 +4715,7 @@ export const SuperAdminPortal: React.FC = () => {
                   </div>
 
                   <form onSubmit={handleCreateSubAdmin} className="space-y-3.5 text-xs">
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block font-semibold text-slate-700 mb-1">Full Name</label>
                         <input
@@ -4738,7 +4740,7 @@ export const SuperAdminPortal: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block font-semibold text-slate-700 mb-1">Temporary Password</label>
                         <input
@@ -4790,7 +4792,7 @@ export const SuperAdminPortal: React.FC = () => {
 
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1.5">Granted Cryptographic Permission Scopes</label>
-                      <div className="grid grid-cols-2 gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px]">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px]">
                         {[
                           { scope: 'SUPPORT_TICKETS_VIEW', label: 'View Support Tickets' },
                           { scope: 'SUPPORT_TICKETS_RESOLVE', label: 'Reply & Resolve Tickets' },
@@ -5087,7 +5089,7 @@ export const SuperAdminPortal: React.FC = () => {
 
               {/* Live Search Input */}
               <div className="flex items-center gap-2">
-                <div className="relative w-80">
+                <div className="relative w-full sm:w-80">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
@@ -6365,7 +6367,7 @@ export const SuperAdminPortal: React.FC = () => {
       {/* ==================================================================== */}
       {isGenerateModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn font-sans">
-          <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <KeyRound className="w-5 h-5 text-[#008F91]" />
@@ -6416,7 +6418,7 @@ export const SuperAdminPortal: React.FC = () => {
                 </select>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Max Devices</label>
                   <input
@@ -6489,7 +6491,7 @@ export const SuperAdminPortal: React.FC = () => {
       {/* ==================================================================== */}
       {isOfflinePayModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn font-sans">
-          <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <CreditCard className="w-5 h-5 text-emerald-600" />
@@ -6518,7 +6520,7 @@ export const SuperAdminPortal: React.FC = () => {
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Target Plan</label>
                   <select
@@ -6549,7 +6551,7 @@ export const SuperAdminPortal: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Payment Mode</label>
                   <select
@@ -6613,7 +6615,7 @@ export const SuperAdminPortal: React.FC = () => {
       {/* ==================================================================== */}
       {isCreatePlanModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn font-sans">
-          <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Layers className="w-5 h-5 text-slate-800" />
@@ -6625,7 +6627,7 @@ export const SuperAdminPortal: React.FC = () => {
             </div>
 
             <form onSubmit={handleCreatePlan} className="space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Plan Code</label>
                   <input
@@ -6650,7 +6652,7 @@ export const SuperAdminPortal: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Price (₹)</label>
                   <input
@@ -6673,7 +6675,7 @@ export const SuperAdminPortal: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Max Devices</label>
                   <input
@@ -6722,7 +6724,7 @@ export const SuperAdminPortal: React.FC = () => {
       {/* ==================================================================== */}
       {isBroadcastModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn font-sans">
-          <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Radio className="w-5 h-5 text-amber-500" />
@@ -6799,7 +6801,7 @@ export const SuperAdminPortal: React.FC = () => {
       {/* ==================================================================== */}
       {selectedPharmacyForDetail && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn font-sans">
-          <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
                 <h3 className="font-bold text-base text-slate-900">{selectedPharmacyForDetail.businessName}</h3>
@@ -6811,7 +6813,7 @@ export const SuperAdminPortal: React.FC = () => {
             </div>
 
             <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-2 p-3 bg-slate-50 rounded-xl">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 bg-slate-50 rounded-xl">
                 <div>
                   <span className="text-slate-500">Owner Name:</span>
                   <p className="font-bold text-slate-800">{selectedPharmacyForDetail.ownerName}</p>
@@ -6872,7 +6874,7 @@ export const SuperAdminPortal: React.FC = () => {
             </div>
 
             <form onSubmit={handleCreateMasterMedicine} className="space-y-3.5 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="col-span-2 sm:col-span-1">
                   <label className="block font-bold text-slate-700 mb-1">Product / Brand Name *</label>
                   <input
@@ -6896,7 +6898,7 @@ export const SuperAdminPortal: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Generic Name / Active Salt *</label>
                   <input
@@ -6935,7 +6937,7 @@ export const SuperAdminPortal: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Category</label>
                   <select
@@ -6983,7 +6985,7 @@ export const SuperAdminPortal: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">HSN Code</label>
                   <input
@@ -7036,7 +7038,7 @@ export const SuperAdminPortal: React.FC = () => {
               </div>
 
               {/* Target Business Sector & Auto-Sync Toggle */}
-              <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-2xl border border-slate-200">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-slate-50 rounded-2xl border border-slate-200">
                 <div>
                   <label className="block font-bold text-slate-800 mb-1">Target Business Sector</label>
                   <select
@@ -7386,7 +7388,7 @@ export const SuperAdminPortal: React.FC = () => {
       {/* MODAL: 1-CLICK SYNC MASTER FORMULARY TO CLIENTS */}
       {isSyncMasterModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn font-sans">
-          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 bg-emerald-100 text-emerald-700 rounded-xl">
@@ -7535,7 +7537,7 @@ export const SuperAdminPortal: React.FC = () => {
                 {/* Client Credentials */}
                 <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2 text-xs">
                   <h5 className="font-bold text-slate-900">Client Access &amp; Login Details</h5>
-                  <div className="grid grid-cols-2 gap-2 text-slate-700">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-700">
                     <div>
                       <span className="text-[10px] text-slate-400 font-bold uppercase">Store Name</span>
                       <p className="font-bold text-slate-900">{regSuccessData.tenant?.businessName}</p>
@@ -7612,7 +7614,7 @@ export const SuperAdminPortal: React.FC = () => {
                   {/* Sector Selector */}
                   <div>
                     <label className="block font-bold text-slate-700 mb-1.5">Business Sector / Segment *</label>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-3 gap-2">
                       {[
                         { id: 'RETAIL_PHARMACY', label: '🏪 Retail Chemist', sub: 'Single/Multi-Counter POS' },
                         { id: 'WHOLESALE_DISTRIBUTOR', label: '🚚 Wholesale B2B', sub: 'Box/Pack Invoicing' },
@@ -7691,7 +7693,7 @@ export const SuperAdminPortal: React.FC = () => {
                   </div>
 
                   {/* City, State, Address */}
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">City</label>
                       <input
@@ -7722,7 +7724,7 @@ export const SuperAdminPortal: React.FC = () => {
                   </div>
 
                   {/* License & GSTIN */}
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">Drug License 20B/21B</label>
                       <input
@@ -7921,7 +7923,7 @@ export const SuperAdminPortal: React.FC = () => {
       {/* ==================================================================== */}
       {selectedAppForApproval && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn font-sans">
-          <div className="bg-white rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
+          <div className="bg-white rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-y-auto flex flex-col max-h-[92dvh] modal-responsive-panel">
             <div className="px-6 py-4 bg-gradient-to-r from-[#003F46] to-[#008F91] text-white flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center">
@@ -7948,7 +7950,7 @@ export const SuperAdminPortal: React.FC = () => {
                 <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider">
                   Select Approval Mode
                 </label>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
                     onClick={() => setApprovalType('FREE')}
@@ -7996,7 +7998,7 @@ export const SuperAdminPortal: React.FC = () => {
                 <label className="block font-bold text-slate-700 mb-1">
                   Trial Duration (Days)
                 </label>
-                <div className="grid grid-cols-5 gap-1.5 mb-2">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 mb-2">
                   {[7, 15, 30, 45, 60].map(d => (
                     <button
                       key={d}
@@ -8083,7 +8085,7 @@ export const SuperAdminPortal: React.FC = () => {
       {/* ==================================================================== */}
       {selectedAppForReject && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn font-sans">
-          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
+          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-y-auto flex flex-col max-h-[92dvh] modal-responsive-panel">
             <div className="px-6 py-4 bg-rose-600 text-white flex items-center justify-between">
               <h3 className="font-bold text-base text-white">Reject Trial Application</h3>
               <button
@@ -8140,7 +8142,7 @@ export const SuperAdminPortal: React.FC = () => {
       {/* ==================================================================== */}
       {selectedAppForHold && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn font-sans">
-          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
+          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-y-auto flex flex-col max-h-[92dvh] modal-responsive-panel">
             <div className="px-6 py-4 bg-amber-500 text-white flex items-center justify-between">
               <h3 className="font-bold text-base text-white">Put Application On Hold</h3>
               <button
@@ -8196,7 +8198,7 @@ export const SuperAdminPortal: React.FC = () => {
       {/* ==================================================================== */}
       {isExtendModalOpen && selectedLicenseToExtend && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn font-sans">
-          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-slate-200 space-y-4">
+          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Clock className="w-5 h-5 text-emerald-600" />
@@ -8348,7 +8350,7 @@ export const SuperAdminPortal: React.FC = () => {
               {/* Contact & Location Details */}
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                 <h4 className="font-bold text-slate-900">Owner &amp; Facility Contact</h4>
-                <div className="grid grid-cols-2 gap-2 text-slate-700">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-700">
                   <div>
                     <span className="text-[10px] text-slate-400 font-bold uppercase">Owner Name</span>
                     <p className="font-bold text-slate-900">{selectedClientForProfile.ownerName || 'N/A'}</p>
@@ -8371,7 +8373,7 @@ export const SuperAdminPortal: React.FC = () => {
               {/* Compliance & Drug Licensing */}
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                 <h4 className="font-bold text-slate-900">Regulatory &amp; Drug Licenses</h4>
-                <div className="grid grid-cols-2 gap-2 text-slate-700">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-700">
                   <div>
                     <span className="text-[10px] text-slate-400 font-bold uppercase">Drug License 20B/21B</span>
                     <p className="font-mono font-bold text-slate-800">
@@ -8396,7 +8398,7 @@ export const SuperAdminPortal: React.FC = () => {
                     {selectedClientForProfile.saasInvoice?.invoiceNumber || `PH7-INV-2026-${selectedClientForProfile.tenantCode.replace('TNT-', '')}`}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-2 text-slate-700 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-700 text-xs">
                   <div>
                     <span className="text-[10px] text-slate-400 font-bold uppercase">Onboarded By</span>
                     <p className="font-bold text-slate-900">{selectedClientForProfile.registeredBy?.name || 'CODESSEVEN Master Authority'}</p>
@@ -8607,7 +8609,7 @@ export const SuperAdminPortal: React.FC = () => {
       {/* ==================================================================== */}
       {advDeleteState && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-rose-200 overflow-hidden">
+          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-rose-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
             <div className="bg-rose-600 px-6 py-4 text-white flex items-center justify-between">
               <div className="flex items-center gap-2 font-black text-sm">
                 <Trash2 className="w-4 h-4" />

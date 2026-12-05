@@ -235,30 +235,32 @@ export const SyncCenterPage: React.FC = () => {
             <p className="mt-1">All Desktop POS bills are synchronized with the central PHARMA SEVEN Cloud server.</p>
           </div>
         ) : (
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold">
-              <tr>
-                <th className="py-2.5 px-4">Tx ID</th>
-                <th className="py-2.5 px-4">Invoice #</th>
-                <th className="py-2.5 px-4">Committed UTC</th>
-                <th className="py-2.5 px-4 text-right">Amount</th>
-                <th className="py-2.5 px-4 text-center">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {pendingRecords.map((r) => (
-                <tr key={r.idempotencyKey}>
-                  <td className="py-2.5 px-4 font-mono font-bold text-[#003F46]">{r.id}</td>
-                  <td className="py-2.5 px-4 font-mono">{r.payload?.invoiceNumber || '—'}</td>
-                  <td className="py-2.5 px-4">{new Date(r.timestamp).toLocaleString('en-IN')}</td>
-                  <td className="py-2.5 px-4 text-right font-bold">₹{Number(r.payload?.grandTotal || 0).toFixed(2)}</td>
-                  <td className="py-2.5 px-4 text-center">
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">ENCRYPTED PENDING</span>
-                  </td>
+          <div className="overflow-x-auto w-full">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold">
+                <tr>
+                  <th className="py-2.5 px-4">Tx ID</th>
+                  <th className="py-2.5 px-4">Invoice #</th>
+                  <th className="py-2.5 px-4">Committed UTC</th>
+                  <th className="py-2.5 px-4 text-right">Amount</th>
+                  <th className="py-2.5 px-4 text-center">Status</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {pendingRecords.map((r) => (
+                  <tr key={r.idempotencyKey}>
+                    <td className="py-2.5 px-4 font-mono font-bold text-[#003F46]">{r.id}</td>
+                    <td className="py-2.5 px-4 font-mono">{r.payload?.invoiceNumber || '—'}</td>
+                    <td className="py-2.5 px-4">{new Date(r.timestamp).toLocaleString('en-IN')}</td>
+                    <td className="py-2.5 px-4 text-right font-bold">₹{Number(r.payload?.grandTotal || 0).toFixed(2)}</td>
+                    <td className="py-2.5 px-4 text-center">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">ENCRYPTED PENDING</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

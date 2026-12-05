@@ -367,7 +367,7 @@ export const CustomersPage: React.FC = () => {
             ) : (
               <div className="flex-1 overflow-y-auto p-6 space-y-6">
                 {/* KPI Metrics Ribbon */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
                     <div className="flex items-center justify-between text-slate-400 text-[11px] font-semibold">
                       <span>Total Invoices</span>
@@ -836,7 +836,7 @@ export const CustomersPage: React.FC = () => {
               </div>
 
               {/* Patient info */}
-              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 grid grid-cols-2 gap-2 text-[11px]">
+              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                 <div>
                   <span className="text-slate-400 block">Patient Name:</span>
                   <span className="font-bold text-slate-900">{selectedCustomer?.name || 'Customer'}</span>
@@ -852,36 +852,38 @@ export const CustomersPage: React.FC = () => {
               </div>
 
               {/* Items Table */}
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="border-b-2 border-slate-300 text-slate-700 font-bold text-[11px]">
-                    <th className="py-1.5">Description</th>
-                    <th className="py-1.5">Batch</th>
-                    <th className="py-1.5 text-center">Qty</th>
-                    <th className="py-1.5 text-right">Rate</th>
-                    <th className="py-1.5 text-right">Amount (₹)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {invoiceToPrint.items && invoiceToPrint.items.length > 0 ? (
-                    invoiceToPrint.items.map((it, idx) => (
-                      <tr key={idx}>
-                        <td className="py-2 font-semibold text-slate-800">{it.name || it.medicineName}</td>
-                        <td className="py-2 font-mono text-[11px] text-slate-600">{it.batchNumber || 'N/A'}</td>
-                        <td className="py-2 text-center font-bold text-slate-800">{it.quantity}</td>
-                        <td className="py-2 text-right text-slate-600">₹{(Number(it.rate) || Number(it.mrp) || 0).toFixed(2)}</td>
-                        <td className="py-2 text-right font-bold text-slate-900">
-                          ₹{(Number(it.amount) || (it.quantity * (Number(it.rate) || 0))).toFixed(2)}
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={5} className="py-3 text-center text-slate-400 italic">No item rows</td>
+              <div className="overflow-x-auto w-full">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b-2 border-slate-300 text-slate-700 font-bold text-[11px]">
+                      <th className="py-1.5">Description</th>
+                      <th className="py-1.5">Batch</th>
+                      <th className="py-1.5 text-center">Qty</th>
+                      <th className="py-1.5 text-right">Rate</th>
+                      <th className="py-1.5 text-right">Amount (₹)</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {invoiceToPrint.items && invoiceToPrint.items.length > 0 ? (
+                      invoiceToPrint.items.map((it, idx) => (
+                        <tr key={idx}>
+                          <td className="py-2 font-semibold text-slate-800">{it.name || it.medicineName}</td>
+                          <td className="py-2 font-mono text-[11px] text-slate-600">{it.batchNumber || 'N/A'}</td>
+                          <td className="py-2 text-center font-bold text-slate-800">{it.quantity}</td>
+                          <td className="py-2 text-right text-slate-600">₹{(Number(it.rate) || Number(it.mrp) || 0).toFixed(2)}</td>
+                          <td className="py-2 text-right font-bold text-slate-900">
+                            ₹{(Number(it.amount) || (it.quantity * (Number(it.rate) || 0))).toFixed(2)}
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={5} className="py-3 text-center text-slate-400 italic">No item rows</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
 
               {/* Total Summary */}
               <div className="border-t-2 border-slate-300 pt-3 flex flex-col items-end text-xs space-y-1">
@@ -933,7 +935,7 @@ export const CustomersPage: React.FC = () => {
       {/* Add Customer Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full border border-slate-200 overflow-y-auto max-h-[92dvh] modal-responsive-panel">
             <div className="px-5 py-4 bg-[#003F46] text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Users className="w-5 h-5 text-[#16B8B0]" />
@@ -957,7 +959,7 @@ export const CustomersPage: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Mobile Phone *</label>
                   <input
@@ -992,7 +994,7 @@ export const CustomersPage: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Credit Limit (₹)</label>
                   <input
