@@ -102,13 +102,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'dashboard', label: 'Wholesale Overview', icon: LayoutDashboard, permission: 'dashboard', badge: 'Live ERP' },
     { id: 'wholesale_pos', label: 'Wholesale POS Counter', icon: ReceiptText, permission: 'pos', badge: 'Fast Bill' },
     { id: 'b2b_orders', label: 'B2B Wholesale Orders', icon: Boxes, permission: 'dashboard', badge: 'Orders' },
-    { id: 'retailers', label: 'Retail Chemist Network', icon: Users, permission: 'dashboard', badge: 'Verified KYC' },
-    { id: 'catalog', label: 'Wholesale Catalog & PTR', icon: Pill, permission: 'dashboard', badge: 'Schemes' },
-    { id: 'warehouses', label: 'Depots & Multi-Warehouse', icon: Building2, permission: 'dashboard', badge: 'WH-01/02' },
+    { id: 'sales', label: 'Sales & Returns', icon: ShoppingBag, permission: 'sales', badge: 'Returns' },
     { id: 'purchase', label: 'Manufacturing Inwards', icon: Truck, permission: 'purchases', badge: null },
     { id: 'inventory', label: 'Warehouse Stock', icon: Boxes, permission: 'inventory', badge: lowStockCount > 0 ? `${lowStockCount} Low` : null },
+    { id: 'medicines', label: 'Medicine Master', icon: Pill, permission: 'medicines', badge: 'Stickers' },
+    { id: 'batches', label: 'Batch & Expiry', icon: ClockAlert, permission: 'batches', badge: expiryAlertsCount > 0 ? `${expiryAlertsCount} Alert` : null },
+    { id: 'retailers', label: 'Retail Chemist Network', icon: Users, permission: 'dashboard', badge: 'Verified KYC' },
+    { id: 'catalog', label: 'Wholesale Catalog & PTR', icon: Pill, permission: 'dashboard', badge: 'Schemes' },
+    { id: 'suppliers', label: 'Suppliers & Depots', icon: Building2, permission: 'suppliers', badge: null },
+    { id: 'warehouses', label: 'Depots & Multi-Warehouse', icon: Building2, permission: 'dashboard', badge: 'WH-01/02' },
     { id: 'accounts', label: 'Accounts & B2B GST', icon: FileSpreadsheet, permission: 'accounts', badge: 'GSTR-1' },
     { id: 'reports', label: 'Reports & Compliance', icon: BarChart3, permission: 'reports', badge: '10 Suites' },
+    { id: 'compliance', label: 'Pharmacy Compliance', icon: ShieldCheck, permission: 'compliance', badge: '20B/21B' },
+    { id: 'sync', label: 'Sync Center', icon: RefreshCw, permission: 'sync', badge: pendingRecords.length > 0 ? `${pendingRecords.length}` : null },
+    { id: 'admin', label: 'Admin Control Center', icon: Building2, permission: 'admin', badge: 'Staff & Security' },
     { id: 'settings', label: isMainOwner ? 'Distributor Profile' : 'Printer & Desk Settings', icon: Settings, permission: 'settings', badge: isMainOwner ? '20B/21B' : 'Local' },
     { id: 'subscription', label: 'Subscription & License', icon: KeyRound, permission: 'subscription', badge: 'Cloud Plan' },
   ];
@@ -186,9 +193,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isDesktopOfflineLocked = isDesktopElectron && !isOnline;
   let visibleItems = navItems.filter(item => hasPermission(item.permission));
   if (isDesktopOfflineLocked) {
-    visibleItems = visibleItems.filter(item => item.id === 'pos' || item.id === 'sync');
-    if (!visibleItems.some(i => i.id === 'pos')) {
-      visibleItems.unshift({ id: 'pos', label: 'Emergency Offline POS', icon: ReceiptText, permission: 'pos', badge: '24h Max' });
+    const offlinePosId = businessType === 'WHOLESALE_DISTRIBUTOR' ? 'wholesale_pos' : 'pos';
+    visibleItems = visibleItems.filter(item => item.id === offlinePosId || item.id === 'pos' || item.id === 'sync');
+    if (!visibleItems.some(i => i.id === offlinePosId || i.id === 'pos')) {
+      visibleItems.unshift({ id: offlinePosId, label: 'Emergency Offline POS', icon: ReceiptText, permission: 'pos', badge: '24h Max' });
     }
     if (!visibleItems.some(i => i.id === 'sync')) {
       visibleItems.push({ id: 'sync', label: 'Offline Bills & Sync', icon: RefreshCw, permission: 'sync', badge: `${pendingRecords.length}` });

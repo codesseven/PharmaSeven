@@ -320,7 +320,7 @@ const MainApp: React.FC = () => {
   useEffect(() => {
     if (!isDesktopElectron) return;
 
-    const desktopTabsOrder = [
+    const retailTabsOrder = [
       'dashboard',
       'pos',
       'sales',
@@ -332,6 +332,26 @@ const MainApp: React.FC = () => {
       'suppliers',
       'accounts',
       'reports',
+      'compliance',
+      'settings',
+      'sync'
+    ];
+    const wholesaleTabsOrder = [
+      'dashboard',
+      'wholesale_pos',
+      'b2b_orders',
+      'sales',
+      'purchase',
+      'inventory',
+      'medicines',
+      'batches',
+      'retailers',
+      'catalog',
+      'suppliers',
+      'warehouses',
+      'accounts',
+      'reports',
+      'compliance',
       'settings',
       'sync'
     ];
@@ -371,24 +391,20 @@ const MainApp: React.FC = () => {
       );
       if (matchedNavDef?.navTab) {
         e.preventDefault();
-        const targetTab = matchedNavDef.navTab;
-        const isDist = localStorage.getItem('tenant_business_type') === 'WHOLESALE_DISTRIBUTOR';
-        if (targetTab === 'sales' && isDist) {
-          setCurrentTab('b2b_orders');
-        } else {
-          setCurrentTab(targetTab);
-        }
+        setCurrentTab(matchedNavDef.navTab);
         return;
       }
 
       if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'PageDown' || e.key === 'PageUp')) {
         e.preventDefault();
+        const isDist = localStorage.getItem('tenant_business_type') === 'WHOLESALE_DISTRIBUTOR';
+        const tabsList = isDist ? wholesaleTabsOrder : retailTabsOrder;
         setCurrentTab(prev => {
-          const idx = desktopTabsOrder.indexOf(prev);
+          const idx = tabsList.indexOf(prev);
           const safeIdx = idx === -1 ? 0 : idx;
           const delta = e.key === 'PageDown' ? 1 : -1;
-          const nextIdx = (safeIdx + delta + desktopTabsOrder.length) % desktopTabsOrder.length;
-          return desktopTabsOrder[nextIdx];
+          const nextIdx = (safeIdx + delta + tabsList.length) % tabsList.length;
+          return tabsList[nextIdx];
         });
         return;
       }
@@ -501,19 +517,12 @@ const MainApp: React.FC = () => {
     setIsUpgradeModalOpen
   ]);
 
-  // Strict Tenant Role Isolation & Live RBAC Redirect
+  // Live RBAC Redirect (Wholesale B2B shares full access to all Retailer + Wholesale ERP suites)
   const activeBusinessType = localStorage.getItem('tenant_business_type');
   useEffect(() => {
-    if (activeBusinessType === 'WHOLESALE_DISTRIBUTOR') {
-      const forbiddenRetailTabs = ['pos', 'customers', 'compliance', 'batches', 'medicines'];
-      if (forbiddenRetailTabs.includes(currentTab)) {
-        setCurrentTab('dashboard');
-        return;
-      }
-    }
-
     const permissionMap: Record<string, string> = {
       pos: 'pos',
+      wholesale_pos: 'pos',
       sales: 'sales',
       purchase: 'purchases',
       inventory: 'inventory',
@@ -543,13 +552,14 @@ const MainApp: React.FC = () => {
   // Enforce Desktop-ONLY Emergency Offline POS module lock & Post-Recovery Sync Lock
   useEffect(() => {
     if (isDesktopElectron && !isOnline) {
-      if (currentTab !== 'pos' && currentTab !== 'sync') {
-        setCurrentTab('pos');
+      const targetPosTab = activeBusinessType === 'WHOLESALE_DISTRIBUTOR' ? 'wholesale_pos' : 'pos';
+      if (currentTab !== 'pos' && currentTab !== 'wholesale_pos' && currentTab !== 'sync') {
+        setCurrentTab(targetPosTab);
       }
     } else if (requiresRecoveryLock && currentTab !== 'sync') {
       setCurrentTab('sync');
     }
-  }, [isDesktopElectron, isOnline, requiresRecoveryLock, currentTab]);
+  }, [isDesktopElectron, isOnline, requiresRecoveryLock, currentTab, activeBusinessType]);
 
   // Dedicated CODESSEVEN Super Admin Route (/super-admin or #/super-admin)
   // Accessible ONLY via dedicated URL
@@ -829,11 +839,21 @@ const MainApp: React.FC = () => {
           )}
 
           {currentTab === 'b2b_orders' && (
-            <DistributorDashboard initialTab="orders" onNavigate={(tab) => setCurrentTab(tab)} />
+            <DistributorDashboard
+              initialTab="orders"
+              onNavigate={(tab) => setCurrentTab(tab)}
+              onOpenReceipt={(inv) => setActiveReceiptModalInvoice(inv)}
+              onOpenStandardInvoice={(inv) => setActiveStandardInvoiceModal(inv)}
+            />
           )}
 
           {currentTab === 'wholesale_pos' && (
-            <DistributorDashboard initialTab="wholesale_pos" onNavigate={(tab) => setCurrentTab(tab)} />
+            <DistributorDashboard
+              initialTab="wholesale_pos"
+              onNavigate={(tab) => setCurrentTab(tab)}
+              onOpenReceipt={(inv) => setActiveReceiptModalInvoice(inv)}
+              onOpenStandardInvoice={(inv) => setActiveStandardInvoiceModal(inv)}
+            />
           )}
 
           {(currentTab === 'new_rx' || currentTab === 'patients' || currentTab === 'prescriptions') && (
@@ -844,15 +864,30 @@ const MainApp: React.FC = () => {
           )}
 
           {currentTab === 'retailers' && (
-            <DistributorDashboard initialTab="retailers" onNavigate={(tab) => setCurrentTab(tab)} />
+            <DistributorDashboard
+              initialTab="retailers"
+              onNavigate={(tab) => setCurrentTab(tab)}
+              onOpenReceipt={(inv) => setActiveReceiptModalInvoice(inv)}
+              onOpenStandardInvoice={(inv) => setActiveStandardInvoiceModal(inv)}
+            />
           )}
 
           {currentTab === 'catalog' && (
-            <DistributorDashboard initialTab="catalog" onNavigate={(tab) => setCurrentTab(tab)} />
+            <DistributorDashboard
+              initialTab="catalog"
+              onNavigate={(tab) => setCurrentTab(tab)}
+              onOpenReceipt={(inv) => setActiveReceiptModalInvoice(inv)}
+              onOpenStandardInvoice={(inv) => setActiveStandardInvoiceModal(inv)}
+            />
           )}
 
           {currentTab === 'warehouses' && (
-            <DistributorDashboard initialTab="warehouses" onNavigate={(tab) => setCurrentTab(tab)} />
+            <DistributorDashboard
+              initialTab="warehouses"
+              onNavigate={(tab) => setCurrentTab(tab)}
+              onOpenReceipt={(inv) => setActiveReceiptModalInvoice(inv)}
+              onOpenStandardInvoice={(inv) => setActiveStandardInvoiceModal(inv)}
+            />
           )}
 
           {currentTab === 'pos' && (

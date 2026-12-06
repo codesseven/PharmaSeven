@@ -37,9 +37,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 
   const distributorItems = [
     { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
-    { id: 'b2b_orders', label: 'B2B Orders', icon: Boxes, isPrimary: true },
-    { id: 'catalog', label: 'PTR Catalog', icon: ReceiptText },
-    { id: 'retailers', label: 'Chemists', icon: Users },
+    { id: 'wholesale_pos', label: 'Fast Bill', icon: ReceiptText, isPrimary: true },
+    { id: 'b2b_orders', label: 'B2B Orders', icon: Boxes },
+    { id: 'inventory', label: 'Stock', icon: FileSpreadsheet },
     { id: '__menu__', label: 'More', icon: Menu, isAction: true }
   ];
 

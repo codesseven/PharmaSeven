@@ -74,7 +74,7 @@ export function inferDomainsFromUrl(urlPath: string): string[] {
   } else if (p.includes('/api/branches')) {
     ['branches', 'inventory', 'admin'].forEach((d) => domains.add(d));
   } else if (p.includes('/api/distributor') || p.includes('/api/b2b')) {
-    ['distributor', 'suppliers', 'purchases', 'inventory', 'batches', 'accounts', 'reports'].forEach((d) => domains.add(d));
+    ['distributor', 'suppliers', 'purchases', 'inventory', 'medicines', 'batches', 'invoices', 'sales', 'accounts', 'reports', 'compliance'].forEach((d) => domains.add(d));
   } else if (p.includes('/api/sectors')) {
     ['sectors', 'inventory', 'compliance', 'medicines'].forEach((d) => domains.add(d));
   } else if (p.includes('/api/tenant')) {

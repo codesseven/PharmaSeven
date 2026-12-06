@@ -116,6 +116,43 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       }
     },
     {
+      id: 'nav-wholesale-pos',
+      title: 'Wholesale B2B Counter POS',
+      subtitle: 'Form 20B/21B wholesale billing, PTR schemes, credit khata & stickers',
+      category: 'NAVIGATION',
+      icon: Truck,
+      badge: 'B2B POS',
+      action: () => {
+        if (onNavigateTab) onNavigateTab('wholesale_pos');
+        else window.location.hash = '#/wholesale_pos';
+        onClose();
+      }
+    },
+    {
+      id: 'nav-b2b-orders',
+      title: 'B2B Wholesale Orders & Dispatch',
+      subtitle: 'Accept chemist orders, allocate FEFO batches, dispatch e-Way bills',
+      category: 'NAVIGATION',
+      icon: Layers,
+      badge: 'B2B',
+      action: () => {
+        if (onNavigateTab) onNavigateTab('b2b_orders');
+        onClose();
+      }
+    },
+    {
+      id: 'nav-medicines-master',
+      title: 'Medicine Master & Barcode Stickers',
+      subtitle: 'Add/edit medicines, HSN, GST, multi-select barcode & 2D QR sticker printing',
+      category: 'NAVIGATION',
+      icon: Pill,
+      badge: 'Stickers',
+      action: () => {
+        if (onNavigateTab) onNavigateTab('medicines');
+        onClose();
+      }
+    },
+    {
       id: 'nav-inventory',
       title: 'Medicine Inventory & Batches',
       subtitle: 'Stock levels, expiry audit, rack locations, batch master',

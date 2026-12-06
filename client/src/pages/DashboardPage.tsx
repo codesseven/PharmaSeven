@@ -73,7 +73,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       <div className="space-y-6">
       {/* 1. Dedicated Wholesale Distributor ERP Dashboard */}
       {businessType === 'WHOLESALE_DISTRIBUTOR' && (
-        <DistributorDashboard onNavigate={onNavigate} />
+        <DistributorDashboard
+          onNavigate={onNavigate}
+          onOpenReceipt={onOpenReceipt}
+          onOpenStandardInvoice={onOpenStandardInvoice}
+        />
       )}
 
       {/* 2. Dedicated Retail & Generic Pharmacy POS Dashboard */}

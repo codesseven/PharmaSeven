@@ -68,8 +68,14 @@ import {
   Tag,
   BookOpen,
   Wallet,
-  MessageSquare
+  MessageSquare,
+  RotateCcw,
+  Camera
 } from 'lucide-react';
+import { useTrustedClock, getTrustedNowMs, getTrustedIsoDate, formatTrustedDate, formatTrustedTime } from '../../utils/trustedClock';
+import { CameraBarcodeScannerModal } from '../CameraBarcodeScannerModal';
+import { ScannerStatusBadge } from '../common/ScannerStatusBadge';
+import { BarcodeLabelPrintStudioModal, type PrintableBarcodeItem } from '../modals/BarcodeLabelPrintStudioModal';
 import {
   AreaChart,
   Area,
@@ -94,11 +100,25 @@ import {
 
 interface DistributorDashboardProps {
   onNavigate?: (tab: string) => void;
+  onOpenReceipt?: (invoice: any) => void;
+  onOpenStandardInvoice?: (invoice: any) => void;
   initialTab?: 'overview' | 'orders' | 'retailers' | 'catalog' | 'warehouses' | 'wholesale_pos';
 }
 
-export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ initialTab = 'overview', onNavigate }) => {
+export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
+  initialTab = 'overview',
+  onNavigate,
+  onOpenReceipt,
+  onOpenStandardInvoice
+}) => {
   const [activeTab, setActiveTab] = useState<'overview' | 'orders' | 'retailers' | 'catalog' | 'warehouses' | 'wholesale_pos'>(initialTab);
+  const { dateFormatted: liveDateFormatted, timeFormatted: liveTimeFormatted } = useTrustedClock(1000);
+  const [depotInvoices, setDepotInvoices] = useState<any[]>([]);
+  const [depotBatches, setDepotBatches] = useState<any[]>([]);
+  const [isCameraScannerOpen, setIsCameraScannerOpen] = useState<boolean>(false);
+  const [isLabelStudioOpen, setIsLabelStudioOpen] = useState<boolean>(false);
+  const [labelStudioSeedItem, setLabelStudioSeedItem] = useState<any | null>(null);
+  const [selectedCatalogIds, setSelectedCatalogIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (initialTab) setActiveTab(initialTab);
@@ -153,7 +173,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState<boolean>(false);
   const [payingChemist, setPayingChemist] = useState<any | null>(null);
   const [paymentAmount, setPaymentAmount] = useState<number | string>('');
-  const [paymentDate, setPaymentDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [paymentDate, setPaymentDate] = useState<string>(() => getTrustedIsoDate());
   const [paymentMode, setPaymentMode] = useState<'Cash' | 'UPI' | 'NEFT' | 'Cheque'>('UPI');
   const [paymentRefNumber, setPaymentRefNumber] = useState<string>('');
   const [paymentNotes, setPaymentNotes] = useState<string>('');
@@ -190,8 +210,8 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
   // Advanced B2B Wholesale Order Modal
   const [isNewOrderModalOpen, setIsNewOrderModalOpen] = useState<boolean>(false);
   const [selectedRetailerId, setSelectedRetailerId] = useState<string>('TNT-RETAIL-001');
-  const [orderExpectedDate, setOrderExpectedDate] = useState<string>(
-    new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10)
+  const [orderExpectedDate, setOrderExpectedDate] = useState<string>(() =>
+    new Date(getTrustedNowMs() + 2 * 86400000).toISOString().slice(0, 10)
   );
   const [orderPaymentTerms, setOrderPaymentTerms] = useState<string>('30 Days Net');
   const [orderNotes, setOrderNotes] = useState<string>('Urgent stock replenishment. Please dispatch with GST Tax Invoice.');
@@ -318,7 +338,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
   // Invoice Print Format Toggle (A4 Tax Invoice vs 80mm Fast Thermal)
   const [invoicePrintFormat, setInvoicePrintFormat] = useState<'A4' | 'THERMAL'>('A4');
 
-  // Pos Cart Line Items
+  // Pos Cart Line Items (Starts clean ready for barcode / quick-add)
   const [posCart, setPosCart] = useState<Array<{
     id: string;
     medicineId: string;
@@ -335,42 +355,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
     mrp: number;
     gstPercent: number;
     hsnCode?: string;
-  }>>([
-    {
-      id: 'pos-1',
-      medicineId: 'MED-AUG-625',
-      name: 'Augmentin 625 Duo Tablet',
-      genericName: 'Amoxicillin & Potassium Clavulanate',
-      batchNumber: 'AUG24D01',
-      expiryDate: '2027-08',
-      packSize: '10x10 Tablets',
-      unit: 'Boxes',
-      rate: 170.00,
-      discountPercent: 0,
-      quantity: 50,
-      freeQty: 5,
-      mrp: 223.50,
-      gstPercent: 12,
-      hsnCode: '30049099'
-    },
-    {
-      id: 'pos-2',
-      medicineId: 'MED-PAN-D',
-      name: 'Pan-D Capsule',
-      genericName: 'Pantoprazole & Domperidone',
-      batchNumber: 'PAN24K12',
-      expiryDate: '2027-10',
-      packSize: '10x15 Capsules',
-      unit: 'Boxes',
-      rate: 138.00,
-      discountPercent: 0,
-      quantity: 50,
-      freeQty: 5,
-      mrp: 199.00,
-      gstPercent: 12,
-      hsnCode: '30049099'
-    }
-  ]);
+  }>>([]);
 
   const [actionSuccessMsg, setActionSuccessMsg] = useState<string>('');
   const activeTenant = localStorage.getItem('tenant_id') || 'TNT-WHOL-2665';
@@ -389,7 +374,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
     const isSilent = silent === true;
     try {
       if (!isSilent) setLoading(true);
-      const [dashRes, profRes, ordRes, retRes, prodRes, whRes, smRes, schRes, reqRes] = await Promise.all([
+      const [dashRes, profRes, ordRes, retRes, prodRes, whRes, smRes, schRes, reqRes, invRes, batRes] = await Promise.all([
         fetch(`/api/distributor/dashboard?tenantId=${activeTenant}`).catch(() => null),
         fetch(`/api/distributor/profile?tenantId=${activeTenant}`).catch(() => null),
         fetch(`/api/distributor/orders?tenantId=${activeTenant}`).catch(() => null),
@@ -398,7 +383,9 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
         fetch(`/api/distributor/warehouses?tenantId=${activeTenant}`).catch(() => null),
         fetch(`/api/distributor/salesmen?tenantId=${activeTenant}`).catch(() => null),
         fetch(`/api/distributor/schemes?tenantId=${activeTenant}`).catch(() => null),
-        fetch(`/api/distributor/connection-requests?tenantId=${activeTenant}`).catch(() => null)
+        fetch(`/api/distributor/connection-requests?tenantId=${activeTenant}`).catch(() => null),
+        fetch('/api/invoices').catch(() => null),
+        fetch('/api/batches').catch(() => null)
       ]);
 
       if (dashRes && dashRes.ok) setDashboardData(await dashRes.json());
@@ -419,6 +406,14 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
       if (reqRes && reqRes.ok) {
         const reqData = await reqRes.json();
         if (Array.isArray(reqData)) setConnectionRequests(reqData);
+      }
+      if (invRes && invRes.ok) {
+        const invData = await invRes.json();
+        if (Array.isArray(invData)) setDepotInvoices(invData);
+      }
+      if (batRes && batRes.ok) {
+        const batData = await batRes.json();
+        if (Array.isArray(batData)) setDepotBatches(batData);
       }
     } catch (err) {
       console.error('Failed to load distributor data', err);
@@ -543,8 +538,28 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
     }
   };
 
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('pharmaseven:transaction-busy', {
+        detail: {
+          busy: activeTab === 'wholesale_pos' && posCart.length > 0,
+          reason: posCart.length > 0 ? 'Wholesale B2B invoice in cart — complete or hold sale first.' : ''
+        }
+      })
+    );
+  }, [activeTab, posCart.length]);
+
   useHardwareBarcodeScanner({
-    enabled: activeTab === 'wholesale_pos' && !isBatchModalOpen && !isParkedModalOpen && !activeTaxInvoiceOrder,
+    enabled:
+      activeTab === 'wholesale_pos' &&
+      !isBatchModalOpen &&
+      !isParkedModalOpen &&
+      !activeTaxInvoiceOrder &&
+      !isLabelStudioOpen &&
+      !isCameraScannerOpen &&
+      !isConnectModalOpen &&
+      !isNewOrderModalOpen &&
+      !isRegisterChemistModalOpen,
     maxInterKeyMs: 165,
     idleFlushMs: 175,
     onScan: (parsed) => handleBarcodeOrInstantAdd(parsed)
@@ -649,8 +664,8 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
     const totalAmount = Math.round(subTotal + gst);
 
     const newParked = {
-      id: `PARK-${Date.now().toString().slice(-6)}`,
-      savedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      id: `PARK-${getTrustedNowMs().toString().slice(-6)}`,
+      savedAt: formatTrustedTime(undefined, { hour: '2-digit', minute: '2-digit', hour12: true }),
       buyerType: posBuyerType,
       buyerName,
       buyerGstin: posBuyerType === 'REGISTERED_RETAILER' ? selectedRet?.retailerGstin : posWalkinGstin,
@@ -808,7 +823,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
 
         setActiveTaxInvoiceOrder({
           invoiceNumber: invNum,
-          invoiceDate: new Date().toISOString().slice(0, 10),
+          invoiceDate: getTrustedIsoDate(),
           retailerName: data.retailerName || buyerName,
           retailerGstin: buyerGstin,
           retailerDl: buyerDlNo,
@@ -1238,13 +1253,46 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="px-3 py-1.5 bg-white/10 border border-white/20 rounded-xl flex items-center gap-1.5 text-[11px] font-mono font-bold text-teal-100">
+              <Clock className="w-3.5 h-3.5 text-teal-300" />
+              <span>{liveDateFormatted}</span>
+              <span className="text-white">•</span>
+              <span className="text-white font-black">{liveTimeFormatted}</span>
+              <span className="text-[9px] bg-emerald-500/30 text-emerald-200 px-1.5 py-0.2 rounded">LIVE</span>
+            </div>
+
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('sales')}
+                className="px-3 py-2 bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                title="View Wholesale Invoices & Process Sales Return"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-amber-300" />
+                <span>Sales &amp; Return</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setLabelStudioSeedItem(null);
+                setIsLabelStudioOpen(true);
+              }}
+              className="px-3 py-2 bg-slate-900/60 hover:bg-slate-900 border border-white/20 text-white font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer"
+              title="Open Advanced Barcode & 2D Sticker Print Studio"
+            >
+              <Printer className="w-3.5 h-3.5 text-teal-300" />
+              <span>Print Stickers</span>
+            </button>
+
             <button
               onClick={() => {
                 setIsConnectModalOpen(true);
                 searchRetailers('');
               }}
-              className="px-3.5 py-2.5 bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold rounded-xl text-xs transition-all flex items-center gap-2 cursor-pointer"
+              className="px-3.5 py-2 bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold rounded-xl text-xs transition-all flex items-center gap-2 cursor-pointer"
             >
               <UserCheck className="w-4 h-4 text-teal-200" />
               <span>Connect Chemist</span>
@@ -1253,18 +1301,18 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
             <button
               onClick={() => {
                 setActiveTab('wholesale_pos');
-                posSearchInputRef.current?.focus();
+                setTimeout(() => posSearchInputRef.current?.focus(), 60);
               }}
-              className="px-5 py-2.5 bg-[#16B8B0] hover:bg-teal-400 text-slate-950 font-black rounded-xl text-xs shadow-md transition-all flex items-center gap-2 cursor-pointer"
+              className="px-4 py-2 bg-[#16B8B0] hover:bg-teal-400 text-slate-950 font-black rounded-xl text-xs shadow-md transition-all flex items-center gap-2 cursor-pointer"
             >
               <PlusCircle className="w-4 h-4" />
-              <span>+ New B2B Wholesale Order</span>
+              <span>Launch Wholesale POS (F2)</span>
             </button>
 
             <button
-              onClick={fetchDistributorData}
+              onClick={() => fetchDistributorData()}
               title="Refresh ERP Data"
-              className="p-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl transition-all cursor-pointer"
+              className="p-2 bg-white/10 hover:bg-white/20 text-white rounded-xl transition-all cursor-pointer"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
@@ -1277,68 +1325,126 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
       {/* ========================================================================= */}
       {/* TAB 1: OVERVIEW & EXECUTIVE KPIS */}
       {/* ========================================================================= */}
-      {activeTab === 'overview' && (
-        <div className="space-y-6">
-          {/* Top KPI Cards */}
+      {activeTab === 'overview' && (() => {
+        const invoiceRevenueTotal = depotInvoices.reduce((s, inv) => s + (Number(inv.grandTotal) || 0), 0);
+        const displaySales = Number(dashboardData?.kpis?.todaySales ?? 0) || invoiceRevenueTotal;
+        const nearExpiryCount = depotBatches.filter((b) => {
+          const diff = Math.ceil((new Date(b.expiryDate).getTime() - getTrustedNowMs()) / 86400000);
+          return diff >= 0 && diff <= 90;
+        }).length || Number(dashboardData?.kpis?.inventory?.nearExpiryBatches ?? 0);
+        const lowStockCount = catalog.filter((c) => Number(c.availableStock ?? 0) <= 20).length || Number(dashboardData?.kpis?.inventory?.lowStockProducts ?? 0);
+        const pendingOrdersCount = orders.filter(o => o.status === 'PENDING' || o.status === 'PLACED' || o.status === 'ACCEPTED').length;
+        const stockVal = Number(dashboardData?.kpis?.inventory?.stockValuation ?? dashboardData?.kpis?.totalInventoryValue ?? 0);
+
+        return (
+        <div className="space-y-5">
+          {/* Quick All-Suite Shortcuts (Retailer + Wholesale Feature Parity) */}
+          {onNavigate && (
+            <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-black text-slate-500 uppercase tracking-wider px-1">Quick Suite Access:</span>
+              {[
+                { label: 'Wholesale POS', icon: Receipt, tab: 'wholesale_pos', action: () => setActiveTab('wholesale_pos') },
+                { label: 'Sales & Returns', icon: RotateCcw, tab: 'sales' },
+                { label: 'Manufacturing Inwards', icon: Truck, tab: 'purchase' },
+                { label: 'Warehouse Stock', icon: Boxes, tab: 'inventory' },
+                { label: 'Medicine Master', icon: Pill, tab: 'medicines' },
+                { label: `Batch & Expiry (${nearExpiryCount})`, icon: Clock, tab: 'batches' },
+                { label: 'B2B GST & Accounts', icon: FileSpreadsheet, tab: 'accounts' },
+                { label: '10 Report Suites', icon: Activity, tab: 'reports' },
+                { label: '20B/21B Compliance', icon: ShieldCheck, tab: 'compliance' }
+              ].map((q) => {
+                const QIcon = q.icon;
+                return (
+                  <button
+                    key={q.tab}
+                    type="button"
+                    onClick={() => (q.action ? q.action() : onNavigate(q.tab))}
+                    className="px-2.5 py-1.5 bg-slate-50 hover:bg-teal-50 text-slate-700 hover:text-[#008F91] border border-slate-200 hover:border-teal-300 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <QIcon className="w-3.5 h-3.5 text-[#008F91]" />
+                    <span>{q.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Top Clickable KPI Cards (Bound to Live DB) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+            <div
+              onClick={() => onNavigate?.('sales')}
+              className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs hover:border-teal-300 hover:shadow-md transition-all cursor-pointer group"
+              title="Click to open Sales & Returns Register"
+            >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">Today's Wholesale Billing</span>
+                <span className="text-xs font-semibold text-slate-500 group-hover:text-[#008F91]">Recorded Wholesale Sales</span>
                 <span className="p-2 bg-emerald-50 text-emerald-600 rounded-xl">
                   <TrendingUp className="w-4 h-4" />
                 </span>
               </div>
               <div className="text-xl font-black text-slate-900 mt-2">
-                ₹{Number(dashboardData?.kpis?.todaySales || 184500).toLocaleString('en-IN')}
+                ₹{displaySales.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </div>
               <div className="flex items-center gap-1 text-[11px] text-emerald-600 font-bold mt-1">
                 <ArrowUpRight className="w-3 h-3" />
-                <span>+18.4% vs yesterday</span>
+                <span>{depotInvoices.length} invoices &bull; View Sales &amp; Returns →</span>
               </div>
             </div>
 
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+            <div
+              onClick={() => setActiveTab('orders')}
+              className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs hover:border-blue-300 hover:shadow-md transition-all cursor-pointer group"
+              title="Click to manage B2B Chemist Orders"
+            >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">Active Chemist Orders</span>
+                <span className="text-xs font-semibold text-slate-500 group-hover:text-blue-600">Active B2B Chemist Orders</span>
                 <span className="p-2 bg-blue-50 text-blue-600 rounded-xl">
                   <Boxes className="w-4 h-4" />
                 </span>
               </div>
               <div className="text-xl font-black text-slate-900 mt-2">
-                {orders.filter(o => o.status === 'PENDING' || o.status === 'ACCEPTED').length || 7} Pending
+                {pendingOrdersCount} Pending
               </div>
               <div className="text-[11px] text-slate-500 mt-1">
-                Total Orders: <strong className="text-slate-800">{orders.length || 14}</strong>
+                Total Orders: <strong className="text-slate-800">{orders.length}</strong> &bull; {retailers.length} KYC Chemists
               </div>
             </div>
 
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+            <div
+              onClick={() => onNavigate?.('batches')}
+              className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs hover:border-amber-300 hover:shadow-md transition-all cursor-pointer group"
+              title="Click to open Batch & Expiry Quarantine Control"
+            >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">Connected Chemist Stores</span>
-                <span className="p-2 bg-purple-50 text-purple-600 rounded-xl">
-                  <Users className="w-4 h-4" />
+                <span className="text-xs font-semibold text-slate-500 group-hover:text-amber-600">Near Expiry (&lt;90d) &amp; Stock Alerts</span>
+                <span className="p-2 bg-amber-50 text-amber-600 rounded-xl">
+                  <Clock className="w-4 h-4" />
                 </span>
               </div>
-              <div className="text-xl font-black text-slate-900 mt-2">
-                {retailers.length || 12} Chemists
+              <div className="text-xl font-black text-amber-600 mt-2">
+                {nearExpiryCount} Expiring Batches
               </div>
-              <div className="text-[11px] text-purple-700 font-semibold mt-1">
-                Form 20B/21B KYC Verified
+              <div className="text-[11px] text-amber-700 font-semibold mt-1">
+                {lowStockCount} Low Stock SKUs &bull; Inspect Batch Center →
               </div>
             </div>
 
-            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+            <div
+              onClick={() => onNavigate?.('inventory')}
+              className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs hover:border-emerald-300 hover:shadow-md transition-all cursor-pointer group"
+              title="Click to inspect Warehouse Stock Ledger"
+            >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-500">Total Depot Stock Value</span>
-                <span className="p-2 bg-amber-50 text-amber-600 rounded-xl">
+                <span className="text-xs font-semibold text-slate-500 group-hover:text-emerald-600">Total Depot Stock Value</span>
+                <span className="p-2 bg-purple-50 text-purple-600 rounded-xl">
                   <IndianRupee className="w-4 h-4" />
                 </span>
               </div>
               <div className="text-xl font-black text-slate-900 mt-2">
-                ₹{Number(dashboardData?.kpis?.totalInventoryValue || 3840000).toLocaleString('en-IN')}
+                ₹{stockVal.toLocaleString('en-IN')}
               </div>
               <div className="text-[11px] text-slate-500 mt-1">
-                Formulary: <strong className="text-slate-800">{catalog.length || 85} SKUs</strong>
+                Formulary: <strong className="text-slate-800">{catalog.length} SKUs</strong> &bull; {warehouses.length} Depot(s)
               </div>
             </div>
           </div>
@@ -1430,8 +1536,98 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
               </div>
             </div>
           </div>
+
+          {/* Recent Wholesale Invoices & Quick Returns Table (Parity with Retailer Overview) */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Receipt className="w-4 h-4 text-[#008F91]" />
+                <h3 className="font-bold text-sm text-slate-900">Recent Wholesale Bills &amp; Tax Invoices</h3>
+              </div>
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('sales')}
+                  className="text-xs text-[#008F91] font-bold hover:underline cursor-pointer"
+                >
+                  Open Sales &amp; Returns Register →
+                </button>
+              )}
+            </div>
+            {depotInvoices.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-400">
+                No wholesale counter invoices yet. Click <strong>Launch Wholesale POS (F2)</strong> above to generate your first GST Tax Invoice.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                    <tr>
+                      <th className="p-3">Invoice #</th>
+                      <th className="p-3">Date &amp; Time</th>
+                      <th className="p-3">Chemist / Buyer</th>
+                      <th className="p-3">Payment</th>
+                      <th className="p-3 text-right">Grand Total</th>
+                      <th className="p-3 text-right">Quick Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {depotInvoices.slice(0, 8).map((inv) => (
+                      <tr key={inv.id} className="hover:bg-slate-50/70">
+                        <td className="p-3 font-mono font-bold text-teal-800">{inv.invoiceNumber}</td>
+                        <td className="p-3 text-slate-500">
+                          {formatTrustedDate(inv.date)} {formatTrustedTime(inv.date, { hour: '2-digit', minute: '2-digit', hour12: true })}
+                        </td>
+                        <td className="p-3 font-semibold text-slate-900">{inv.customerName || 'B2B Chemist Store'}</td>
+                        <td className="p-3">
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-bold">
+                            {inv.paymentMethod || 'Cash'}
+                          </span>
+                        </td>
+                        <td className="p-3 text-right font-mono font-black text-slate-900">
+                          ₹{Number(inv.grandTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="p-3 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            {onOpenReceipt && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenReceipt(inv)}
+                                className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-bold cursor-pointer"
+                              >
+                                Thermal
+                              </button>
+                            )}
+                            {onOpenStandardInvoice && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenStandardInvoice(inv)}
+                                className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-[#008F91] rounded-lg text-[11px] font-bold cursor-pointer"
+                              >
+                                A4 Tax
+                              </button>
+                            )}
+                            {onNavigate && (
+                              <button
+                                type="button"
+                                onClick={() => onNavigate('sales')}
+                                className="px-2 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-lg text-[11px] font-bold cursor-pointer"
+                              >
+                                Return
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* TAB 2: WHOLESALE POS COUNTER BILLING (ULTRA-FAST & STREAMLINED) */}
@@ -1544,8 +1740,53 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
               </button>
             </div>
 
-            {/* Right: Desk Quick Actions */}
-            <div className="flex items-center gap-2 shrink-0">
+            {/* Right: Desk Quick Actions + Live Clock + Barcode / Sticker Tools */}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="px-2.5 py-1 bg-teal-50 border border-teal-200 rounded-xl flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#003F46]">
+                <Clock className="w-3.5 h-3.5 text-[#008F91]" />
+                <span>{liveDateFormatted}</span>
+                <span>•</span>
+                <span className="font-black">{liveTimeFormatted}</span>
+                <span className="text-[9px] bg-emerald-600 text-white px-1 py-0.2 rounded">LIVE</span>
+              </div>
+
+              <ScannerStatusBadge />
+
+              <button
+                type="button"
+                onClick={() => setIsCameraScannerOpen(true)}
+                className="px-2.5 py-1.5 text-xs text-[#003F46] bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-xl font-bold cursor-pointer flex items-center gap-1.5"
+                title="Scan barcode via Webcam / Camera"
+              >
+                <Camera className="w-3.5 h-3.5 text-[#008F91]" />
+                <span>Camera Scan</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setLabelStudioSeedItem(null);
+                  setIsLabelStudioOpen(true);
+                }}
+                className="px-2.5 py-1.5 text-xs text-white bg-slate-800 hover:bg-slate-900 rounded-xl font-bold cursor-pointer flex items-center gap-1.5"
+                title="Print Thermal / A4 Barcode & 2D QR Stickers"
+              >
+                <Printer className="w-3.5 h-3.5 text-teal-300" />
+                <span>Print Stickers</span>
+              </button>
+
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('sales')}
+                  className="px-2.5 py-1.5 text-xs text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl font-bold cursor-pointer flex items-center gap-1.5"
+                  title="Open Sales Register & Process Sales Return"
+                >
+                  <RotateCcw className="w-3.5 h-3.5 text-[#008F91]" />
+                  <span>Sales Return</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={handleParkCurrentSale}
@@ -2041,7 +2282,10 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
                   const cashDiscountAmount = (subTotal * posCashDiscountPercent) / 100;
                   const taxableSubtotal = Math.max(0, subTotal - cashDiscountAmount);
                   const totalGst = posCart.reduce(
-                    (acc, it) => acc + (it.quantity * it.rate * (1 - (it.discountPercent || 0) / 100) * it.gstPercent) / 100,
+                    (acc, it) =>
+                      acc +
+                      (it.quantity * it.rate * (1 - (it.discountPercent || 0) / 100) * (1 - posCashDiscountPercent / 100) * it.gstPercent) /
+                        100,
                     0
                   );
                   const totalFreeUnits = posCart.reduce((acc, it) => acc + (it.freeQty || 0), 0);
@@ -2895,18 +3139,45 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
             <div>
               <h3 className="font-bold text-sm text-slate-900">Wholesale Formulary &amp; PTR Price Master ({catalog.length} SKUs)</h3>
-              <p className="text-xs text-slate-500">Price to Retailer (PTR), GST Rates &amp; Active Wholesale Schemes</p>
+              <p className="text-xs text-slate-500">Price to Retailer (PTR), GST Rates, Active Wholesale Schemes &amp; Bulk Barcode Stickers</p>
             </div>
 
-            <div className="relative w-full sm:w-64">
-              <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search Medicine or Formula..."
-                value={catalogSearchQuery}
-                onChange={e => setCatalogSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 border border-slate-200 rounded-xl text-xs focus:border-[#008F91] outline-hidden"
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setLabelStudioSeedItem(null);
+                  setIsLabelStudioOpen(true);
+                }}
+                className="px-3 py-1.5 bg-[#008F91] hover:bg-[#007A7C] text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>
+                  {selectedCatalogIds.size > 0 ? `Print Stickers (${selectedCatalogIds.size})` : 'Print Stickers'}
+                </span>
+              </button>
+
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('medicines')}
+                  className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <PlusCircle className="w-3.5 h-3.5 text-teal-300" />
+                  <span>Full Medicine Master</span>
+                </button>
+              )}
+
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 absolute left-3 top-2 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search Medicine or Formula..."
+                  value={catalogSearchQuery}
+                  onChange={e => setCatalogSearchQuery(e.target.value)}
+                  className="w-full pl-9 pr-3 py-1.5 border border-slate-200 rounded-xl text-xs focus:border-[#008F91] outline-hidden"
+                />
+              </div>
             </div>
           </div>
 
@@ -2915,6 +3186,18 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                   <tr>
+                    <th className="p-3 w-8 text-center">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all catalog medicines for sticker print"
+                        checked={catalog.length > 0 && catalog.every((c) => selectedCatalogIds.has(c.id))}
+                        onChange={(e) => {
+                          if (e.target.checked) setSelectedCatalogIds(new Set(catalog.map((c) => c.id)));
+                          else setSelectedCatalogIds(new Set());
+                        }}
+                        className="accent-[#008F91] cursor-pointer"
+                      />
+                    </th>
                     <th className="p-3">Brand &amp; Composition</th>
                     <th className="p-3">Pack Size</th>
                     <th className="p-3">Active Scheme</th>
@@ -2932,11 +3215,28 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
                       const q = catalogSearchQuery.toLowerCase();
                       return (
                         c.name.toLowerCase().includes(q) ||
-                        (c.genericName && c.genericName.toLowerCase().includes(q))
+                        (c.genericName && c.genericName.toLowerCase().includes(q)) ||
+                        (c.barcode && c.barcode.toLowerCase().includes(q))
                       );
                     })
                     .map(item => (
-                      <tr key={item.id} className="hover:bg-slate-50/60">
+                      <tr key={item.id} className={`hover:bg-slate-50/60 ${selectedCatalogIds.has(item.id) ? 'bg-teal-50/50' : ''}`}>
+                        <td className="p-3 text-center">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${item.name} for sticker print`}
+                            checked={selectedCatalogIds.has(item.id)}
+                            onChange={(e) => {
+                              setSelectedCatalogIds((prev) => {
+                                const next = new Set(prev);
+                                if (e.target.checked) next.add(item.id);
+                                else next.delete(item.id);
+                                return next;
+                              });
+                            }}
+                            className="accent-[#008F91] cursor-pointer"
+                          />
+                        </td>
                         <td className="p-3">
                           <span className="font-bold text-slate-900 block">{item.name}</span>
                           <span className="text-[10px] text-teal-800">{item.genericName || item.composition}</span>
@@ -2947,21 +3247,35 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
                         <td className="p-3 font-mono text-slate-500">₹{Number(item.mrp || 190).toFixed(2)}</td>
                         <td className="p-3">{item.gstRate || 12}%</td>
                         <td className="p-3">
-                          <span className="font-bold text-emerald-700">{item.availableStock || 500}</span>
+                          <span className="font-bold text-emerald-700">{item.availableStock ?? 0}</span>
                         </td>
                         <td className="p-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingCatalogItem(item);
-                              setEditPtr(Number(item.ptr || 140));
-                              setEditScheme(item.scheme || '10+1 Free');
-                              setEditStock(Number(item.availableStock || 500));
-                            }}
-                            className="p-1.5 text-slate-600 hover:text-[#008F91] cursor-pointer"
-                          >
-                            <Edit3 className="w-4 h-4" />
-                          </button>
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLabelStudioSeedItem(item);
+                                setIsLabelStudioOpen(true);
+                              }}
+                              className="p-1.5 text-slate-500 hover:text-[#008F91] cursor-pointer"
+                              title="Print Barcode Sticker"
+                            >
+                              <Printer className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingCatalogItem(item);
+                                setEditPtr(Number(item.ptr || 140));
+                                setEditScheme(item.scheme || '10+1 Free');
+                                setEditStock(Number(item.availableStock ?? 0));
+                              }}
+                              className="p-1.5 text-slate-600 hover:text-[#008F91] cursor-pointer"
+                              title="Edit PTR / Scheme / Stock"
+                            >
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -4776,6 +5090,84 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
           </div>
         </div>
       )}
+
+      {/* Optical Camera Barcode Scanner Modal */}
+      <CameraBarcodeScannerModal
+        isOpen={isCameraScannerOpen}
+        onClose={() => setIsCameraScannerOpen(false)}
+        onScan={(code) => {
+          setIsCameraScannerOpen(false);
+          handleBarcodeOrInstantAdd(code);
+        }}
+      />
+
+      {/* Advanced Barcode & 2D Sticker Print Studio */}
+      <BarcodeLabelPrintStudioModal
+        isOpen={isLabelStudioOpen}
+        onClose={() => {
+          setIsLabelStudioOpen(false);
+          setLabelStudioSeedItem(null);
+        }}
+        storeName={businessName}
+        initialItems={
+          labelStudioSeedItem
+            ? [
+                {
+                  id: labelStudioSeedItem.id,
+                  name: labelStudioSeedItem.name,
+                  genericName: labelStudioSeedItem.genericName || labelStudioSeedItem.composition,
+                  barcode: labelStudioSeedItem.barcode || '8901030829145',
+                  batchNumber: labelStudioSeedItem.batches?.[0]?.batchNumber || 'BAT26B01',
+                  expiryDate: labelStudioSeedItem.batches?.[0]?.expiryDate || '12/28',
+                  mrp: Number(labelStudioSeedItem.mrp || 0),
+                  sellingPrice: Number(labelStudioSeedItem.ptr || labelStudioSeedItem.purchasePrice || labelStudioSeedItem.mrp || 0),
+                  stockQty: Number(labelStudioSeedItem.availableStock ?? 0),
+                  copies: 1
+                }
+              ]
+            : activeTab === 'wholesale_pos' && posCart.length > 0
+            ? posCart.map((c): PrintableBarcodeItem => ({
+                id: c.medicineId || c.id,
+                name: c.name,
+                genericName: c.genericName,
+                barcode:
+                  catalog.find((p) => p.id === c.medicineId || p.name === c.name)?.barcode ||
+                  c.medicineId ||
+                  '8901030829145',
+                batchNumber: c.batchNumber,
+                expiryDate: c.expiryDate,
+                mrp: Number(c.mrp || 0),
+                sellingPrice: Number(c.rate || 0),
+                copies: Math.max(1, c.quantity || 1)
+              }))
+            : (selectedCatalogIds.size > 0
+                ? catalog.filter((c) => selectedCatalogIds.has(c.id))
+                : catalog.slice(0, 1)
+              ).map((it): PrintableBarcodeItem => ({
+                id: it.id,
+                name: it.name,
+                genericName: it.genericName || it.composition,
+                barcode: it.barcode || '8901030829145',
+                batchNumber: it.batches?.[0]?.batchNumber || 'BAT26B01',
+                expiryDate: it.batches?.[0]?.expiryDate || '12/28',
+                mrp: Number(it.mrp || 0),
+                sellingPrice: Number(it.ptr || it.purchasePrice || it.mrp || 0),
+                stockQty: Number(it.availableStock ?? 0),
+                copies: 1
+              }))
+        }
+        catalogItems={catalog.map((m) => ({
+          id: m.id,
+          name: m.name,
+          genericName: m.genericName || m.composition,
+          barcode: m.barcode,
+          batchNumber: m.batches?.[0]?.batchNumber,
+          expiryDate: m.batches?.[0]?.expiryDate,
+          mrp: Number(m.mrp || 0),
+          sellingPrice: Number(m.ptr || m.purchasePrice || m.mrp || 0),
+          stockQty: Number(m.availableStock ?? 0)
+        }))}
+      />
     </div>
   );
 };
