@@ -21,9 +21,38 @@ export interface BarcodeRenderOptions {
 /**
  * Resolves a safe JsBarcode format for arbitrary pharmacy barcodes.
  */
+export function isValidEan13(code: string): boolean {
+  const clean = (code || '').trim();
+  if (/^\d{12}$/.test(clean)) return true;
+  if (!/^\d{13}$/.test(clean)) return false;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) {
+    sum += Number(clean[i]) * (i % 2 === 0 ? 1 : 3);
+  }
+  const check = (10 - (sum % 10)) % 10;
+  return Number(clean[12]) === check;
+}
+
+export function generateValidEan13(seed?: string): string {
+  const digitsOnly = (seed || '').replace(/\D/g, '');
+  let body12 = '';
+  if (digitsOnly.length >= 12) {
+    body12 = digitsOnly.slice(0, 12);
+  } else {
+    const suffix = `${Date.now().toString().slice(-6)}${Math.floor(100 + Math.random() * 900)}`;
+    body12 = `890${digitsOnly}${suffix}`.replace(/\D/g, '').slice(0, 12).padEnd(12, '0');
+  }
+  let sum = 0;
+  for (let i = 0; i < 12; i++) {
+    sum += Number(body12[i]) * (i % 2 === 0 ? 1 : 3);
+  }
+  const check = (10 - (sum % 10)) % 10;
+  return `${body12}${check}`;
+}
+
 export function resolveSafeBarcodeFormat(code: string, preferred: BarcodeFormatMode = 'CODE128'): BarcodeFormatMode {
   const clean = (code || '').trim();
-  if (preferred === 'EAN13' && /^\d{12,13}$/.test(clean)) {
+  if (preferred === 'EAN13' && isValidEan13(clean)) {
     return 'EAN13';
   }
   if (preferred === 'CODE39' && /^[0-9A-Z\-. $/+%]+$/.test(clean)) {
@@ -67,7 +96,8 @@ export function generate1DBarcodeSvgMarkup(
       runBarcode('CODE128');
     }
 
-    svg.setAttribute('style', 'max-width:100%;height:auto;display:block;margin:0 auto;');
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    svg.setAttribute('style', 'max-width:100%;max-height:100%;width:auto;height:auto;display:block;margin:0 auto;');
     return svg.outerHTML;
   } catch {
     return `<div style="font-family:monospace;font-size:11px;font-weight:bold;border:1px solid #000;padding:2px 6px;">${code}</div>`;
@@ -186,6 +216,8 @@ export const RealBarcodeSvg: React.FC<{
 
   return React.createElement('svg', {
     ref: svgRef,
-    className: `max-w-full h-auto block mx-auto ${className}`
+    preserveAspectRatio: 'xMidYMid meet',
+    style: { maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto' },
+    className: `block mx-auto ${className}`
   });
 };

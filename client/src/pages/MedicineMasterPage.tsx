@@ -157,6 +157,8 @@ export const MedicineMasterPage: React.FC = () => {
   const [labelBatchNo, setLabelBatchNo] = useState('BAT26B01');
   const [labelExpDate, setLabelExpDate] = useState('12/28');
   const [labelCopies, setLabelCopies] = useState(1);
+  const [isBulkLabelStudioOpen, setIsBulkLabelStudioOpen] = useState(false);
+  const [selectedStickerIds, setSelectedStickerIds] = useState<Set<string>>(new Set());
 
   // Master Medicine Directory Import Modal
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -267,7 +269,7 @@ export const MedicineMasterPage: React.FC = () => {
   // UNIVERSAL 1D + 2D HARDWARE BARCODE SCANNER (EVM EWLS-126 READY)
   // -------------------------------------------------------------
   useHardwareBarcodeScanner({
-    enabled: !isCameraScannerOpen && !barcodeLabelMed,
+    enabled: !isCameraScannerOpen && !barcodeLabelMed && !isBulkLabelStudioOpen,
     maxInterKeyMs: 165,
     idleFlushMs: 175,
     onScan: (parsed) => {
@@ -666,8 +668,6 @@ export const MedicineMasterPage: React.FC = () => {
     setLabelExpDate('12/28');
     setLabelCopies(1);
   };
-  const [isBulkLabelStudioOpen, setIsBulkLabelStudioOpen] = useState(false);
-
   // Master Directory Import Handlers
   const handleOpenImport = () => {
     loadMasterMedicines();
@@ -859,8 +859,19 @@ export const MedicineMasterPage: React.FC = () => {
             title="Print customizable Thermal / A4 Barcode & 2D QR Stickers"
           >
             <Printer className="w-4 h-4 text-teal-300" />
-            <span>Print Stickers</span>
+            <span>
+              {selectedStickerIds.size > 0 ? `Print Stickers (${selectedStickerIds.size})` : 'Print Stickers'}
+            </span>
           </button>
+          {selectedStickerIds.size > 0 && (
+            <button
+              onClick={() => setSelectedStickerIds(new Set())}
+              className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold rounded-xl cursor-pointer"
+              title="Clear selected sticker items"
+            >
+              Clear ({selectedStickerIds.size})
+            </button>
+          )}
 
           {/* Optical Camera Barcode Scanner */}
           <button
@@ -958,6 +969,32 @@ export const MedicineMasterPage: React.FC = () => {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold uppercase text-slate-500 tracking-wider">
+                <th className="py-3 px-2.5 w-8 text-center">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all medicines for sticker printing"
+                    checked={
+                      filteredMedicines.length > 0 &&
+                      filteredMedicines.every((m) => selectedStickerIds.has(m.id))
+                    }
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setSelectedStickerIds((prev) => {
+                          const next = new Set(prev);
+                          filteredMedicines.forEach((m) => next.add(m.id));
+                          return next;
+                        });
+                      } else {
+                        setSelectedStickerIds((prev) => {
+                          const next = new Set(prev);
+                          filteredMedicines.forEach((m) => next.delete(m.id));
+                          return next;
+                        });
+                      }
+                    }}
+                    className="accent-[#008F91] cursor-pointer"
+                  />
+                </th>
                 <th className="py-3 px-4">Medicine &amp; Generic</th>
                 <th className="py-3 px-3">Manufacturer</th>
                 <th className="py-3 px-3">Category / Salt</th>
@@ -972,14 +1009,14 @@ export const MedicineMasterPage: React.FC = () => {
             <tbody className="divide-y divide-slate-100 text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={10} className="py-12 text-center text-slate-400">
                     <div className="w-6 h-6 border-2 border-[#008F91] border-t-transparent rounded-full animate-spin mx-auto mb-2" />
                     <p className="font-semibold text-slate-600">Loading Store Inventory...</p>
                   </td>
                 </tr>
               ) : filteredMedicines.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                  <td colSpan={10} className="py-12 text-center text-slate-400">
                     <Pill className="w-8 h-8 mx-auto mb-2 text-slate-300" />
                     <p className="font-bold text-slate-600">No matching medicines found in store</p>
                     <p className="text-xs text-slate-400 mt-1">
@@ -996,9 +1033,27 @@ export const MedicineMasterPage: React.FC = () => {
                       className={`transition-colors duration-300 ${
                         isHighlighted
                           ? 'bg-amber-100/70 border-l-4 border-l-[#008F91]'
+                          : selectedStickerIds.has(med.id)
+                          ? 'bg-teal-50/60'
                           : 'hover:bg-teal-50/30'
                       }`}
                     >
+                      <td className="py-3 px-2.5 text-center">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${med.name} for sticker print`}
+                          checked={selectedStickerIds.has(med.id)}
+                          onChange={(e) => {
+                            setSelectedStickerIds((prev) => {
+                              const next = new Set(prev);
+                              if (e.target.checked) next.add(med.id);
+                              else next.delete(med.id);
+                              return next;
+                            });
+                          }}
+                          className="accent-[#008F91] cursor-pointer"
+                        />
+                      </td>
                       <td className="py-3 px-4">
                         <div className="font-bold text-slate-900 flex items-center gap-1.5">
                           <span>{med.name}</span>
@@ -1746,7 +1801,10 @@ export const MedicineMasterPage: React.FC = () => {
                   copies: labelCopies || 1
                 }
               ]
-            : medicines.slice(0, 1).map((m) => ({
+            : (selectedStickerIds.size > 0
+                ? medicines.filter((m) => selectedStickerIds.has(m.id))
+                : filteredMedicines.slice(0, 1)
+              ).map((m) => ({
                 id: m.id,
                 name: m.name,
                 genericName: m.composition || m.genericName,

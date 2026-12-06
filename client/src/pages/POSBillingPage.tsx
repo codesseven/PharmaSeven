@@ -4059,6 +4059,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                 mrp: Number(m.mrp || 0),
                 sellingPrice: Number(m.sellingPrice || m.mrp || 0),
                 rackNumber: m.rackNumber,
+                stockQty: Number(m.totalStock ?? m.currentStock ?? 0),
                 copies: 1
               }))
         }
@@ -4071,7 +4072,8 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
           expiryDate: m.batches?.[0]?.expiryDate,
           mrp: Number(m.mrp || 0),
           sellingPrice: Number(m.sellingPrice || m.mrp || 0),
-          rackNumber: m.rackNumber
+          rackNumber: m.rackNumber,
+          stockQty: Number(m.totalStock ?? m.currentStock ?? 0)
         }))}
       />
 

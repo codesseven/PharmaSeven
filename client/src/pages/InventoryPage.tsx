@@ -155,6 +155,7 @@ export const InventoryPage: React.FC = () => {
   const [labelBatchNo, setLabelBatchNo] = useState('BAT26B01');
   const [labelExpDate, setLabelExpDate] = useState('12/28');
   const [isBulkLabelStudioOpen, setIsBulkLabelStudioOpen] = useState(false);
+  const [selectedStickerIds, setSelectedStickerIds] = useState<Set<string>>(new Set());
 
   // 5. Physical Audit Checklist Print Modal
   const [isAuditSheetOpen, setIsAuditSheetOpen] = useState(false);
@@ -261,7 +262,7 @@ export const InventoryPage: React.FC = () => {
   };
 
   useHardwareBarcodeScanner({
-    enabled: !barcodeLabelItem,
+    enabled: !barcodeLabelItem && !isBulkLabelStudioOpen,
     maxInterKeyMs: 165,
     idleFlushMs: 175,
     onScan: (parsed) => handleBarcodeScanned(parsed)
@@ -658,8 +659,19 @@ export const InventoryPage: React.FC = () => {
             title="Print customizable Thermal / A4 Barcode & 2D QR Stickers"
           >
             <Printer className="w-4 h-4" />
-            <span>Print Stickers</span>
+            <span>
+              {selectedStickerIds.size > 0 ? `Print Stickers (${selectedStickerIds.size})` : 'Print Stickers'}
+            </span>
           </button>
+          {selectedStickerIds.size > 0 && (
+            <button
+              onClick={() => setSelectedStickerIds(new Set())}
+              className="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-xs font-bold cursor-pointer"
+              title="Clear selected sticker items"
+            >
+              Clear ({selectedStickerIds.size})
+            </button>
+          )}
 
           {/* 5. Physical Stock Audit Checklist */}
           <button
@@ -817,6 +829,32 @@ export const InventoryPage: React.FC = () => {
             <table className="w-full text-left text-xs border-collapse">
               <thead className="bg-slate-50/90 border-b border-slate-200 text-slate-500 font-bold uppercase text-[10px] tracking-wider">
                 <tr>
+                  <th className="py-3 px-2.5 w-8 text-center">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all medicines for sticker printing"
+                      checked={
+                        filteredItems.length > 0 &&
+                        filteredItems.every((it) => selectedStickerIds.has(it.id))
+                      }
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setSelectedStickerIds((prev) => {
+                            const next = new Set(prev);
+                            filteredItems.forEach((it) => next.add(it.id));
+                            return next;
+                          });
+                        } else {
+                          setSelectedStickerIds((prev) => {
+                            const next = new Set(prev);
+                            filteredItems.forEach((it) => next.delete(it.id));
+                            return next;
+                          });
+                        }
+                      }}
+                      className="accent-[#008F91] cursor-pointer"
+                    />
+                  </th>
                   <th className="py-3 px-3 w-8"></th>
                   <th className="py-3 px-3">Item &amp; Category</th>
                   <th className="py-3 px-3">Rack / Shelf</th>
@@ -842,11 +880,31 @@ export const InventoryPage: React.FC = () => {
                         className={`transition-colors duration-200 ${
                           isHighlighted
                             ? 'bg-amber-100/70 border-l-4 border-l-[#008F91]'
+                            : selectedStickerIds.has(item.id)
+                            ? 'bg-teal-50/60'
                             : isExpanded
                             ? 'bg-teal-50/40'
                             : 'hover:bg-slate-50/80'
                         }`}
                       >
+                        {/* Multi-Select Checkbox for Bulk Sticker Printing */}
+                        <td className="py-3 px-2.5 text-center">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${item.name} for sticker print`}
+                            checked={selectedStickerIds.has(item.id)}
+                            onChange={(e) => {
+                              setSelectedStickerIds((prev) => {
+                                const next = new Set(prev);
+                                if (e.target.checked) next.add(item.id);
+                                else next.delete(item.id);
+                                return next;
+                              });
+                            }}
+                            className="accent-[#008F91] cursor-pointer"
+                          />
+                        </td>
+
                         {/* Expand Batches Toggle */}
                         <td className="py-3 px-3 text-center">
                           <button
@@ -1087,7 +1145,7 @@ export const InventoryPage: React.FC = () => {
                               onClick={() => {
                                 setBarcodeLabelItem(item);
                                 setLabelBatchNo(itemBatches[0]?.batchNumber || 'BAT26B01');
-                                setLabelExpDate(itemBatches[0]?.expiryDate ? itemBatches[0].expiryDate.slice(2, 7) : '12/28');
+                                setLabelExpDate(itemBatches[0]?.expiryDate || '12/28');
                               }}
                               className="p-1 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-lg cursor-pointer"
                               title="Print 50x25mm Barcode Sticker"
@@ -1101,7 +1159,7 @@ export const InventoryPage: React.FC = () => {
                       {/* INLINE EXPANDABLE BATCH DRAWER */}
                       {isExpanded && (
                         <tr className="bg-slate-50/80 border-b border-teal-100">
-                          <td colSpan={10} className="p-4 pl-12">
+                          <td colSpan={11} className="p-4 pl-12">
                             <div className="bg-white p-4 rounded-xl border border-teal-200 shadow-2xs space-y-3">
                               <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                                 <div className="flex items-center gap-2">
@@ -1165,16 +1223,30 @@ export const InventoryPage: React.FC = () => {
                                             </span>
                                           </td>
                                           <td className="py-2 px-3 text-right">
-                                            <button
-                                              onClick={() => {
-                                                setSelectedItemForAdjust(item);
-                                                setAdjustBatchId(b.id);
-                                                setAdjustQty(0);
-                                              }}
-                                              className="px-2 py-0.5 bg-teal-50 hover:bg-teal-100 text-teal-800 rounded font-bold text-[10px] cursor-pointer"
-                                            >
-                                              Adjust Batch
-                                            </button>
+                                            <div className="flex items-center justify-end gap-1.5">
+                                              <button
+                                                onClick={() => {
+                                                  setBarcodeLabelItem(item);
+                                                  setLabelBatchNo(b.batchNumber);
+                                                  setLabelExpDate(b.expiryDate || '12/28');
+                                                }}
+                                                className="px-2 py-0.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded font-bold text-[10px] cursor-pointer inline-flex items-center gap-1"
+                                                title="Print barcode stickers for this batch"
+                                              >
+                                                <Printer className="w-3 h-3" />
+                                                <span>Label</span>
+                                              </button>
+                                              <button
+                                                onClick={() => {
+                                                  setSelectedItemForAdjust(item);
+                                                  setAdjustBatchId(b.id);
+                                                  setAdjustQty(0);
+                                                }}
+                                                className="px-2 py-0.5 bg-teal-50 hover:bg-teal-100 text-teal-800 rounded font-bold text-[10px] cursor-pointer"
+                                              >
+                                                Adjust Batch
+                                              </button>
+                                            </div>
                                           </td>
                                         </tr>
                                       ))}
@@ -1555,7 +1627,10 @@ export const InventoryPage: React.FC = () => {
                   copies: 1
                 }
               ]
-            : items.slice(0, 1).map((it): PrintableBarcodeItem => {
+            : (selectedStickerIds.size > 0
+                ? items.filter((it) => selectedStickerIds.has(it.id))
+                : filteredItems.slice(0, 1)
+              ).map((it): PrintableBarcodeItem => {
                 const firstBatch = batches.find((b) => b.medicineId === it.id);
                 return {
                   id: it.id,
