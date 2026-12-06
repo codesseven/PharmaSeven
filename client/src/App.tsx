@@ -99,6 +99,44 @@ const MainApp: React.FC = () => {
   const shortcutMap = useDesktopShortcutMap();
 
   const [isTrialExpiredModalOpen, setIsTrialExpiredModalOpen] = useState<boolean>(false);
+  const autoPromptShownForLockRef = React.useRef<string>('');
+  const isSuperAdminOperator = String(activeRole || '').toUpperCase() === 'SUPER_ADMIN';
+  const isSubscriptionLocked =
+    isAuthenticated &&
+    !isSuperAdminOperator &&
+    (!canOperateBilling ||
+      licenseStatus === 'EXPIRED' ||
+      licenseStatus === 'SUSPENDED' ||
+      licenseStatus === 'REVOKED' ||
+      licenseStatus === 'UNLICENSED');
+
+  // Auto-open "Subscription Expired - Renew Now" modal on lock transition, and whenever an edit/sale is blocked
+  useEffect(() => {
+    if (!isSubscriptionLocked) {
+      autoPromptShownForLockRef.current = '';
+      setIsTrialExpiredModalOpen(false);
+      return;
+    }
+    const lockSignature = `${tenantId || 'default'}:${licenseStatus}`;
+    if (autoPromptShownForLockRef.current !== lockSignature) {
+      autoPromptShownForLockRef.current = lockSignature;
+      setIsTrialExpiredModalOpen(true);
+    }
+  }, [isSubscriptionLocked, tenantId, licenseStatus]);
+
+  useEffect(() => {
+    const handleLockTriggered = () => {
+      if (isAuthenticated && !isSuperAdminOperator) {
+        setIsTrialExpiredModalOpen(true);
+      }
+    };
+    window.addEventListener('pharmaseven:subscription-locked', handleLockTriggered);
+    window.addEventListener('pharmaseven:open-renew-modal', handleLockTriggered);
+    return () => {
+      window.removeEventListener('pharmaseven:subscription-locked', handleLockTriggered);
+      window.removeEventListener('pharmaseven:open-renew-modal', handleLockTriggered);
+    };
+  }, [isAuthenticated, isSuperAdminOperator]);
   const [desktopUpdateNotice, setDesktopUpdateNotice] = useState<any>(null);
   const [isInstallingDesktopUpdate, setIsInstallingDesktopUpdate] = useState<boolean>(false);
   const [desktopUpdateProgress, setDesktopUpdateProgress] = useState<{
@@ -733,25 +771,48 @@ const MainApp: React.FC = () => {
           </div>
         )}
 
-        {licenseStatus === 'EXPIRED' && (
-          <div className="bg-rose-600 text-white px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold shadow-xs">
+        {isSubscriptionLocked && (
+          <div className="bg-rose-600 text-white px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold shadow-sm border-b border-rose-700">
             <div className="flex items-center gap-2 min-w-0">
-              <ShieldAlert className="w-4 h-4 text-white shrink-0" />
+              <ShieldAlert className="w-4 h-4 text-amber-200 shrink-0" />
               <span>
-                Subscription Grace Period Ended: Operating in restricted data-viewing mode. Historical data &amp; exports remain 100% safe.
+                {licenseStatus === 'SUSPENDED'
+                  ? 'Subscription Suspended — Software is in View-Only Mode. Renew or contact support to unlock billing & edits.'
+                  : licenseStatus === 'REVOKED'
+                  ? 'License Key Revoked — Software is in View-Only Mode. Enter an active PH7 license key to unlock.'
+                  : licenseStatus === 'UNLICENSED'
+                  ? 'No Active License — Software is in View-Only Mode. Existing data is readable & printable only.'
+                  : 'Subscription Expired — Renew Now! Editing & new billing are paused in View-Only Mode (all past data remains viewable & printable).'}
               </span>
             </div>
-            <button
-              onClick={() => setIsUpgradeModalOpen(true)}
-              className="px-3 py-1.5 bg-white text-rose-700 rounded-lg text-xs font-bold hover:bg-slate-100 transition-colors shrink-0 cursor-pointer"
-            >
-              Enter License Key / Renew
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsTrialExpiredModalOpen(true)}
+                className="px-3 py-1 bg-[#FF8A00] hover:bg-[#e57c00] text-white rounded-lg text-xs font-extrabold transition-colors cursor-pointer shadow-xs"
+              >
+                Renew Now / License Key
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrentTab('subscription')}
+                className="px-3 py-1 bg-white text-rose-700 rounded-lg text-xs font-bold hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                View Plans
+              </button>
+            </div>
           </div>
         )}
 
         {/* Viewport Content Router */}
         <main
+          onSubmitCapture={(e) => {
+            if (isSubscriptionLocked && currentTab !== 'subscription') {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsTrialExpiredModalOpen(true);
+            }
+          }}
           className={`flex-1 max-w-[1600px] 2xl:max-w-[1760px] w-full mx-auto min-w-0 ${
             currentTab === 'pos'
               ? 'p-2.5 sm:p-3 lg:p-2.5 lg:pb-2 pb-20 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden'
@@ -935,6 +996,8 @@ const MainApp: React.FC = () => {
           setCurrentTab('subscription');
         }}
         daysRemaining={daysRemaining}
+        licenseStatus={licenseStatus}
+        expiryDate={license?.expiryDate}
       />
       <ThermalReceiptModal
         invoice={activeReceiptModalInvoice}

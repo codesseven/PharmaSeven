@@ -50,50 +50,22 @@ export const SubscriptionLicenseCenter: React.FC = () => {
   // Invoice Modal State
   const [activeInvoiceModal, setActiveInvoiceModal] = useState<any | null>(null);
 
-  const defaultInitialInvoices = [
-    {
-      id: 'INV-2026-0001',
-      invoiceNumber: 'INV-2026-0001',
-      tenantId: tenantId || 'TNT-RETAIL-001',
-      invoiceDate: '2026-01-15T10:02:00Z',
-      seller: {
-        companyName: 'CODESSEVEN SOFTWARE TECHNOLOGIES PVT. LTD.',
-        officeAddress: 'HQ Baner High Street, Pune, Maharashtra 411045',
-        gstin: '27AACCC8819Q1ZT',
-        cin: 'U72900PN2024PTC202688',
-        supportEmail: 'billing@codesseven.com'
-      },
-      storeName: storeProfile?.storeName || 'Sai Samarth Medical & General Stores',
-      customerGstin: storeProfile?.gstin || '27AABCA1234D1Z5',
-      paymentReference: 'PAY-RAZOR-99120',
-      planName: 'Retail Pharmacy Enterprise',
-      sacCode: '998314',
-      baseAmount: 11016,
-      cgst: 991.5,
-      sgst: 991.5,
-      totalAmount: 12999,
-      billingCycle: 'ANNUAL',
-      paymentMode: 'UPI',
-      status: 'PAID'
-    }
-  ];
-
-  const displayedInvoices = invoices.length > 0 ? invoices : defaultInitialInvoices;
+  const displayedInvoices = invoices;
 
   const effectiveCertificate = certificateData || {
-    licenseKey: license?.licenseKey || 'PH7-7F89-4A2D-91E3-8B02',
-    keySignature: (license as any)?.keySignature || (license as any)?.signature || '1ee673cdcf213289ea9b1dc9cb17fa66a7d28d3b7d7e1939fbc459a43bd084c7',
-    certificateNumber: license?.id || 'LIC-RETAIL-01',
-    storeName: storeProfile?.storeName || 'Sai Samarth Medical & General Stores',
-    ownerName: storeProfile?.pharmacistInCharge || 'Dr. Suresh V. Deshmukh, M.Pharm',
-    drugLicence20B: storeProfile?.drugLicence20B || 'MH-MZ4-20B-29841',
-    drugLicence21B: storeProfile?.drugLicence21B || 'MH-MZ4-21B-29842',
-    drugLicenceValidUpto: storeProfile?.drugLicenceValidUpto || '2028-12-31',
-    gstin: storeProfile?.gstin || '27AABCA1234D1Z5',
-    planName: 'Retail Pharmacy Enterprise',
-    activationDate: license?.activationDate || '2026-01-15T10:00:00Z',
-    expiryDate: license?.expiryDate || '2027-01-15T10:00:00Z',
-    status: licenseStatus || 'ACTIVE',
+    licenseKey: license?.licenseKey || 'NO-ACTIVE-LICENSE-KEY',
+    keySignature: (license as any)?.keySignature || (license as any)?.signature || '',
+    certificateNumber: license?.id || 'UNLICENSED',
+    storeName: storeProfile?.storeName || 'Registered Pharmacy Store',
+    ownerName: storeProfile?.pharmacistInCharge || 'Authorised Store Owner',
+    drugLicence20B: storeProfile?.drugLicence20B || 'Pending DL-20B',
+    drugLicence21B: storeProfile?.drugLicence21B || 'Pending DL-21B',
+    drugLicenceValidUpto: storeProfile?.drugLicenceValidUpto || '-',
+    gstin: storeProfile?.gstin || '-',
+    planName: license?.planCode || 'No Active Plan',
+    activationDate: license?.activationDate || null,
+    expiryDate: license?.expiryDate || null,
+    status: licenseStatus || 'UNLICENSED',
     issuer: {
       authority: 'CODESSEVEN SOFTWARE TECHNOLOGIES PVT. LTD.',
       signatory: 'Dr. Kunal Joshi (Head of Regulatory Compliance)',

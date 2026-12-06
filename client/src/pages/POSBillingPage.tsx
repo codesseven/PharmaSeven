@@ -4,6 +4,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { appConfirm } from '../components/common/GlobalDialogHost';
 import { useRealtimeRefresh } from '../utils/realtimeClient';
+import { useLicense } from '../context/LicenseContext';
 import {
   Search,
   Barcode,
@@ -93,6 +94,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     triggerManualSync
   } = useSync();
   const { storeProfile } = useAuth();
+  const { canOperateBilling, licenseStatus } = useLicense();
   const shortcutMap = useDesktopShortcutMap();
 
   // Search & Medicine catalog
@@ -1344,6 +1346,18 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     paymentMethodOverride?: 'Cash' | 'UPI' | 'Card' | 'Credit' | 'Split'
   ) => {
     const startPerf = performance.now();
+    if (!canOperateBilling) {
+      window.dispatchEvent(
+        new CustomEvent('pharmaseven:subscription-locked', {
+          detail: {
+            status: licenseStatus,
+            message: 'Subscription expired! Billing is locked in view-only mode. Please renew or activate a license key to generate bills.'
+          }
+        })
+      );
+      showToast('View-Only Mode: Renew your subscription to resume billing.', 'warning');
+      return;
+    }
     const effectivePaymentMethod = paymentMethodOverride || paymentMethod;
     if (paymentMethodOverride) {
       setPaymentMethod(paymentMethodOverride);
@@ -2190,16 +2204,32 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
           )}
 
           <button
-            onClick={() => setIsReturnModalOpen(true)}
-            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
+            onClick={() => {
+              if (!canOperateBilling) {
+                window.dispatchEvent(new CustomEvent('pharmaseven:open-renew-modal'));
+                return;
+              }
+              setIsReturnModalOpen(true);
+            }}
+            disabled={!canOperateBilling}
+            title={!canOperateBilling ? 'Locked in View-Only Mode until subscription renewal' : 'Process Sales Return'}
+            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-[11px] flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             <RotateCcw className="w-3 h-3 text-slate-500" />
             <span>Sales Return</span>
           </button>
 
           <button
-            onClick={() => setIsNewCustomerModalOpen(true)}
-            className="px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-[#008F91] border border-teal-200 font-bold rounded-xl text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
+            onClick={() => {
+              if (!canOperateBilling) {
+                window.dispatchEvent(new CustomEvent('pharmaseven:open-renew-modal'));
+                return;
+              }
+              setIsNewCustomerModalOpen(true);
+            }}
+            disabled={!canOperateBilling}
+            title={!canOperateBilling ? 'Locked in View-Only Mode until subscription renewal' : 'Register New Patient'}
+            className="px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-[#008F91] border border-teal-200 font-bold rounded-xl text-[11px] flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
           >
             <UserPlus className="w-3 h-3" />
             <span>+ New Patient</span>
@@ -3488,6 +3518,16 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
 
             {/* Complete Sale Action Button */}
             <div className="shrink-0 space-y-1">
+            {!canOperateBilling ? (
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('pharmaseven:open-renew-modal'))}
+                className="w-full py-2 bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <ShieldAlert className="w-4 h-4" />
+                <span>Billing Locked ({licenseStatus}) • Renew Subscription</span>
+              </button>
+            ) : (
             <button
               onClick={() => void handleCompleteSale('NONE')}
               disabled={cart.length === 0 || isProcessing}
@@ -3500,6 +3540,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                   : `Complete Sale • ₹${grandTotal.toFixed(2)}${isDesktopElectron ? ` [${shortcutMap.pos_bill_save_only || 'F12'}]` : ''}`}
               </span>
             </button>
+            )}
 
             {/* Post-Billing Instant Actions */}
             {lastCompletedInvoice && (

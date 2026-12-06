@@ -132,6 +132,13 @@ class EmergencyOfflineVault {
         detail_enc TEXT NOT NULL,
         created_utc TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS subscription_entitlement_cache (
+        tenant_code TEXT PRIMARY KEY,
+        ent_enc TEXT NOT NULL,
+        ent_hmac TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
     `);
 
     // Ensure redundant seal recovery if someone tried deleting SQLite timer row
@@ -340,6 +347,77 @@ class EmergencyOfflineVault {
     };
   }
 
+  saveSubscriptionEntitlement(tenantCode, payload) {
+    if (!this.db || !tenantCode || !payload) return { ok: false };
+    const { packed, hmac } = this.encryptJson(payload);
+    this.db
+      .prepare('INSERT OR REPLACE INTO subscription_entitlement_cache (tenant_code, ent_enc, ent_hmac, updated_at) VALUES (?, ?, ?, ?)')
+      .run(tenantCode, packed, hmac, new Date().toISOString());
+    return { ok: true, tenantCode };
+  }
+
+  getSubscriptionEntitlement(tenantCode) {
+    if (!this.db || !tenantCode) return null;
+    try {
+      const row = this.db
+        .prepare('SELECT ent_enc, ent_hmac FROM subscription_entitlement_cache WHERE tenant_code = ?')
+        .get(tenantCode);
+      if (row) return this.decryptJson(row.ent_enc, row.ent_hmac);
+    } catch {
+      return { licenseStatus: 'EXPIRED', status: 'EXPIRED', tamperDetected: true };
+    }
+    return null;
+  }
+
+  evaluateSubscriptionValidity(tenantCode) {
+    const timerState = this.readTimerStateRaw();
+    const nowTrustedMs = Math.max(
+      Date.now(),
+      Number(timerState?.maxSeenWallMs || 0),
+      Number(timerState?.lastTrustedServerUtcMs || 0)
+    );
+
+    let ent = this.getSubscriptionEntitlement(tenantCode);
+    if (!ent) {
+      try {
+        const snapRow = this.db.prepare('SELECT cache_enc, cache_hmac FROM emergency_catalog_cache WHERE tenant_code = ?').get(tenantCode);
+        const snap = snapRow ? this.decryptJson(snapRow.cache_enc, snapRow.cache_hmac) : null;
+        if (snap?.subscription) ent = snap.subscription;
+      } catch {
+        ent = { licenseStatus: 'EXPIRED', status: 'EXPIRED' };
+      }
+    }
+
+    if (!ent) {
+      return { valid: true, status: 'UNKNOWN', isReadOnlyMode: false };
+    }
+
+    const rawStatus = String(ent.licenseStatus || ent.status || ent.license?.status || ent.entitlement?.status || 'ACTIVE').toUpperCase();
+    const validUntilIso = ent.validUntil || ent.expiryDate || ent.license?.expiryDate || ent.entitlement?.validUntil || null;
+    const validUntilMs = validUntilIso ? new Date(validUntilIso).getTime() : null;
+    const isDateExpired = Boolean(validUntilMs && Number.isFinite(validUntilMs) && nowTrustedMs > validUntilMs);
+
+    if (rawStatus === 'SUSPENDED' || rawStatus === 'REVOKED' || rawStatus === 'TERMINATED' || rawStatus === 'UNLICENSED' || rawStatus === 'EXPIRED' || isDateExpired) {
+      const effectiveStatus = rawStatus === 'SUSPENDED' || rawStatus === 'REVOKED' || rawStatus === 'UNLICENSED' ? rawStatus : 'EXPIRED';
+      return {
+        valid: false,
+        status: effectiveStatus,
+        isReadOnlyMode: true,
+        validUntil: validUntilIso,
+        entitlement: ent
+      };
+    }
+
+    return {
+      valid: true,
+      status: 'ACTIVE',
+      isReadOnlyMode: false,
+      validUntil: validUntilIso,
+      daysRemaining: validUntilMs ? Math.max(0, Math.ceil((validUntilMs - nowTrustedMs) / 86400000)) : 365,
+      entitlement: ent
+    };
+  }
+
   saveCatalogSnapshot(tenantCode, snapshotData, trustedServerTimeUtc) {
     if (!this.db || !tenantCode) return { ok: false };
     const snap = {
@@ -354,6 +432,10 @@ class EmergencyOfflineVault {
     this.db
       .prepare('INSERT OR REPLACE INTO emergency_catalog_cache (tenant_code, cache_enc, cache_hmac, snapshot_time_utc, version_hash) VALUES (?, ?, ?, ?, ?)')
       .run(tenantCode, packed, hmac, snap.cachedAtUtc, versionHash);
+
+    if (snap.subscription) {
+      this.saveSubscriptionEntitlement(tenantCode, snap.subscription);
+    }
 
     return { ok: true, tenantCode, versionHash, medicineCount: (snap.medicines || []).length };
   }
@@ -399,17 +481,18 @@ class EmergencyOfflineVault {
       throw new Error('OFFLINE_24H_EXPIRED: 24-hour continuous Emergency Offline POS limit reached. Connect to internet to sync pending bills and continue.');
     }
 
-    // Validate cached subscription entitlement independently from 24h offline timer
+    // Validate cached subscription entitlement strictly (no post-expiry free grace)
+    const subCheck = this.evaluateSubscriptionValidity(tenantCode);
+    if (!subCheck.valid) {
+      this.appendAudit(tenantCode, 'OFFLINE_BILL_BLOCKED_SUBSCRIPTION', {
+        status: subCheck.status,
+        validUntil: subCheck.validUntil || null
+      });
+      throw new Error('SUBSCRIPTION_EXPIRED_READ_ONLY: Store subscription has expired or been suspended. Existing data is preserved read-only until renewed.');
+    }
+
     const snapRow = this.db.prepare('SELECT cache_enc, cache_hmac FROM emergency_catalog_cache WHERE tenant_code = ?').get(tenantCode);
     let snap = snapRow ? this.decryptJson(snapRow.cache_enc, snapRow.cache_hmac) : null;
-    if (snap?.subscription) {
-      const subStatus = String(snap.subscription.status || '').toUpperCase();
-      const graceEnd = snap.subscription.graceEndDate ? new Date(snap.subscription.graceEndDate).getTime() : null;
-      const nowTrusted = Date.now();
-      if (subStatus === 'SUSPENDED' || subStatus === 'REVOKED' || (subStatus === 'EXPIRED' && (!graceEnd || nowTrusted > graceEnd))) {
-        throw new Error('SUBSCRIPTION_EXPIRED_READ_ONLY: Store subscription/grace period expired. Existing data preserved read-only.');
-      }
-    }
 
     const txId = `ETX-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const idempotencyKey = billPayload.idempotencyKey || `OFFLINE-${tenantCode}-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;

@@ -1,14 +1,36 @@
-import { Injectable, UnauthorizedException, BadRequestException, NotFoundException, Inject } from '@nestjs/common';
+import { Injectable, UnauthorizedException, BadRequestException, NotFoundException, Inject, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import * as bcrypt from 'bcryptjs';
 import * as jwt from 'jsonwebtoken';
 import * as crypto from 'crypto';
-import { BusinessType } from '@prisma/client';
+import { BusinessType, TenantStatus } from '@prisma/client';
 import { getJwtSecret, signLicenseKeySignature } from '../../common/config/security.config';
+import { RealtimeSyncService } from '../sync/realtime-sync.service';
 
 @Injectable()
 export class SuperAdminService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional() @Inject(RealtimeSyncService) private readonly realtimeSync?: RealtimeSyncService
+  ) {}
+
+  private async syncTenantSubscriptionRealtime(tenantId: string) {
+    try {
+      const tenant = await this.prisma.tenant.findUnique({
+        where: { id: tenantId },
+        select: { id: true, tenantCode: true }
+      });
+      if (!tenant || !this.realtimeSync) return;
+      this.realtimeSync.publishMutation({
+        tenantKeys: [tenant.id, tenant.tenantCode, 'GLOBAL'],
+        method: 'PATCH',
+        path: '/api/tenant/my-license',
+        domains: ['subscription', 'settings', 'admin', 'dashboard']
+      });
+    } catch {
+      // ignore realtime broadcast failure
+    }
+  }
 
   async superAdminLogin(email: string, password?: string) {
     if (!email || !password || !String(password).trim()) {
@@ -350,10 +372,12 @@ export class SuperAdminService {
     const duration = dto.durationDays || plan.durationDays || 365;
     const now = new Date();
     const expiry = new Date(now.getTime() + duration * 24 * 60 * 60 * 1000);
-    const grace = new Date(expiry.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const grace = expiry;
 
     const bType = dto.businessType || plan.targetBusinessType || BusinessType.RETAIL_PHARMACY;
-    const rawKey = `PH7-${bType.slice(0, 4)}-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+    const seg1 = crypto.randomBytes(2).toString('hex').toUpperCase();
+    const seg2 = crypto.randomBytes(2).toString('hex').toUpperCase();
+    const rawKey = `PH7-${bType.slice(0, 4)}-${seg1}-${seg2}`;
     const signature = signLicenseKeySignature(rawKey);
 
     const license = await this.prisma.license.create({
@@ -368,6 +392,7 @@ export class SuperAdminService {
         activationDate: now,
         expiryDate: expiry,
         graceEndDate: grace,
+        gracePeriodDays: 0,
         maxBranches: dto.maxBranches || plan.maxBranches || 1,
         maxDevices: dto.maxDevices || plan.maxDevices || 2,
         maxUsers: plan.maxUsers || 5,
@@ -375,6 +400,12 @@ export class SuperAdminService {
       },
       include: { tenant: true, plan: true }
     });
+
+    await this.prisma.tenant.update({
+      where: { id: targetTenantId },
+      data: { status: TenantStatus.ACTIVE }
+    });
+    await this.syncTenantSubscriptionRealtime(targetTenantId);
 
     return {
       success: true,
@@ -888,6 +919,8 @@ export class SuperAdminService {
       data: { status: validStatus }
     });
 
+    await this.syncTenantSubscriptionRealtime(tenant.id);
+
     return { success: true, status: updated.status, tenant: updated };
   }
 
@@ -953,6 +986,12 @@ export class SuperAdminService {
       }
     });
 
+    await this.prisma.tenant.update({
+      where: { id: license.tenantId },
+      data: { status: TenantStatus.ACTIVE }
+    });
+    await this.syncTenantSubscriptionRealtime(license.tenantId);
+
     if (dto.deviceFingerprint) {
       await this.prisma.device.upsert({
         where: {
@@ -1004,7 +1043,7 @@ export class SuperAdminService {
 
     const rootAdmin = await this.prisma.superAdmin.findFirst();
 
-    return this.prisma.payment.update({
+    const updated = await this.prisma.payment.update({
       where: { id },
       data: {
         paymentStatus: 'SUCCESS',
@@ -1013,6 +1052,24 @@ export class SuperAdminService {
         approvedById: rootAdmin?.id
       }
     });
+
+    const activeLic = await this.prisma.license.findFirst({
+      where: { tenantId: payment.tenantId },
+      orderBy: [{ expiryDate: 'desc' }, { createdAt: 'desc' }]
+    });
+    if (activeLic) {
+      await this.prisma.license.update({
+        where: { id: activeLic.id },
+        data: { status: 'ACTIVE' }
+      });
+    }
+    await this.prisma.tenant.update({
+      where: { id: payment.tenantId },
+      data: { status: TenantStatus.ACTIVE }
+    });
+    await this.syncTenantSubscriptionRealtime(payment.tenantId);
+
+    return updated;
   }
 
   async getSubAdmins() {
@@ -1060,16 +1117,23 @@ export class SuperAdminService {
     const curExpiry = new Date(license.expiryDate);
     const baseDate = curExpiry.getTime() > Date.now() ? curExpiry : new Date();
     const newExpiry = new Date(baseDate.getTime() + (additionalDays || 30) * 24 * 60 * 60 * 1000);
-    const newGrace = new Date(newExpiry.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const newGrace = newExpiry;
 
     const updated = await this.prisma.license.update({
       where: { id: license.id },
       data: {
         expiryDate: newExpiry,
         graceEndDate: newGrace,
+        gracePeriodDays: 0,
         status: 'ACTIVE'
       }
     });
+
+    await this.prisma.tenant.update({
+      where: { id: license.tenantId },
+      data: { status: TenantStatus.ACTIVE }
+    });
+    await this.syncTenantSubscriptionRealtime(license.tenantId);
 
     return {
       success: true,
@@ -2566,10 +2630,27 @@ export class SuperAdminService {
     });
     if (!lic) throw new NotFoundException('License not found');
 
+    const nextStatus = (status || 'ACTIVE').toUpperCase();
     const updated = await this.prisma.license.update({
       where: { id: lic.id },
-      data: { status: status || 'ACTIVE' }
+      data: { status: nextStatus }
     });
+
+    const mappedTenantStatus =
+      nextStatus === 'SUSPENDED'
+        ? TenantStatus.SUSPENDED
+        : nextStatus === 'EXPIRED'
+        ? TenantStatus.EXPIRED
+        : nextStatus === 'REVOKED'
+        ? TenantStatus.REVOKED
+        : TenantStatus.ACTIVE;
+
+    await this.prisma.tenant.update({
+      where: { id: lic.tenantId },
+      data: { status: mappedTenantStatus }
+    });
+    await this.syncTenantSubscriptionRealtime(lic.tenantId);
+
     return { success: true, license: updated };
   }
 
@@ -2831,6 +2912,30 @@ export class SuperAdminService {
       }
     });
 
+    const effectiveNextStatus = String(updated.status || 'ACTIVE').toUpperCase();
+    const isNowExpired = effectiveNextStatus === 'EXPIRED' || new Date() > new Date(updated.expiryDate);
+    const syncTenantStatus =
+      effectiveNextStatus === 'SUSPENDED'
+        ? TenantStatus.SUSPENDED
+        : effectiveNextStatus === 'REVOKED'
+        ? TenantStatus.REVOKED
+        : isNowExpired
+        ? TenantStatus.EXPIRED
+        : TenantStatus.ACTIVE;
+
+    if (isNowExpired && updated.status === 'ACTIVE') {
+      await this.prisma.license.update({
+        where: { id: updated.id },
+        data: { status: 'EXPIRED' }
+      });
+    }
+
+    await this.prisma.tenant.update({
+      where: { id: updated.tenantId },
+      data: { status: syncTenantStatus }
+    });
+    await this.syncTenantSubscriptionRealtime(updated.tenantId);
+
     return { success: true, message: `License ${updated.licenseKey} updated successfully.`, license: updated };
   }
 
@@ -2841,6 +2946,16 @@ export class SuperAdminService {
     if (!lic) throw new NotFoundException('License not found');
 
     await this.prisma.license.delete({ where: { id: lic.id } });
+    const remaining = await this.prisma.license.count({
+      where: { tenantId: lic.tenantId, status: 'ACTIVE', expiryDate: { gt: new Date() } }
+    });
+    if (remaining === 0) {
+      await this.prisma.tenant.update({
+        where: { id: lic.tenantId },
+        data: { status: TenantStatus.EXPIRED }
+      });
+    }
+    await this.syncTenantSubscriptionRealtime(lic.tenantId);
     return { success: true, message: `License ${lic.licenseKey} deleted permanently.` };
   }
 

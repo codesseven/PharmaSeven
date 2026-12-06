@@ -232,7 +232,63 @@ if (typeof window !== 'undefined' && !window.__pharmaseven_fetch_patched) {
     }
 
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && urlStr.includes('/api/')) {
-      return originalFetch(input, modifiedInit).then((res) => {
+      const lowerUrl = urlStr.toLowerCase();
+      const isRenewalOrAuthExempt =
+        lowerUrl.includes('/api/tenant/purchase-plan') ||
+        lowerUrl.includes('/api/tenant/payments/') ||
+        lowerUrl.includes('/api/tenant/activate-license') ||
+        lowerUrl.includes('/api/tenant/activate-trial') ||
+        lowerUrl.includes('/api/tenant/switch-workspace') ||
+        lowerUrl.includes('/api/tenant/switch-business') ||
+        lowerUrl.includes('/api/auth/') ||
+        lowerUrl.includes('/api/trial-application') ||
+        lowerUrl.includes('/api/super-admin/') ||
+        lowerUrl.includes('/api/desktop/');
+
+      const lockState = (window as any).__pharmaLicenseLock;
+      if (lockState?.locked && !isRenewalOrAuthExempt) {
+        const msg =
+          lockState.message ||
+          'Your subscription has expired. Software is in view-only mode until you renew or activate a license key.';
+        window.dispatchEvent(
+          new CustomEvent('pharmaseven:subscription-locked', {
+            detail: { status: lockState.status || 'EXPIRED', message: msg, url: urlStr }
+          })
+        );
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              statusCode: 403,
+              error: 'SUBSCRIPTION_EXPIRED_READ_ONLY',
+              licenseStatus: lockState.status || 'EXPIRED',
+              message: msg
+            }),
+            {
+              status: 403,
+              statusText: 'Forbidden',
+              headers: { 'Content-Type': 'application/json' }
+            }
+          )
+        );
+      }
+
+      return originalFetch(input, modifiedInit).then(async (res) => {
+        if (res.status === 403 && !isRenewalOrAuthExempt) {
+          try {
+            const payload = await res.clone().json();
+            if (payload?.error === 'SUBSCRIPTION_EXPIRED_READ_ONLY') {
+              window.dispatchEvent(
+                new CustomEvent('pharmaseven:subscription-locked', {
+                  detail: {
+                    status: payload.licenseStatus || 'EXPIRED',
+                    message: payload.message,
+                    url: urlStr
+                  }
+                })
+              );
+            }
+          } catch {}
+        }
         if (res.ok && !urlStr.includes('/api/auth/') && !urlStr.includes('/api/ai/')) {
           notifyLocalMutation(urlStr, method);
         }

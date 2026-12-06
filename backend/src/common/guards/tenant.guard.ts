@@ -189,58 +189,76 @@ export class TenantGuard implements CanActivate {
 
     // Enforce Server-Side Read-Only Mode for Expired/Suspended/Revoked Licenses (fail-closed when unlicensed)
     if (!isSuper) {
-      let isExpired =
-        tenant.status === 'EXPIRED' ||
-        tenant.status === 'SUSPENDED' ||
-        tenant.status === 'REVOKED' ||
-        tenant.status === 'TERMINATED';
+      let lockStatus: 'ACTIVE' | 'EXPIRED' | 'SUSPENDED' | 'REVOKED' | 'UNLICENSED' = 'ACTIVE';
+      if (tenant.status === 'SUSPENDED') {
+        lockStatus = 'SUSPENDED';
+      } else if (tenant.status === 'REVOKED' || tenant.status === 'TERMINATED') {
+        lockStatus = 'REVOKED';
+      } else if (tenant.status === 'EXPIRED') {
+        lockStatus = 'EXPIRED';
+      }
 
-      if (!isExpired) {
+      if (lockStatus === 'ACTIVE') {
         const latestLicense = await this.db.license.findFirst({
           where: { tenantId: tenant.id },
-          orderBy: { createdAt: 'desc' }
+          orderBy: [{ expiryDate: 'desc' }, { createdAt: 'desc' }]
         });
         if (!latestLicense) {
-          isExpired = true;
+          lockStatus = 'UNLICENSED';
         } else {
           const now = new Date();
-          const expiryWithGrace = latestLicense.graceEndDate
-            ? new Date(latestLicense.graceEndDate)
-            : new Date(latestLicense.expiryDate.getTime() + (latestLicense.gracePeriodDays || 7) * 86400000);
-          if (
-            latestLicense.status === 'EXPIRED' ||
-            latestLicense.status === 'SUSPENDED' ||
-            latestLicense.status === 'REVOKED' ||
-            now > expiryWithGrace
-          ) {
-            isExpired = true;
+          const expiry = new Date(latestLicense.expiryDate);
+          if (latestLicense.status === 'SUSPENDED') {
+            lockStatus = 'SUSPENDED';
+          } else if (latestLicense.status === 'REVOKED') {
+            lockStatus = 'REVOKED';
+          } else if (latestLicense.status === 'EXPIRED' || now > expiry) {
+            lockStatus = 'EXPIRED';
           }
         }
       }
 
-      if (isExpired) {
-        request.isReadOnlyMode = true;
+      const isLocked = lockStatus !== 'ACTIVE';
+      request.isReadOnlyMode = isLocked;
+      request.licenseLockStatus = lockStatus;
+
+      if (isLocked) {
         const method = (request.method || '').toUpperCase();
         if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
           const isExempt =
             url.includes('/purchase-plan') ||
             url.includes('/payments/') ||
             url.includes('/activate-license') ||
+            url.includes('/activate-trial') ||
             url.includes('/switch-workspace') ||
             url.includes('/switch-business') ||
             url.includes('/auth/logout') ||
             url.includes('/auth/login') ||
+            url.includes('/desktop-updates/') ||
             url.includes('/trial-application');
 
           if (!isExempt) {
+            const lockMessage =
+              lockStatus === 'SUSPENDED'
+                ? 'Your subscription has been suspended by administration. Your data is safely preserved in view-only mode.'
+                : lockStatus === 'REVOKED'
+                ? 'Your license key has been revoked. Your data is safely preserved in view-only mode until a valid license key is activated.'
+                : lockStatus === 'UNLICENSED'
+                ? 'No active subscription or license key found. Your data is preserved in view-only mode until you activate a plan or key.'
+                : 'Your PHARMA SEVEN subscription has expired! Editing and new billing are locked in view-only mode until you renew your subscription or activate a license key.';
+
             throw new ForbiddenException({
               statusCode: 403,
               error: 'SUBSCRIPTION_EXPIRED_READ_ONLY',
-              message: 'Your subscription or trial is not active! Your data is safely preserved in read-only mode. Please activate a valid license key or subscription plan to resume billing and edits.'
+              licenseStatus: lockStatus,
+              message: lockMessage
             });
           }
         }
       }
+    } else {
+      request.isReadOnlyMode = false;
+      request.licenseLockStatus = 'ACTIVE';
     }
 
     request.tenantId = tenant.tenantCode;

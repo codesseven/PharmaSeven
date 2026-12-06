@@ -546,8 +546,38 @@ async function startCloudProxyShellServer() {
       const timer = vault.tickTimer({ isOnline: false });
 
       if (pathname === '/api/sync/status') {
+        const subCheck = vault.evaluateSubscriptionValidity(tenantCode);
         res.writeHead(503, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ online: false, offlineTimer: timer, message: 'Cloud ERP unreachable. Emergency Offline POS mode active (24h max).' }));
+        res.end(
+          JSON.stringify({
+            online: false,
+            offlineTimer: timer,
+            subscription: subCheck,
+            message: 'Cloud ERP unreachable. Emergency Offline POS mode active (24h max).'
+          })
+        );
+        return;
+      }
+
+      if (pathname === '/api/tenant/my-license' && req.method === 'GET') {
+        const subCheck = vault.evaluateSubscriptionValidity(tenantCode);
+        const ent = subCheck.entitlement || {};
+        res.writeHead(200, { 'content-type': 'application/json', 'x-offline-entitlement-cache': 'true' });
+        res.end(
+          JSON.stringify({
+            hasLicense: subCheck.status !== 'UNLICENSED' && Boolean(ent.license || ent.licKey || ent.hasLicense),
+            license: ent.license || null,
+            planCode: ent.planCode || ent.license?.planCode || null,
+            licenseStatus: subCheck.status === 'UNKNOWN' ? (ent.licenseStatus || 'ACTIVE') : subCheck.status,
+            isReadOnlyMode: subCheck.isReadOnlyMode,
+            canOperateBilling: subCheck.valid,
+            daysRemaining: subCheck.daysRemaining ?? 0,
+            graceDaysRemaining: 0,
+            isGracePeriod: false,
+            offlineCached: true,
+            offlineEntitlement: ent.offlineEntitlement || null
+          })
+        );
         return;
       }
 
@@ -2115,6 +2145,16 @@ ipcMain.handle('emergency:get-status', async (_evt, tenantCode) => {
 
 ipcMain.handle('emergency:cache-snapshot', async (_evt, { tenantCode, snapshot }) => {
   return vault.saveCatalogSnapshot(tenantCode, snapshot, snapshot?.serverTimeUtc);
+});
+
+ipcMain.handle('desktop:set-subscription-entitlement', async (evt, { tenantCode, payload }) => {
+  assertLocalSender(evt);
+  return vault.saveSubscriptionEntitlement(tenantCode, payload);
+});
+
+ipcMain.handle('desktop:get-subscription-entitlement', async (evt, tenantCode) => {
+  assertLocalSender(evt);
+  return vault.evaluateSubscriptionValidity(tenantCode);
 });
 
 ipcMain.handle('emergency:get-bills', async (_evt, { tenantCode, includeSynced }) => {

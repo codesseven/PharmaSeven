@@ -9,7 +9,7 @@ const TOKEN_KEY = 'pharmaseven_offline_token';
 export interface LicenseValidationResult {
   isValid: boolean;
   canOperateBilling: boolean;
-  status: 'ACTIVE' | 'OFFLINE_GRACE' | 'EXPIRED' | 'UNLICENSED' | 'REVOKED';
+  status: 'ACTIVE' | 'OFFLINE_GRACE' | 'EXPIRED' | 'UNLICENSED' | 'REVOKED' | 'SUSPENDED';
   message: string;
   daysRemaining: number;
   graceDaysRemaining: number;
@@ -25,6 +25,15 @@ export function cacheOfflineEntitlement(tokenString: string, entitlementData: Of
     localStorage.setItem(STORAGE_KEY, JSON.stringify(entitlementData));
   } catch (e) {
     console.error('Failed to cache offline license entitlement:', e);
+  }
+}
+
+export function clearOfflineEntitlement(): void {
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore
   }
 }
 
@@ -75,45 +84,53 @@ export function validateOfflineEntitlement(): LicenseValidationResult {
     };
   }
 
+  const entStatus = String(entitlement.status || 'ACTIVE').toUpperCase();
+  if (entStatus === 'SUSPENDED') {
+    return {
+      isValid: false,
+      canOperateBilling: false,
+      status: 'SUSPENDED',
+      message: 'Store subscription suspended. Software is locked in view-only mode.',
+      daysRemaining: 0,
+      graceDaysRemaining: 0,
+      entitlement
+    };
+  }
+  if (entStatus === 'REVOKED' || entStatus === 'TERMINATED') {
+    return {
+      isValid: false,
+      canOperateBilling: false,
+      status: 'REVOKED',
+      message: 'License key revoked. Software is locked in view-only mode until a valid license key is activated.',
+      daysRemaining: 0,
+      graceDaysRemaining: 0,
+      entitlement
+    };
+  }
+
   const now = new Date();
   const validUntil = new Date(entitlement.validUntil);
-  const graceUntil = new Date(entitlement.graceUntil || entitlement.validUntil);
-
   const msPerDay = 1000 * 60 * 60 * 24;
   const daysRemaining = Math.ceil((validUntil.getTime() - now.getTime()) / msPerDay);
-  const graceDaysRemaining = Math.ceil((graceUntil.getTime() - now.getTime()) / msPerDay);
 
-  if (now <= validUntil) {
+  if (entStatus !== 'EXPIRED' && now <= validUntil) {
     return {
       isValid: true,
       canOperateBilling: true,
       status: 'ACTIVE',
       message: `License Active (${daysRemaining} days remaining). Offline POS billing enabled.`,
       daysRemaining: Math.max(0, daysRemaining),
-      graceDaysRemaining: Math.max(0, graceDaysRemaining),
+      graceDaysRemaining: 0,
       entitlement
     };
   }
 
-  // In offline grace period: POS billing continues without interruption!
-  if (now > validUntil && now <= graceUntil) {
-    return {
-      isValid: true,
-      canOperateBilling: true,
-      status: 'OFFLINE_GRACE',
-      message: `Offline Grace Active (${graceDaysRemaining} grace days left). Please renew online soon to prevent interruption.`,
-      daysRemaining: 0,
-      graceDaysRemaining: Math.max(0, graceDaysRemaining),
-      entitlement
-    };
-  }
-
-  // Beyond grace period: Restrict new billing while preserving all records, exports & pending offline sync
+  // Strict expiry: immediately lock editing/billing while keeping data view-only & printable
   return {
     isValid: false,
     canOperateBilling: false,
     status: 'EXPIRED',
-    message: 'License expired and grace period ended. Restricted mode: Data viewing, exports, and sync recovery remain accessible.',
+    message: 'Subscription expired. View-only mode active until renewed.',
     daysRemaining: 0,
     graceDaysRemaining: 0,
     entitlement

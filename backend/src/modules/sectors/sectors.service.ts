@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Inject } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Inject, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { masterMedicinesCatalog } from '../../data/masterMedicines';
 import { BusinessType, TenantStatus } from '@prisma/client';
@@ -12,16 +12,50 @@ import {
   generateSecureRandomToken,
   isProductionRuntime
 } from '../../common/config/security.config';
+import { RealtimeSyncService } from '../sync/realtime-sync.service';
 
 @Injectable()
 export class SectorsService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional() @Inject(RealtimeSyncService) private readonly realtimeSync?: RealtimeSyncService
+  ) {}
+
+  private notifySubscriptionUpdated(tenant: { id?: string; tenantCode?: string } | null | undefined, path = '/api/tenant/my-license') {
+    if (!this.realtimeSync) return;
+    const keys = [tenant?.id, tenant?.tenantCode, 'GLOBAL'].filter(Boolean) as string[];
+    this.realtimeSync.publishMutation({
+      tenantKeys: keys,
+      method: 'PATCH',
+      path,
+      domains: ['subscription', 'settings', 'admin', 'dashboard']
+    });
+  }
+
+  private generateSafeLicenseKey(prefix = 'RETA'): string {
+    const seg1 = crypto.randomBytes(2).toString('hex').toUpperCase();
+    const seg2 = crypto.randomBytes(2).toString('hex').toUpperCase();
+    return `PH7-${prefix.slice(0, 4).toUpperCase()}-${seg1}-${seg2}`;
+  }
 
   getMasterMedicines() {
     return masterMedicinesCatalog;
   }
 
   generateOfflineToken(license: any, tenant: any, pharmacy?: any) {
+    const expiryIso = license.expiryDate
+      ? new Date(license.expiryDate).toISOString()
+      : new Date(Date.now() + 365 * 86400000).toISOString();
+    const now = new Date();
+    const rawStatus = String(license.status || 'ACTIVE').toUpperCase();
+    const tenantStatus = String(tenant?.status || 'ACTIVE').toUpperCase();
+    let effectiveStatus = rawStatus;
+    if (tenantStatus === 'SUSPENDED') effectiveStatus = 'SUSPENDED';
+    else if (tenantStatus === 'REVOKED' || tenantStatus === 'TERMINATED') effectiveStatus = 'REVOKED';
+    else if (tenantStatus === 'EXPIRED' || (license.expiryDate && now > new Date(license.expiryDate))) {
+      effectiveStatus = 'EXPIRED';
+    }
+
     const entitlementData = {
       v: 1,
       iss: 'CODESSEVEN_PHARMASEVEN_AUTHORITY',
@@ -32,11 +66,11 @@ export class SectorsService {
       pharmacyId: pharmacy?.id || 'PH-001',
       pharmacyName: pharmacy?.pharmacistInCharge || tenant.businessName,
       planCode: license.plan?.planCode || 'RETAIL_YEARLY',
-      status: license.status || 'ACTIVE',
+      status: effectiveStatus,
       issuedAt: new Date().toISOString(),
-      validUntil: license.expiryDate ? new Date(license.expiryDate).toISOString() : new Date(Date.now() + 365 * 86400000).toISOString(),
-      graceUntil: license.graceEndDate ? new Date(license.graceEndDate).toISOString() : new Date(Date.now() + 372 * 86400000).toISOString(),
-      graceDays: license.gracePeriodDays || 7,
+      validUntil: expiryIso,
+      graceUntil: expiryIso,
+      graceDays: 0,
       maxDevices: license.maxDevices || 2,
       maxBranches: license.maxBranches || 1,
       features: ['pos', 'inventory', 'sales', 'reports', 'gst', 'compliance', 'sync']
@@ -60,17 +94,32 @@ export class SectorsService {
   async getMyLicense(tenantCode: string) {
     const tenant = await this.prisma.tenant.findFirst({
       where: this.tenantWhere(tenantCode),
-      include: { pharmacyProfile: true, licenses: { include: { plan: true }, orderBy: { createdAt: 'desc' } } }
+      include: {
+        pharmacyProfile: true,
+        licenses: {
+          include: { plan: true },
+          orderBy: [{ expiryDate: 'desc' }, { createdAt: 'desc' }]
+        }
+      }
     });
     if (!tenant) throw new NotFoundException(`Tenant ${tenantCode} not found`);
 
     const license = tenant.licenses[0];
 
     if (!license) {
+      const lockStatus =
+        tenant.status === 'SUSPENDED'
+          ? 'SUSPENDED'
+          : tenant.status === 'REVOKED' || tenant.status === 'TERMINATED'
+          ? 'REVOKED'
+          : 'UNLICENSED';
       return {
         hasLicense: false,
         license: null,
         planCode: null,
+        licenseStatus: lockStatus,
+        isReadOnlyMode: true,
+        canOperateBilling: false,
         daysRemaining: 0,
         graceDaysRemaining: 0,
         isGracePeriod: false,
@@ -80,11 +129,42 @@ export class SectorsService {
 
     const now = new Date();
     const expiry = new Date(license.expiryDate);
-    const grace = new Date(license.graceEndDate || license.expiryDate);
-    const daysRemaining = Math.max(0, Math.ceil((expiry.getTime() - now.getTime()) / (1000 * 60 * 60 * 24)));
-    const isGracePeriod = now > expiry && now <= grace;
+    const msRemaining = expiry.getTime() - now.getTime();
+    const daysRemaining = Math.max(0, Math.ceil(msRemaining / (1000 * 60 * 60 * 24)));
+    const isDateExpired = now > expiry;
 
-    const offlineEntitlement = this.generateOfflineToken(license, tenant, tenant.pharmacyProfile);
+    let effectiveStatus: 'ACTIVE' | 'EXPIRED' | 'SUSPENDED' | 'REVOKED' = 'ACTIVE';
+    if (tenant.status === 'SUSPENDED' || license.status === 'SUSPENDED') {
+      effectiveStatus = 'SUSPENDED';
+    } else if (tenant.status === 'REVOKED' || tenant.status === 'TERMINATED' || license.status === 'REVOKED') {
+      effectiveStatus = 'REVOKED';
+    } else if (tenant.status === 'EXPIRED' || license.status === 'EXPIRED' || isDateExpired) {
+      effectiveStatus = 'EXPIRED';
+    }
+
+    if (effectiveStatus === 'EXPIRED' && license.status === 'ACTIVE') {
+      await this.prisma.license.update({
+        where: { id: license.id },
+        data: { status: 'EXPIRED' }
+      });
+      if (tenant.status === 'ACTIVE' || tenant.status === 'TRIAL') {
+        await this.prisma.tenant.update({
+          where: { id: tenant.id },
+          data: { status: TenantStatus.EXPIRED }
+        });
+      }
+    }
+
+    const effectiveLicense = {
+      ...license,
+      status: effectiveStatus
+    };
+    const isReadOnlyMode = effectiveStatus !== 'ACTIVE';
+    const offlineEntitlement = this.generateOfflineToken(
+      effectiveLicense,
+      { ...tenant, status: effectiveStatus === 'ACTIVE' ? TenantStatus.ACTIVE : effectiveStatus },
+      tenant.pharmacyProfile
+    );
 
     return {
       hasLicense: true,
@@ -92,7 +172,7 @@ export class SectorsService {
         id: license.licenseId,
         licenseKey: license.licenseKey,
         businessType: license.businessType,
-        status: license.status,
+        status: effectiveStatus,
         planCode: license.plan?.planCode || 'RETAIL_YEARLY',
         activationDate: license.activationDate?.toISOString(),
         expiryDate: license.expiryDate.toISOString(),
@@ -101,9 +181,12 @@ export class SectorsService {
         maxUsers: license.maxUsers
       },
       planCode: license.plan?.planCode || 'RETAIL_YEARLY',
-      daysRemaining,
-      graceDaysRemaining: isGracePeriod ? Math.max(0, Math.ceil((grace.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))) : 7,
-      isGracePeriod,
+      licenseStatus: effectiveStatus,
+      isReadOnlyMode,
+      canOperateBilling: !isReadOnlyMode,
+      daysRemaining: effectiveStatus === 'ACTIVE' ? daysRemaining : 0,
+      graceDaysRemaining: 0,
+      isGracePeriod: false,
       offlineEntitlement
     };
   }
@@ -155,7 +238,7 @@ export class SectorsService {
     if (registeredLicense.status === 'REVOKED' || registeredLicense.status === 'SUSPENDED') {
       throw new ForbiddenException(`LICENSE_${registeredLicense.status}: This license key has been ${registeredLicense.status.toLowerCase()} by administration.`);
     }
-    if (new Date() > new Date(registeredLicense.graceEndDate)) {
+    if (new Date() > new Date(registeredLicense.expiryDate)) {
       throw new ForbiddenException('LICENSE_EXPIRED: This license key has expired. Please renew your subscription plan.');
     }
     if (registeredLicense.keySignature && !verifyLicenseKeySignature(cleanKey, registeredLicense.keySignature)) {
@@ -171,12 +254,13 @@ export class SectorsService {
       include: { plan: true }
     });
 
-    await this.prisma.tenant.update({
+    const activeTenant = await this.prisma.tenant.update({
       where: { id: tenant.id },
       data: { status: TenantStatus.ACTIVE }
     });
 
-    const offlineEntitlement = this.generateOfflineToken(updatedLicense, tenant, tenant.pharmacyProfile);
+    const offlineEntitlement = this.generateOfflineToken(updatedLicense, activeTenant, tenant.pharmacyProfile);
+    this.notifySubscriptionUpdated(activeTenant, '/api/tenant/activate-license');
 
     return {
       success: true,
@@ -207,6 +291,7 @@ export class SectorsService {
     const trialKey = `PH7-TRIAL-${generateSecureRandomToken(3)}`;
     const signature = signLicenseKeySignature(trialKey);
 
+    const trialExpiry = new Date(Date.now() + 14 * 86400000);
     const license = await this.prisma.license.create({
       data: {
         licenseId: `LIC-TR-${generateSecureRandomToken(2)}`,
@@ -217,9 +302,9 @@ export class SectorsService {
         businessType: tenant.businessType,
         status: 'ACTIVE',
         activationDate: new Date(),
-        expiryDate: new Date(Date.now() + 14 * 86400000),
-        graceEndDate: new Date(Date.now() + 17 * 86400000),
-        gracePeriodDays: 3,
+        expiryDate: trialExpiry,
+        graceEndDate: trialExpiry,
+        gracePeriodDays: 0,
         maxBranches: 1,
         maxDevices: 2,
         maxUsers: 3
@@ -227,7 +312,13 @@ export class SectorsService {
       include: { plan: true }
     });
 
-    const offlineEntitlement = this.generateOfflineToken(license, tenant, tenant.pharmacyProfile);
+    const activeTenant = await this.prisma.tenant.update({
+      where: { id: tenant.id },
+      data: { status: TenantStatus.ACTIVE }
+    });
+
+    const offlineEntitlement = this.generateOfflineToken(license, activeTenant, tenant.pharmacyProfile);
+    this.notifySubscriptionUpdated(activeTenant, '/api/tenant/activate-trial');
 
     return {
       success: true,
@@ -342,6 +433,7 @@ export class SectorsService {
     const newLicKey = `PH7-${(plan?.targetBusinessType || tenant.businessType).slice(0, 3)}-${generateSecureRandomToken(2)}-${generateSecureRandomToken(2)}`;
     const sig = signLicenseKeySignature(newLicKey);
 
+    const paidExpiry = new Date(Date.now() + (plan?.durationDays || 365) * 86400000);
     const license = await this.prisma.license.create({
       data: {
         licenseId: `LIC-${Date.now().toString().slice(-6)}`,
@@ -352,9 +444,9 @@ export class SectorsService {
         businessType: plan?.targetBusinessType || tenant.businessType,
         status: 'ACTIVE',
         activationDate: new Date(),
-        expiryDate: new Date(Date.now() + (plan?.durationDays || 365) * 86400000),
-        graceEndDate: new Date(Date.now() + ((plan?.durationDays || 365) + 7) * 86400000),
-        gracePeriodDays: 7,
+        expiryDate: paidExpiry,
+        graceEndDate: paidExpiry,
+        gracePeriodDays: 0,
         maxBranches: plan?.maxBranches || 3,
         maxDevices: plan?.maxDevices || 5,
         maxUsers: plan?.maxUsers || 10
@@ -362,12 +454,13 @@ export class SectorsService {
       include: { plan: true }
     });
 
-    await this.prisma.tenant.update({
+    const activeTenant = await this.prisma.tenant.update({
       where: { id: tenant.id },
       data: { status: TenantStatus.ACTIVE }
     });
 
-    const offlineEntitlement = this.generateOfflineToken(license, tenant, tenant.pharmacyProfile);
+    const offlineEntitlement = this.generateOfflineToken(license, activeTenant, tenant.pharmacyProfile);
+    this.notifySubscriptionUpdated(activeTenant, '/api/tenant/payments/webhook');
 
     return {
       success: true,
@@ -562,14 +655,12 @@ export class SectorsService {
 
     // Deterministic Cryptographic License
     const sectorPrefix = (plan.targetBusinessType || tenant.businessType).slice(0, 4);
-    const hex1 = Math.random().toString(36).substring(2, 6).toUpperCase();
-    const hex2 = Math.random().toString(36).substring(2, 6).toUpperCase();
-    const licenseKey = `PH7-${sectorPrefix}-${hex1}-${hex2}`;
+    const licenseKey = this.generateSafeLicenseKey(sectorPrefix);
     const sig = signLicenseKeySignature(licenseKey);
 
     const now = new Date();
     const expiryDate = new Date(now.getTime() + durationDays * 86400000);
-    const graceEndDate = new Date(expiryDate.getTime() + 7 * 86400000);
+    const graceEndDate = expiryDate;
 
     const license = await this.prisma.license.create({
       data: {
@@ -583,7 +674,7 @@ export class SectorsService {
         activationDate: now,
         expiryDate,
         graceEndDate,
-        gracePeriodDays: 7,
+        gracePeriodDays: 0,
         maxBranches: plan.maxBranches || 1,
         maxDevices: plan.maxDevices || 2,
         maxUsers: plan.maxUsers || 5
@@ -592,12 +683,13 @@ export class SectorsService {
     });
 
     // Set Tenant to ACTIVE (Removes Read-Only restriction!)
-    await this.prisma.tenant.update({
+    const activeTenant = await this.prisma.tenant.update({
       where: { id: tenant.id },
       data: { status: TenantStatus.ACTIVE }
     });
 
-    const offlineEntitlement = this.generateOfflineToken(license, tenant, tenant.pharmacyProfile || tenant.distributorProfile);
+    const offlineEntitlement = this.generateOfflineToken(license, activeTenant, tenant.pharmacyProfile || tenant.distributorProfile);
+    this.notifySubscriptionUpdated(activeTenant, '/api/tenant/purchase-plan');
 
     return {
       success: true,
