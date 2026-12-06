@@ -615,7 +615,7 @@ const MainApp: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#F5FAFA] flex flex-col font-sans">
+    <div className={`${currentTab === 'pos' ? 'min-h-screen lg:h-[100dvh] lg:overflow-hidden' : 'min-h-screen'} bg-[#F5FAFA] flex flex-col font-sans`}>
       {/* Sidebar Navigation */}
       <Sidebar
         currentTab={currentTab}
@@ -628,9 +628,9 @@ const MainApp: React.FC = () => {
 
       {/* Main Content Area */}
       <div
-        className={`flex-1 flex flex-col transition-all duration-300 pl-0 ${
+        className={`flex-1 flex flex-col min-w-0 transition-all duration-300 pl-0 ${
           sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-64'
-        }`}
+        } ${currentTab === 'pos' ? 'lg:min-h-0 lg:overflow-hidden' : ''}`}
       >
         {/* Top Control Header */}
         <Header
@@ -727,7 +727,13 @@ const MainApp: React.FC = () => {
         )}
 
         {/* Viewport Content Router */}
-        <main className="flex-1 p-3 sm:p-4 lg:p-6 pb-24 lg:pb-8 max-w-[1600px] 2xl:max-w-[1760px] w-full mx-auto min-w-0">
+        <main
+          className={`flex-1 max-w-[1600px] 2xl:max-w-[1760px] w-full mx-auto min-w-0 ${
+            currentTab === 'pos'
+              ? 'p-2.5 sm:p-3 lg:p-2.5 lg:pb-2 pb-20 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden'
+              : 'p-3 sm:p-4 lg:p-6 pb-24 lg:pb-8'
+          }`}
+        >
           <Suspense fallback={<PageLoadingSkeleton />}>
           {currentTab === 'dashboard' && (
             <DashboardPage

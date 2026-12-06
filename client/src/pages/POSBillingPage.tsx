@@ -2077,36 +2077,36 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 relative">
+    <div className="flex flex-col gap-3 lg:gap-2 lg:flex-1 lg:min-h-0 lg:overflow-hidden relative">
       {/* Top Banner Toolbar */}
-      <div className="lg:col-span-12 flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-xl bg-teal-50 flex items-center justify-center border border-teal-200 text-[#008F91]">
-            <Sparkles className="w-4 h-4" />
+      <div className="shrink-0 flex flex-wrap xl:flex-nowrap items-center justify-between gap-2 bg-white px-3 py-2 lg:py-1.5 rounded-2xl border border-slate-200 shadow-2xs">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-teal-50 flex items-center justify-center border border-teal-200 text-[#008F91] shrink-0">
+            <Sparkles className="w-3.5 h-3.5" />
           </div>
-          <div>
-            <h2 className="text-sm font-black text-[#003F46]">Smart POS Billing Terminal</h2>
-            <p className="text-[11px] text-slate-500">
+          <div className="min-w-0">
+            <h2 className="text-xs sm:text-sm font-black text-[#003F46] leading-tight">Smart POS Billing Terminal</h2>
+            <p className="text-[10px] text-slate-500 hidden xl:block truncate">
               High-speed barcode scanner, intelligent patient search, auto-loaded history &amp; compliant GSTR billing.
             </p>
           </div>
         </div>
 
         {/* Live Automatic Real-Time Date & Clock Badge */}
-        <div className="flex items-center gap-2 px-3 py-1.5 bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 border border-emerald-200 rounded-xl shadow-2xs">
-          <div className="relative flex items-center justify-center">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping absolute" />
-            <span className="w-2 h-2 rounded-full bg-emerald-600 relative" />
+        <div className="shrink-0 whitespace-nowrap flex items-center gap-1.5 px-2.5 py-1 bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 border border-emerald-200 rounded-xl shadow-2xs">
+          <div className="relative flex items-center justify-center shrink-0">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping absolute" />
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 relative" />
           </div>
-          <Clock className="w-4 h-4 text-emerald-700 shrink-0" />
-          <div className="flex items-center gap-1.5 font-mono text-xs">
+          <Clock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+          <div className="flex items-center gap-1 font-mono text-[11px] whitespace-nowrap">
             <span className="font-bold text-slate-800">{liveDateFormatted}</span>
             <span className="text-slate-300 font-bold">•</span>
-            <span className="font-black text-[#003F46] bg-white px-2 py-0.5 rounded border border-emerald-200 shadow-2xs">
+            <span className="font-black text-[#003F46] bg-white px-1.5 py-0.2 rounded border border-emerald-200 shadow-2xs">
               {liveTimeFormatted}
             </span>
           </div>
-          <span className="text-[9px] bg-emerald-600 text-white px-1.5 py-0.2 rounded font-black tracking-wider uppercase">
+          <span className="text-[9px] bg-emerald-600 text-white px-1.5 py-0.2 rounded font-black tracking-wider uppercase shrink-0">
             LIVE
           </span>
         </div>
@@ -2145,23 +2145,23 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
             </button>
           </div>
         ) : isSyncing || pendingRecords.length > 0 ? (
-          <div className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 border border-blue-200 rounded-xl shadow-2xs text-blue-900">
-            <RefreshCw className="w-3.5 h-3.5 text-blue-600 animate-spin shrink-0" />
-            <div className="text-xs font-bold">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 border border-blue-200 rounded-xl shadow-2xs text-blue-900 shrink-0">
+            <RefreshCw className="w-3 h-3 text-blue-600 animate-spin shrink-0" />
+            <div className="text-[11px] font-bold">
               Auto-Uploading {pendingRecords.length} Offline {pendingRecords.length === 1 ? 'Bill' : 'Bills'} to Server...
             </div>
           </div>
         ) : (
-          <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 shadow-2xs text-xs font-bold">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 shadow-2xs text-[11px] font-bold shrink-0">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
             <span>Cloud Sync Active</span>
           </div>
         )}
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           {heldBills.length > 0 && (
-            <div className="flex items-center gap-1.5 bg-amber-50 px-2 py-1 rounded-xl border border-amber-200 text-xs">
-              <span className="font-bold text-amber-800 text-[11px]">{heldBills.length} Held:</span>
+            <div className="flex items-center gap-1.5 bg-amber-50 px-2 py-0.5 rounded-xl border border-amber-200 text-xs">
+              <span className="font-bold text-amber-800 text-[10px]">{heldBills.length} Held:</span>
               {heldBills.map(h => (
                 <button
                   key={h.id}
@@ -2177,26 +2177,28 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
 
           <button
             onClick={() => setIsReturnModalOpen(true)}
-            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+            <RotateCcw className="w-3 h-3 text-slate-500" />
             <span>Sales Return</span>
           </button>
 
           <button
             onClick={() => setIsNewCustomerModalOpen(true)}
-            className="px-3 py-1.5 bg-teal-50 hover:bg-teal-100 text-[#008F91] border border-teal-200 font-bold rounded-xl text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-[#008F91] border border-teal-200 font-bold rounded-xl text-[11px] flex items-center gap-1 transition-colors cursor-pointer"
           >
-            <UserPlus className="w-3.5 h-3.5" />
+            <UserPlus className="w-3 h-3" />
             <span>+ New Patient</span>
           </button>
         </div>
       </div>
 
+      {/* Main 12-Col Split Workspace (Viewport-Locked on Desktop) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-2.5 lg:flex-1 lg:min-h-0 lg:overflow-hidden">
       {/* LEFT SECTION: Search, Barcode & Medicine Inventory (7 Cols) */}
-      <div className="lg:col-span-7 space-y-4">
+      <div className="lg:col-span-7 flex flex-col gap-3 lg:gap-2 lg:min-h-0 lg:h-full">
         {/* Barcode & Search Controls */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+        <div className="shrink-0 bg-white p-3 lg:p-2.5 rounded-2xl border border-slate-200 shadow-xs space-y-2 lg:space-y-1.5">
           {/* Top Barcode Row */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11px] px-1">
@@ -2289,7 +2291,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                   }
                 }}
                 placeholder="Scan EVM EWLS-126 / 2D / 1D Barcode or Enter EAN..."
-                className="w-full pl-10 pr-10 py-2.5 bg-teal-50/40 border-2 border-teal-300/80 rounded-xl text-xs font-mono text-slate-800 placeholder-teal-700/60 focus:outline-none focus:ring-2 focus:ring-[#008F91] focus:bg-white transition-all shadow-2xs"
+                className="w-full pl-10 pr-10 py-2 lg:py-1.5 bg-teal-50/40 border-2 border-teal-300/80 rounded-xl text-xs font-mono text-slate-800 placeholder-teal-700/60 focus:outline-none focus:ring-2 focus:ring-[#008F91] focus:bg-white transition-all shadow-2xs"
               />
               {barcodeInput && (
                 <button
@@ -2304,7 +2306,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
           </div>
 
           {/* Bottom Medicine Brand / Salt Search Row */}
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <div className="relative flex items-center">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
@@ -2314,7 +2316,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onKeyDown={handleMedicineSearchKeyDown}
                 placeholder="Search medicine brand, salt composition (e.g. Paracetamol, Augmentin, Dolo)..."
-                className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#008F91] focus:border-[#008F91] focus:bg-white transition-all shadow-2xs font-medium"
+                className="w-full pl-10 pr-10 py-2 lg:py-1.5 bg-slate-50 border-2 border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#008F91] focus:border-[#008F91] focus:bg-white transition-all shadow-2xs font-medium"
               />
               {searchQuery && (
                 <button
@@ -2328,7 +2330,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
             </div>
 
             {/* Category / Status Filter Chips */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <div className="flex flex-wrap items-center gap-1 pt-0.5">
               {[
                 { id: 'ALL', label: 'All Items' },
                 { id: 'FAST', label: '⚡ Fast Moving' },
@@ -2342,7 +2344,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                   key={chip.id}
                   type="button"
                   onClick={() => setActiveFilter(chip.id as any)}
-                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
+                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
                     activeFilter === chip.id
                       ? 'bg-[#008F91] text-white shadow-2xs'
                       : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
@@ -2354,7 +2356,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
             </div>
 
             {/* Fast-Moving Medicines Quick 1-Click Pills */}
-            <div className="p-2 bg-gradient-to-r from-teal-50/60 via-slate-50 to-emerald-50/60 rounded-xl border border-teal-100 flex items-center gap-2 overflow-x-auto text-xs">
+            <div className="px-2 py-1.5 bg-gradient-to-r from-teal-50/60 via-slate-50 to-emerald-50/60 rounded-xl border border-teal-100 flex items-center gap-2 overflow-x-auto text-xs">
               <span className="text-[10px] font-black text-[#003F46] uppercase shrink-0 flex items-center gap-1">
                 <TrendingUp className="w-3 h-3 text-[#FF8A00]" />
                 <span>Quick Add:</span>
@@ -2383,8 +2385,8 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
         </div>
 
         {/* Medicine Inventory Grid */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
+        <div className="bg-white p-3 lg:p-2.5 rounded-2xl border border-slate-200 shadow-xs flex flex-col lg:flex-1 lg:min-h-0 lg:overflow-hidden">
+          <div className="flex items-center justify-between pb-2 border-b border-slate-100 mb-2 shrink-0">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
                 Available Medicines &amp; Batches
@@ -2395,7 +2397,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[58vh] overflow-y-auto pr-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[58vh] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto pr-1">
             {getFilteredMedicines().map((med, idx) => {
               const isHighlighted = idx === highlightedMedicineIndex;
               const bestBatch = getFefoBatch(med);
@@ -2518,10 +2520,10 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
       </div>
 
       {/* RIGHT SECTION: Cart, Customer Recognition, Prescription & Checkout (5 Cols) */}
-      <div className="lg:col-span-5 space-y-4">
+      <div className="lg:col-span-5 flex flex-col gap-3 lg:gap-2 lg:min-h-0 lg:h-full">
         {/* Customer Recognition & Smart Auto-load Panel */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-          <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+        <div className="shrink-0 bg-white p-3 lg:p-2.5 rounded-2xl border border-slate-200 shadow-xs space-y-2 lg:space-y-1.5">
+          <div className="flex items-center justify-between pb-1.5 border-b border-slate-100">
             <span className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
               <User className="w-3.5 h-3.5 text-[#008F91]" />
               Customer Recognition
@@ -2767,7 +2769,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                   <span className="text-[10px] text-slate-500 font-bold block mb-1">
                     Previous Prescriptions &amp; Frequent Medicines:
                   </span>
-                  <div className="flex flex-wrap gap-1">
+                  <div className="flex flex-wrap gap-1 max-h-14 overflow-y-auto pr-0.5">
                     {selectedCustomer.frequentMedicines.map((m, idx) => (
                       <button
                         key={idx}
@@ -2794,8 +2796,8 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
 
           {/* MODE 3: Walk-in Quick Inputs & Convert Option */}
           {customerMode === 'walkin' && !selectedCustomer && (
-            <div className="space-y-2">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                 <div className="relative">
                   <User className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
@@ -2803,7 +2805,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
                     placeholder="Customer Name (e.g. Ramesh Pawar)"
-                    className="w-full pl-8 pr-7 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:bg-white focus:ring-1 focus:ring-[#008F91] font-medium"
+                    className="w-full pl-8 pr-7 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:bg-white focus:ring-1 focus:ring-[#008F91] font-medium"
                   />
                   {customerName && (
                     <button
@@ -2823,13 +2825,13 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                     value={customerPhone}
                     onChange={(e) => setCustomerPhone(e.target.value)}
                     placeholder="Mobile (+91...) (Optional)"
-                    className="w-full pl-8 pr-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:bg-white focus:ring-1 focus:ring-[#008F91]"
+                    className="w-full pl-8 pr-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs focus:bg-white focus:ring-1 focus:ring-[#008F91]"
                   />
                 </div>
               </div>
 
               {/* Quick Walk-in Tags & Live Indicator */}
-              <div className="flex items-center justify-between text-[11px] pt-0.5">
+              <div className="flex items-center justify-between text-[11px]">
                 <div className="flex items-center gap-1 overflow-x-auto text-[10px] text-slate-400">
                   <span className="font-semibold">Quick:</span>
                   {['Cash Customer', 'Quick OTC', 'Local Resident'].map((tag) => (
@@ -2865,48 +2867,43 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
           )}
 
           {/* FAMILY MEMBER / COLLECTED BY SELECTOR */}
-          <div className="p-2.5 bg-slate-50/90 rounded-xl border border-slate-200/90 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5 text-[#008F91]" />
-                <span>Collected By (Family Representative):</span>
+          <div className="px-2 py-1.5 bg-slate-50/90 rounded-xl border border-slate-200/90 space-y-1">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-bold text-slate-700 flex items-center gap-1 shrink-0 whitespace-nowrap">
+                <Users className="w-3 h-3 text-[#008F91]" />
+                <span>Collected By:</span>
               </span>
-              {collectedByRelation !== 'Self' && (
-                <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                  ● Representative: {collectedByRelation}
-                </span>
-              )}
-            </div>
 
-            {/* Quick Relationship Pills */}
-            <div className="flex items-center gap-1 overflow-x-auto text-[10px] no-scrollbar pb-0.5">
-              {[
-                { key: 'Self', label: '👤 Self' },
-                { key: 'Father', label: '👨 Father' },
-                { key: 'Mother', label: '👩 Mother' },
-                { key: 'Spouse', label: '💍 Spouse' },
-                { key: 'Son', label: '👦 Son' },
-                { key: 'Daughter', label: '👧 Daughter' },
-                { key: 'Brother/Sister', label: '🧑‍🤝‍🧑 Brother / Sister' },
-                { key: 'Caretaker', label: '🩺 Caretaker' },
-                { key: 'Other', label: '✏️ Other Representative' }
-              ].map(rel => (
-                <button
-                  key={rel.key}
-                  type="button"
-                  onClick={() => {
-                    setCollectedByRelation(rel.key);
-                    if (rel.key === 'Self') setCollectedByName('');
-                  }}
-                  className={`px-2 py-1 rounded-lg font-bold transition-all cursor-pointer shrink-0 ${
-                    collectedByRelation === rel.key
-                      ? 'bg-[#008F91] text-white shadow-2xs'
-                      : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
-                  {rel.label}
-                </button>
-              ))}
+              {/* Quick Relationship Pills */}
+              <div className="flex-1 flex items-center gap-1 overflow-x-auto text-[10px] no-scrollbar">
+                {[
+                  { key: 'Self', label: '👤 Self' },
+                  { key: 'Father', label: '👨 Father' },
+                  { key: 'Mother', label: '👩 Mother' },
+                  { key: 'Spouse', label: '💍 Spouse' },
+                  { key: 'Son', label: '👦 Son' },
+                  { key: 'Daughter', label: '👧 Daughter' },
+                  { key: 'Brother/Sister', label: '🧑‍🤝‍🧑 Brother / Sister' },
+                  { key: 'Caretaker', label: '🩺 Caretaker' },
+                  { key: 'Other', label: '✏️ Other' }
+                ].map(rel => (
+                  <button
+                    key={rel.key}
+                    type="button"
+                    onClick={() => {
+                      setCollectedByRelation(rel.key);
+                      if (rel.key === 'Self') setCollectedByName('');
+                    }}
+                    className={`px-1.5 py-0.5 rounded-md font-bold transition-all cursor-pointer shrink-0 ${
+                      collectedByRelation === rel.key
+                        ? 'bg-[#008F91] text-white shadow-2xs'
+                        : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {rel.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Inline Name Field & Clarification if Family Member Selected */}
@@ -2948,26 +2945,53 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
           </div>
 
           {/* Prescribing Doctor Details (Optional for Walk-In, Real-Time Autocomplete) */}
-          <div className={`p-3 rounded-xl border text-xs space-y-2.5 transition-colors relative ${
+          <div className={`px-2 py-1.5 rounded-xl border text-xs space-y-1 transition-colors relative ${
             hasScheduleH && customerMode !== 'walkin' && selectedCustomer
               ? 'bg-amber-50/70 border-amber-300'
               : 'bg-slate-50/90 border-slate-200'
           }`}>
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="font-semibold text-slate-700 flex items-center gap-1.5 text-[11px] flex-wrap">
-                <Stethoscope className="w-3.5 h-3.5 text-teal-700 shrink-0" />
-                <span>Prescribing Doctor</span>
+            <div className="flex items-center justify-between gap-1.5 flex-wrap">
+              <div className="font-semibold text-slate-700 flex items-center gap-1 text-[11px] flex-wrap">
+                <Stethoscope className="w-3 h-3 text-teal-700 shrink-0" />
+                <span>Doctor</span>
                 {hasScheduleH ? (
-                  <span className="text-amber-700 font-bold text-[10px] bg-amber-50 px-1.5 py-0.5 rounded-md border border-amber-200">
-                    *Doctor &amp; Reg # Required (Sch H)
+                  <span className="text-amber-700 font-bold text-[10px] bg-amber-50 px-1.5 py-0.2 rounded-md border border-amber-200">
+                    *Rx Req (Sch H)
                   </span>
                 ) : (
-                  <span className="text-emerald-700 font-semibold text-[10px] bg-emerald-50 px-1.5 py-0.5 rounded-md border border-emerald-200">
-                    ✓ Optional for Walk-In
+                  <span className="text-emerald-700 font-semibold text-[10px] bg-emerald-50 px-1.5 py-0.2 rounded-md border border-emerald-200">
+                    ✓ Optional
                   </span>
                 )}
-              </span>
-              <div className="flex items-center gap-2 shrink-0">
+                {allDoctors.length > 0 && (
+                  <div className="flex items-center gap-1 text-[10px] ml-1">
+                    {allDoctors.slice(0, 2).map(d => {
+                      const shortName = d.name.split(',')[0].trim();
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => {
+                            setDoctorName(d.name);
+                            setDoctorRegNo(d.regNo || '');
+                            setDoctorSearchQuery('');
+                            setIsDoctorDropdownOpen(false);
+                          }}
+                          className={`px-1.5 py-0.2 rounded border text-[10px] font-semibold transition-all cursor-pointer truncate max-w-[92px] ${
+                            doctorName === d.name
+                              ? 'bg-[#003F46] text-white border-[#003F46] shadow-2xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-teal-300 hover:text-teal-800'
+                          }`}
+                          title={`${d.name}${d.regNo ? ` (${d.regNo})` : ''}`}
+                        >
+                          {shortName}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
                 {doctorName && (
                   <button
                     type="button"
@@ -2976,53 +3000,23 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                       setDoctorRegNo('');
                       setDoctorSearchQuery('');
                     }}
-                    className="px-2 py-0.5 rounded-md bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 hover:border-rose-200 text-[10px] font-semibold transition-colors cursor-pointer"
+                    className="px-1.5 py-0.2 rounded bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 hover:border-rose-200 text-[10px] font-semibold transition-colors cursor-pointer"
                   >
-                    Clear Rx
+                    Clear
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setIsAddDoctorModalOpen(true)}
-                  className="text-[10px] text-[#008F91] hover:underline font-bold flex items-center gap-0.5 cursor-pointer"
+                  className="text-[10px] text-[#008F91] hover:underline font-bold flex items-center gap-0.5 cursor-pointer whitespace-nowrap"
                 >
                   <Plus className="w-3 h-3" />
-                  <span>Register Doctor</span>
+                  <span>+ Doctor</span>
                 </button>
               </div>
             </div>
 
-            {/* Quick Top Doctor Chips (Clean Flex-Wrap, Zero Scrollbar/Cutoff) */}
-            {allDoctors.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                <span className="text-slate-400 font-semibold mr-0.5">Top Rx:</span>
-                {allDoctors.slice(0, 3).map(d => {
-                  const shortName = d.name.split(',')[0].trim();
-                  return (
-                    <button
-                      key={d.id}
-                      type="button"
-                      onClick={() => {
-                        setDoctorName(d.name);
-                        setDoctorRegNo(d.regNo || '');
-                        setDoctorSearchQuery('');
-                        setIsDoctorDropdownOpen(false);
-                      }}
-                      className={`px-2.5 py-1 rounded-lg border text-[10px] font-semibold transition-all cursor-pointer ${
-                        doctorName === d.name
-                          ? 'bg-[#003F46] text-white border-[#003F46] shadow-2xs'
-                          : 'bg-white text-slate-700 border-slate-200 hover:border-teal-300 hover:text-teal-800'
-                      }`}
-                      title={`${d.name}${d.regNo ? ` (${d.regNo})` : ''}`}
-                    >
-                      {shortName}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 relative">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 relative">
               <div className="relative sm:col-span-8">
                 <input
                   ref={doctorInputRef}
@@ -3034,7 +3028,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                   }}
                   onKeyDown={handleDoctorKeyDown}
                   placeholder="Search Doctor (e.g. Gupta, Joshi)..."
-                  className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:ring-1 focus:ring-[#008F91] focus:border-[#008F91] focus:outline-hidden"
+                  className="w-full px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs text-slate-800 focus:ring-1 focus:ring-[#008F91] focus:border-[#008F91] focus:outline-hidden"
                 />
                 {isDoctorDropdownOpen && (
                   <div className="absolute left-0 right-0 top-full mt-1 bg-white rounded-lg shadow-lg border border-slate-200 z-50 max-h-48 overflow-y-auto divide-y divide-slate-100 text-xs">
@@ -3081,29 +3075,28 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                 value={doctorRegNo}
                 onChange={(e) => setDoctorRegNo(e.target.value)}
                 placeholder="Reg # (e.g. KMC-41290)"
-                className="sm:col-span-4 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:ring-1 focus:ring-[#008F91] focus:border-[#008F91] focus:outline-hidden"
+                className="sm:col-span-4 px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-mono text-slate-800 focus:ring-1 focus:ring-[#008F91] focus:border-[#008F91] focus:outline-hidden"
               />
             </div>
           </div>
         </div>
 
         {/* Current Cart Bill Items */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between min-h-[460px]">
-          <div>
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">Active Cart</span>
-                <span className="px-2 py-0.5 rounded-full bg-teal-50 text-[#008F91] text-xs font-bold border border-teal-200">
+        <div className="bg-white p-3 lg:p-2.5 rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between min-h-[380px] lg:min-h-0 lg:flex-1 lg:overflow-hidden">
+          <div className="flex-1 min-h-[120px] lg:min-h-0 flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between pb-1.5 border-b border-slate-100 shrink-0 gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-xs font-bold text-slate-800 uppercase tracking-wider whitespace-nowrap">Active Cart</span>
+                <span className="px-2 py-0.2 rounded-full bg-teal-50 text-[#008F91] text-[11px] font-bold border border-teal-200 whitespace-nowrap shrink-0">
                   {cart.length} items
                 </span>
-                <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-slate-50 border border-slate-200 text-[10px] font-mono text-slate-600">
+                <span className="hidden xl:inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-slate-50 border border-slate-200 text-[10px] font-mono text-slate-600 whitespace-nowrap shrink-0">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <Clock className="w-3 h-3 text-teal-600" />
-                  <span>{liveDateFormatted} • {liveTimeFormatted}</span>
+                  <span>{liveTimeFormatted}</span>
                 </span>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   onClick={handleHoldBill}
                   disabled={cart.length === 0}
@@ -3125,18 +3118,17 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
             </div>
 
             {/* Cart Items Table */}
-            <div className="divide-y divide-slate-100 max-h-56 overflow-y-auto mt-2 pr-1">
+            <div className="divide-y divide-slate-100 max-h-56 lg:max-h-none lg:flex-1 lg:min-h-[78px] overflow-y-auto mt-1 pr-1">
               {cart.length === 0 ? (
-                <div className="py-12 text-center text-slate-400 text-xs">
-                  <p>Cart is currently empty.</p>
-                  <p className="text-[11px] text-slate-400 mt-1">Scan a barcode gun or select medicines from the left.</p>
+                <div className="py-4 lg:py-2 text-center text-slate-400 text-[11px]">
+                  <p>Cart is empty — scan barcode or click Quick Add / medicine batch.</p>
                 </div>
               ) : (
                 cart.map((item, idx) => (
                   <div
                     key={idx}
                     onClick={() => isDesktopElectron && setSelectedCartIndex(idx)}
-                    className={`py-2.5 text-xs flex items-center justify-between gap-2 p-1.5 rounded-lg transition-all ${
+                    className={`py-1.5 text-xs flex items-center justify-between gap-2 px-1.5 rounded-lg transition-all ${
                       isDesktopElectron && selectedCartIndex === idx
                         ? 'bg-teal-50 border border-[#008F91] ring-1 ring-[#008F91]/40'
                         : 'hover:bg-slate-50/60'
@@ -3244,18 +3236,15 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
           </div>
 
           {/* Checkout & Total Summary Section */}
-          <div className="border-t border-slate-200 pt-3 space-y-3">
+          <div className="shrink-0 border-t border-slate-200 pt-1.5 flex flex-col gap-1.5 lg:max-h-[72%] lg:min-h-0">
+            <div className="space-y-1 lg:min-h-0 lg:overflow-y-auto pr-0.5">
             {/* Totals Breakdown */}
-            <div className="text-xs space-y-1 text-slate-600">
-              <div className="flex justify-between">
-                <span>Subtotal ({cart.length} items):</span>
-                <span>₹{rawSubTotal.toFixed(2)}</span>
+            <div className="text-[11px] space-y-0.5 text-slate-600">
+              <div className="flex justify-between items-center gap-2">
+                <span>Subtotal ({cart.length} items): <strong>₹{rawSubTotal.toFixed(2)}</strong></span>
+                <span>GST (CGST+SGST): <strong>₹{totalGst.toFixed(2)}</strong></span>
               </div>
-              <div className="flex justify-between">
-                <span>Total GST (CGST + SGST):</span>
-                <span>₹{totalGst.toFixed(2)}</span>
-              </div>
-              <div className="flex items-center justify-between gap-2 pt-0.5">
+              <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1">
                   <span>Bill Discount (%):</span>
                   {isDesktopElectron && (
@@ -3309,19 +3298,19 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                   <span>{roundOff > 0 ? `+₹${roundOff.toFixed(2)}` : `-₹${Math.abs(roundOff).toFixed(2)}`}</span>
                 </div>
               )}
-              <div className="flex justify-between text-lg font-black text-[#003F46] pt-1 border-t border-slate-200">
+              <div className="flex justify-between text-base font-black text-[#003F46] pt-0.5 border-t border-slate-200">
                 <span>Grand Total:</span>
                 <span>₹{grandTotal.toFixed(2)}</span>
               </div>
             </div>
 
             {/* Payment Method Selector */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 xs:grid-cols-3 sm:grid-cols-5 gap-1.5 pt-1">
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-1">
               {(['Cash', 'UPI', 'Card', 'Credit', 'Split'] as const).map(mode => (
                 <button
                   key={mode}
                   onClick={() => setPaymentMethod(mode)}
-                  className={`py-1.5 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                  className={`py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
                     paymentMethod === mode
                       ? 'bg-[#003F46] text-white border-[#003F46] shadow-xs'
                       : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
@@ -3334,7 +3323,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
 
             {/* Cash Tendered & Change Return Calculator */}
             {paymentMethod === 'Cash' && (
-              <div className="p-2.5 bg-teal-50/60 rounded-xl border border-teal-200 text-xs flex items-center justify-between gap-3">
+              <div className="px-2.5 py-1 bg-teal-50/60 rounded-xl border border-teal-200 text-xs flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-teal-900">Cash Received:</span>
                   <input
@@ -3343,12 +3332,12 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                     value={tenderedCash}
                     onChange={(e) => setTenderedCash(e.target.value)}
                     placeholder={`₹${grandTotal}`}
-                    className="w-24 px-2 py-1 bg-white border border-teal-300 rounded font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#008F91]"
+                    className="w-24 px-2 py-0.5 bg-white border border-teal-300 rounded font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#008F91]"
                   />
                 </div>
-                <div className="text-right">
-                  <span className="text-[10px] text-slate-500 block">Change Return:</span>
-                  <span className="font-black text-sm text-emerald-700">₹{changeDue.toFixed(2)}</span>
+                <div className="flex items-center gap-1.5 text-right">
+                  <span className="text-[10px] text-slate-500">Change:</span>
+                  <span className="font-black text-xs text-emerald-700">₹{changeDue.toFixed(2)}</span>
                 </div>
               </div>
             )}
@@ -3413,58 +3402,52 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
 
             {/* UPI Payment Configuration & Live Counter QR */}
             {paymentMethod === 'UPI' && (
-              <div className="p-3 bg-gradient-to-b from-teal-50/70 to-slate-50 rounded-2xl border border-teal-200/80 text-xs space-y-2.5">
+              <div className="p-2 bg-gradient-to-b from-teal-50/70 to-slate-50 rounded-xl border border-teal-200/80 text-xs space-y-1.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
-                    <QrCode className="w-4 h-4 text-[#008F91]" />
+                    <QrCode className="w-3.5 h-3.5 text-[#008F91]" />
                     <span className="font-bold text-slate-800 text-[11px]">Dynamic UPI Counter QR</span>
                   </div>
-                  <span className="font-mono font-black text-xs bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-lg border border-emerald-200">
+                  <span className="font-mono font-black text-[11px] bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded border border-emerald-200">
                     ₹{grandTotal.toFixed(2)}
                   </span>
                 </div>
 
                 {storeProfile.showUpiQrOnPos !== false && storeProfile.upiId ? (
-                  <div className="flex items-center gap-3 bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs">
+                  <div className="flex items-center gap-2 bg-white p-1.5 rounded-xl border border-slate-200 shadow-2xs">
                     <UpiQrCode
                       upiId={storeProfile.upiId}
                       payeeName={storeProfile.upiPayeeName || storeProfile.storeName}
                       amount={storeProfile.upiDynamicAmount !== false ? grandTotal : undefined}
                       transactionNote="PharmaSeven Bill"
-                      size={84}
+                      size={52}
                     />
-                    <div className="flex-1 space-y-1">
-                      <p className="font-mono text-[10px] font-bold text-teal-900 truncate">{storeProfile.upiId}</p>
-                      <p className="text-[10px] text-slate-500 font-medium">GPay • PhonePe • Paytm</p>
-                      <button
-                        type="button"
-                        onClick={() => setShowCustomerQrModal(true)}
-                        className="w-full mt-1 px-2.5 py-1 text-[10px] font-bold bg-[#008F91] hover:bg-[#007A7C] text-white rounded-lg flex items-center justify-center gap-1 transition-colors cursor-pointer shadow-2xs"
-                      >
-                        <QrCode className="w-3 h-3" />
-                        <span>Show Customer QR</span>
-                      </button>
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <p className="font-mono text-[10px] font-bold text-teal-900 truncate">{storeProfile.upiId}</p>
+                        <button
+                          type="button"
+                          onClick={() => setShowCustomerQrModal(true)}
+                          className="shrink-0 px-2 py-0.5 text-[10px] font-bold bg-[#008F91] hover:bg-[#007A7C] text-white rounded flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <QrCode className="w-2.5 h-2.5" />
+                          <span>Zoom QR</span>
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        value={upiRef}
+                        onChange={(e) => setUpiRef(e.target.value)}
+                        placeholder="UPI Ref / UTR # (Optional)"
+                        className="w-full px-2 py-0.5 bg-slate-50 border border-slate-200 rounded text-[11px] font-mono font-semibold text-slate-800 focus:border-[#008F91] focus:bg-white focus:outline-hidden"
+                      />
                     </div>
                   </div>
                 ) : (
-                  <div className="p-2 bg-amber-50 rounded-lg border border-amber-200 text-[10px] text-amber-800">
+                  <div className="p-1.5 bg-amber-50 rounded-lg border border-amber-200 text-[10px] text-amber-800">
                     No store UPI VPA configured. Please configure your UPI ID in Settings.
                   </div>
                 )}
-
-                {/* Optional UTR / Reference ID */}
-                <div>
-                  <label className="text-[10px] text-slate-500 block mb-0.5 font-semibold">
-                    UPI Ref / UTR # (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={upiRef}
-                    onChange={(e) => setUpiRef(e.target.value)}
-                    placeholder="e.g. 12-digit UTR or Txn ID"
-                    className="w-full px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-mono font-semibold text-slate-800 focus:border-[#008F91] focus:outline-hidden"
-                  />
-                </div>
               </div>
             )}
 
@@ -3476,25 +3459,27 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
               </div>
             )}
 
-            {/* Live Auto Billing Date & Time Timestamp */}
-            <div className="flex items-center justify-between px-3 py-2 bg-gradient-to-r from-slate-50 via-teal-50/40 to-slate-50 border border-slate-200 rounded-xl text-[11px]">
-              <span className="flex items-center gap-1.5 font-semibold text-slate-600">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <Clock className="w-3.5 h-3.5 text-teal-700" />
+            {/* Live Auto Billing Date & Time Timestamp (Mobile only; desktop shows in toolbar & cart header) */}
+            <div className="flex lg:hidden items-center justify-between px-2.5 py-1 bg-gradient-to-r from-slate-50 via-teal-50/40 to-slate-50 border border-slate-200 rounded-xl text-[10px]">
+              <span className="flex items-center gap-1 font-semibold text-slate-600">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                <Clock className="w-3 h-3 text-teal-700" />
                 <span>Live Bill Timestamp:</span>
               </span>
-              <span className="font-mono font-black text-slate-800 bg-white px-2 py-0.5 rounded border border-slate-200 shadow-2xs">
+              <span className="font-mono font-black text-slate-800 bg-white px-1.5 py-0.2 rounded border border-slate-200 shadow-2xs">
                 {liveDateFormatted} • {liveTimeFormatted}
               </span>
             </div>
+            </div>
 
             {/* Complete Sale Action Button */}
+            <div className="shrink-0 space-y-1">
             <button
               onClick={() => void handleCompleteSale('NONE')}
               disabled={cart.length === 0 || isProcessing}
-              className="w-full py-3.5 bg-[#008F91] hover:bg-[#007A7C] text-white font-extrabold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer"
+              className="w-full py-2 bg-[#008F91] hover:bg-[#007A7C] text-white font-extrabold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer"
             >
-              <CheckCircle2 className="w-5 h-5" />
+              <CheckCircle2 className="w-4 h-4" />
               <span>
                 {isProcessing
                   ? 'Processing Transaction...'
@@ -3541,8 +3526,10 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                 </div>
               </div>
             )}
+            </div>
           </div>
         </div>
+      </div>
       </div>
 
       {/* MODAL 1: Create New Customer */}
@@ -3993,7 +3980,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
 
       {/* Windows Desktop (.EXE) Exclusive 99% Mouse-Free POS Shortcut Bar */}
       {isDesktopElectron && (
-        <div className="lg:col-span-12 bg-[#003F46] text-teal-100 px-3.5 py-2 rounded-xl border border-[#005B64] flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono shadow-xs">
+        <div className="shrink-0 bg-[#003F46] text-teal-100 px-3 py-1.5 rounded-xl border border-[#005B64] flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-mono shadow-xs">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
             <span><kbd className="px-1.5 py-0.5 bg-[#00282C] text-amber-300 rounded font-bold">{shortcutMap.pos_focus_barcode || 'F2'}</kbd> Barcode</span>
             <span><kbd className="px-1.5 py-0.5 bg-[#00282C] text-amber-300 rounded font-bold">{shortcutMap.pos_focus_search || 'F3'}</kbd> Search</span>
