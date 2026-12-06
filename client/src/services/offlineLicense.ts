@@ -2,6 +2,7 @@
 // A Product by CODESSEVEN | Smart Pharmacy. Smarter Business.
 
 import type { OfflineEntitlement } from '../types';
+import { getTrustedDate } from '../utils/trustedClock';
 
 const STORAGE_KEY = 'pharmaseven_offline_entitlement';
 const TOKEN_KEY = 'pharmaseven_offline_token';
@@ -108,7 +109,7 @@ export function validateOfflineEntitlement(): LicenseValidationResult {
     };
   }
 
-  const now = new Date();
+  const now = getTrustedDate();
   const validUntil = new Date(entitlement.validUntil);
   const msPerDay = 1000 * 60 * 60 * 24;
   const daysRemaining = Math.ceil((validUntil.getTime() - now.getTime()) / msPerDay);

@@ -7,6 +7,7 @@ import {
   MedvisionUploadPayload,
   MedvisionBatchUploadPayload
 } from './medvision-migration.service';
+import { getTrustedTimeStatus, syncTrustedNetworkTime } from '../../common/utils/trusted-time';
 import { TenantGuard } from '../../common/guards/tenant.guard';
 import { CurrentTenant } from '../../common/decorators/tenant.decorator';
 import { Public } from '../../common/decorators/public.decorator';
@@ -19,6 +20,15 @@ export class SyncController {
     @Inject(MedvisionMigrationService) private readonly medvisionMigration: MedvisionMigrationService,
     @Inject(RealtimeSyncService) private readonly realtimeSync: RealtimeSyncService
   ) {}
+
+  @Public()
+  @Get('time/now')
+  async getTrustedNow(@Query('refresh') refresh?: string) {
+    if (refresh === '1') {
+      await syncTrustedNetworkTime();
+    }
+    return getTrustedTimeStatus();
+  }
 
   @Public()
   @Get('sync/status')

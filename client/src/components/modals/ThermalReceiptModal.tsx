@@ -8,6 +8,7 @@ import type { Invoice } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { generateUpiQrDataUrl } from '../../utils/upiQr';
 import { isExeDesktopApp, matchesShortcut, useDesktopShortcutMap } from '../../utils/desktopShortcuts';
+import { getTrustedDate, formatTrustedDate, formatTrustedTime } from '../../utils/trustedClock';
 
 interface ThermalReceiptModalProps {
   invoice: Invoice | null;
@@ -151,14 +152,14 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
     window.print();
   };
 
-  const parsedDate = invoice.date ? new Date(invoice.date) : new Date();
-  const safeDate = isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
-  const invoiceTime = safeDate.toLocaleTimeString('en-IN', {
+  const parsedDate = invoice.date ? new Date(invoice.date) : getTrustedDate();
+  const safeDate = isNaN(parsedDate.getTime()) ? getTrustedDate() : parsedDate;
+  const invoiceTime = formatTrustedTime(safeDate, {
     hour: '2-digit',
     minute: '2-digit',
     hour12: true
   });
-  const invoiceDate = safeDate.toLocaleDateString('en-IN', {
+  const invoiceDate = formatTrustedDate(safeDate, {
     day: '2-digit',
     month: 'short',
     year: 'numeric'

@@ -16,6 +16,7 @@ import {
   RotateCcw
 } from 'lucide-react';
 import type { Batch } from '../types';
+import { getTrustedDate } from '../utils/trustedClock';
 
 export const BatchExpiryPage: React.FC = () => {
   const [batches, setBatches] = useState<Batch[]>([]);
@@ -43,7 +44,7 @@ export const BatchExpiryPage: React.FC = () => {
   const [filterStatus, setFilterStatus] = useState<string>('All');
   const [searchTerm, setSearchTerm] = useState<string>('');
 
-  const now = new Date();
+  const now = getTrustedDate();
 
   const getDaysRemaining = (expDate: string) => {
     const exp = new Date(expDate);

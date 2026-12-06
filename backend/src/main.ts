@@ -4,6 +4,7 @@ import * as express from 'express';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as zlib from 'zlib';
+import { startTrustedTimeBackgroundSync, getTrustedTimeStatus } from './common/utils/trusted-time';
 
 // Rate Limiter Storage for Brute-Force Prevention on Sensitive Auth Routes
 const rateLimitMap = new Map<string, { count: number; firstAttempt: number }>();
@@ -44,7 +45,8 @@ async function bootstrap() {
     next();
   });
 
-  // 1. Enterprise OWASP Top 10 Security Headers Middleware
+  // 1. Enterprise OWASP Top 10 Security Headers + Trusted Network Time Response Headers
+  startTrustedTimeBackgroundSync();
   serverInstance.use((req: any, res: any, next: any) => {
     res.removeHeader('X-Powered-By');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -55,6 +57,12 @@ async function bootstrap() {
     }
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'geolocation=(), camera=*, microphone=(self)');
+    if (String(req.path || '').startsWith('/api')) {
+      const tStatus = getTrustedTimeStatus();
+      res.setHeader('X-Trusted-Server-Epoch', String(tStatus.serverEpochMs));
+      res.setHeader('X-Trusted-Server-Time-Utc', tStatus.serverTimeUtc);
+      res.setHeader('X-Trusted-Time-Source', tStatus.source);
+    }
     next();
   });
 
@@ -124,6 +132,7 @@ async function bootstrap() {
       }
     },
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
+    exposedHeaders: ['X-Trusted-Server-Epoch', 'X-Trusted-Server-Time-Utc', 'X-Trusted-Time-Source', 'Date'],
     credentials: true,
   });
 

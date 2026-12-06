@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException, NotFoundException, Inject, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AccountingPostingService } from '../accounts/accounting-posting.service';
+import { getTrustedDate } from '../../common/utils/trusted-time';
 
 @Injectable()
 export class PosService {
@@ -284,7 +285,7 @@ export class PosService {
               branchId: branch?.id,
               customerId,
               invoiceNumber,
-              date: new Date(),
+              date: getTrustedDate(),
               doctorName,
               doctorRegNo,
               subTotal: Number(subTotal) || 0,

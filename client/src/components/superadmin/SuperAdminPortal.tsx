@@ -4,6 +4,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { SuperAdminReleasesTab } from './SuperAdminReleasesTab';
+import { useTrustedClock } from '../../utils/trustedClock';
 import {
   ShieldCheck,
   Building2,
@@ -1663,14 +1664,8 @@ export const SuperAdminPortal: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
 
-  // Live Ticking Clock
-  const [currentTime, setCurrentTime] = useState<Date>(new Date());
-  useEffect(() => {
-    const clockTimer = setInterval(() => {
-      setCurrentTime(new Date());
-    }, 1000);
-    return () => clearInterval(clockTimer);
-  }, []);
+  // Live Ticking Server-Synced Clock
+  const { dateFormatted: formattedDate, timeFormatted: formattedTime } = useTrustedClock(1000);
 
   // Universal Command Palette (Ctrl + K) Keyboard Shortcut
   useEffect(() => {
@@ -1741,18 +1736,7 @@ export const SuperAdminPortal: React.FC = () => {
     }
   ];
 
-  const formattedDate = currentTime.toLocaleDateString('en-IN', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric'
-  });
-  const formattedTime = currentTime.toLocaleTimeString('en-IN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: true
-  });
+  // Formatted date/time provided by useTrustedClock hook above
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();

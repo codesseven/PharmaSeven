@@ -237,6 +237,7 @@ class EmergencyOfflineVault {
     if (isOnline && !hasUnresolved && syncComplete) {
       // Cleanly close offline window ONLY when online AND 0 un-synced bills remain
       const next = {
+        ...state,
         offlineActive: false,
         offlineSessionId: null,
         startedTrustedUtc: null,
@@ -264,15 +265,17 @@ class EmergencyOfflineVault {
 
     // Offline active
     if (!state.offlineActive) {
+      const estTrustedNow = state.trustedAnchorSource ? this.getEstimatedTrustedNowMs() : Math.max(nowWall, state.lastTrustedServerUtcMs || nowWall);
       const started = {
+        ...state,
         offlineActive: true,
-        offlineSessionId: `OFF-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
-        startedTrustedUtc: new Date(Math.max(nowWall, state.lastTrustedServerUtcMs || nowWall)).toISOString(),
+        offlineSessionId: `OFF-${estTrustedNow}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
+        startedTrustedUtc: new Date(estTrustedNow).toISOString(),
         accumulatedOfflineMs: 0,
         lastCheckpointWallMs: nowWall,
         maxSeenWallMs: Math.max(nowWall, state.maxSeenWallMs || nowWall),
         lastOsUptimeSec: nowUptime,
-        lastTrustedServerUtcMs: state.lastTrustedServerUtcMs || nowWall,
+        lastTrustedServerUtcMs: state.lastTrustedServerUtcMs || estTrustedNow,
         clockTamperDetected: false,
         recoveryPending: false
       };
@@ -369,13 +372,37 @@ class EmergencyOfflineVault {
     return null;
   }
 
+  setTrustedNetworkAnchor(epochMs, source = 'CLOUD_SYNC') {
+    if (!this.db || !Number.isFinite(epochMs) || epochMs < 1577836800000) return;
+    const state = this.readTimerStateRaw() || {};
+    state.lastTrustedServerUtcMs = Math.round(epochMs);
+    state.trustedAnchorUtcMs = Math.round(epochMs);
+    state.trustedAnchorUptimeSec = os.uptime();
+    state.trustedAnchorSource = source;
+    this.writeTimerState(state);
+  }
+
+  getEstimatedTrustedNowMs() {
+    const state = this.readTimerStateRaw() || {};
+    const anchorMs = Number(state.trustedAnchorUtcMs || state.lastTrustedServerUtcMs || 0);
+    const anchorUptime = Number(state.trustedAnchorUptimeSec || state.lastOsUptimeSec || 0);
+    const nowUptime = os.uptime();
+    if (anchorMs > 1577836800000 && state.trustedAnchorSource && nowUptime >= anchorUptime) {
+      return Math.round(anchorMs + (nowUptime - anchorUptime) * 1000);
+    }
+    return Date.now();
+  }
+
   evaluateSubscriptionValidity(tenantCode) {
     const timerState = this.readTimerStateRaw();
-    const nowTrustedMs = Math.max(
-      Date.now(),
-      Number(timerState?.maxSeenWallMs || 0),
-      Number(timerState?.lastTrustedServerUtcMs || 0)
-    );
+    const estimatedMs = this.getEstimatedTrustedNowMs();
+    const nowTrustedMs = timerState?.trustedAnchorSource
+      ? estimatedMs
+      : Math.max(
+          Date.now(),
+          Number(timerState?.maxSeenWallMs || 0),
+          Number(timerState?.lastTrustedServerUtcMs || 0)
+        );
 
     let ent = this.getSubscriptionEntitlement(tenantCode);
     if (!ent) {
@@ -494,9 +521,11 @@ class EmergencyOfflineVault {
     const snapRow = this.db.prepare('SELECT cache_enc, cache_hmac FROM emergency_catalog_cache WHERE tenant_code = ?').get(tenantCode);
     let snap = snapRow ? this.decryptJson(snapRow.cache_enc, snapRow.cache_hmac) : null;
 
-    const txId = `ETX-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const idempotencyKey = billPayload.idempotencyKey || `OFFLINE-${tenantCode}-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    const invoiceNumber = billPayload.invoiceNumber || `OFF/${new Date().getFullYear().toString().slice(-2)}/${Date.now().toString().slice(-5)}`;
+    const trustedNowMs = this.getEstimatedTrustedNowMs();
+    const trustedDateObj = new Date(trustedNowMs);
+    const txId = `ETX-${trustedNowMs}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const idempotencyKey = billPayload.idempotencyKey || `OFFLINE-${tenantCode}-${trustedNowMs}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const invoiceNumber = billPayload.invoiceNumber || `OFF/${trustedDateObj.getFullYear().toString().slice(-2)}/${String(trustedNowMs).slice(-5)}`;
 
     const recordPayload = {
       ...billPayload,
@@ -505,7 +534,7 @@ class EmergencyOfflineVault {
       invoiceNumber,
       tenantCode,
       stockVersionHash: snap?.versionHash || null,
-      offlineCommittedAt: new Date().toISOString()
+      offlineCommittedAt: trustedDateObj.toISOString()
     };
 
     // Update cached batch snapshot locally so subsequent emergency bills reflect local deductions cleanly

@@ -11,6 +11,7 @@ import {
 } from '../services/offlineLicense';
 import { useRealtimeRefresh } from '../utils/realtimeClient';
 import { useAuth } from './AuthContext';
+import { getTrustedNowMs } from '../utils/trustedClock';
 
 interface LicenseContextType {
   license: License | null;
@@ -97,7 +98,7 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
           const serverStatus = String(data.licenseStatus || data.license.status || 'ACTIVE').toUpperCase();
           const expiryMs = data.license.expiryDate ? new Date(data.license.expiryDate).getTime() : 0;
-          const isClockExpired = Boolean(expiryMs && Date.now() > expiryMs);
+          const isClockExpired = Boolean(expiryMs && getTrustedNowMs() > expiryMs);
 
           let resolvedStatus: LicenseContextType['licenseStatus'] = 'ACTIVE';
           let billingAllowed = true;

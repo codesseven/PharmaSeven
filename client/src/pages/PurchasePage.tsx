@@ -36,6 +36,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { posSound } from '../utils/audioAlerts';
+import { useTrustedClock } from '../utils/trustedClock';
 import {
   useHardwareBarcodeScanner,
   parseScannedBarcode,
@@ -156,12 +157,8 @@ export const PurchasePage: React.FC = () => {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const activeTenant = localStorage.getItem('tenant_id') || 'TNT-RETAIL-001';
 
-  // Live Real-Time Date & Clock
-  const [liveCurrentTime, setLiveCurrentTime] = useState<Date>(new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setLiveCurrentTime(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  // Live Real-Time Server-Synced Date & Clock
+  const { now: liveCurrentTime } = useTrustedClock(1000);
 
   // Keyboard shortcut: Pressing '/' focuses search bar
   useEffect(() => {

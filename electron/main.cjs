@@ -437,23 +437,100 @@ function readReqBody(req) {
   });
 }
 
+const https = require('https');
+
+let desktopTrustedBaseEpochMs = null;
+let desktopTrustedBaseHrNs = process.hrtime.bigint();
+let desktopTrustedSource = 'LOCAL_SYSTEM';
+
+function anchorDesktopTrustedTime(epochMs, source = 'CLOUD_SYNC') {
+  if (!Number.isFinite(epochMs) || epochMs < 1577836800000) return;
+  desktopTrustedBaseEpochMs = Math.round(epochMs);
+  desktopTrustedBaseHrNs = process.hrtime.bigint();
+  desktopTrustedSource = source;
+  try {
+    vault.setTrustedNetworkAnchor(epochMs, source);
+  } catch {}
+}
+
+function getDesktopTrustedNowMs() {
+  if (desktopTrustedBaseEpochMs !== null) {
+    const elapsedMs = Number(process.hrtime.bigint() - desktopTrustedBaseHrNs) / 1e6;
+    return Math.round(desktopTrustedBaseEpochMs + elapsedMs);
+  }
+  try {
+    return vault.getEstimatedTrustedNowMs();
+  } catch {
+    return Date.now();
+  }
+}
+
+function probeHttpsHeadDate(url, timeoutMs = 1800) {
+  return new Promise((resolve, reject) => {
+    const startNs = process.hrtime.bigint();
+    const req = https.request(url, { method: 'HEAD', timeout: timeoutMs }, (res) => {
+      const rttMs = Number(process.hrtime.bigint() - startNs) / 1e6;
+      const dateHdr = res.headers?.date;
+      res.resume();
+      const parsed = dateHdr ? Date.parse(dateHdr) : NaN;
+      if (Number.isFinite(parsed)) resolve(Math.round(parsed + rttMs / 2));
+      else reject(new Error('No Date header'));
+    });
+    req.on('timeout', () => req.destroy(new Error('Timeout')));
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function refreshInternetConsensusTime() {
+  try {
+    const settled = await Promise.allSettled([
+      probeHttpsHeadDate('https://www.google.com/generate_204', 1800),
+      probeHttpsHeadDate('https://cloudflare.com', 1800),
+      probeHttpsHeadDate('https://1.1.1.1', 1800)
+    ]);
+    const vals = settled
+      .filter((r) => r.status === 'fulfilled' && Number.isFinite(r.value))
+      .map((r) => r.value)
+      .sort((a, b) => a - b);
+    if (vals.length > 0) {
+      anchorDesktopTrustedTime(vals[Math.floor(vals.length / 2)], 'INTERNET_HTTPS_CONSENSUS');
+      return getDesktopTrustedNowMs();
+    }
+  } catch {}
+  return getDesktopTrustedNowMs();
+}
+
 async function checkCloudConnectivity() {
   if (simulatedOffline) {
     return { reachable: false, serverTimeUtc: null };
   }
   const cloudUrl = getCloudApiBaseUrl();
   try {
+    const t0 = Date.now();
     const controller = new AbortController();
     const t = setTimeout(() => controller.abort(), 12000);
     const res = await fetch(`${cloudUrl}/api/sync/status`, { signal: controller.signal });
     clearTimeout(t);
+    const rttMs = Date.now() - t0;
     if (res.ok) {
       const data = await res.json().catch(() => ({}));
-      return { reachable: true, serverTimeUtc: data.serverTimeUtc || new Date().toISOString(), statusData: data };
+      const hdrEpoch = Number(res.headers.get('x-trusted-server-epoch') || 0);
+      const parsedUtc = data.serverTimeUtc ? Date.parse(data.serverTimeUtc) : NaN;
+      const trustedMs = hdrEpoch > 1577836800000 ? hdrEpoch + Math.round(rttMs / 2) : (Number.isFinite(parsedUtc) ? parsedUtc + Math.round(rttMs / 2) : null);
+      if (trustedMs) {
+        anchorDesktopTrustedTime(trustedMs, 'CLOUD_SYNC');
+      }
+      return {
+        reachable: true,
+        serverTimeUtc: trustedMs ? new Date(trustedMs).toISOString() : (data.serverTimeUtc || new Date().toISOString()),
+        statusData: data
+      };
     }
   } catch {
     // Cloud unreachable
   }
+  void refreshInternetConsensusTime();
   return { reachable: false, serverTimeUtc: null };
 }
 
@@ -500,13 +577,26 @@ async function startCloudProxyShellServer() {
           delete forwardHeaders['content-length'];
           delete forwardHeaders['accept-encoding'];
 
+          const t0 = Date.now();
           const cloudRes = await fetch(`${cloudUrl}${reqUrl.pathname}${reqUrl.search}`, {
             method: req.method,
             headers: forwardHeaders,
             body: bodyBuf && bodyBuf.length > 0 ? bodyBuf : undefined,
             signal: controller.signal
           });
+          const rttMs = Date.now() - t0;
           if (t) clearTimeout(t);
+
+          try {
+            const hdrEpoch = Number(cloudRes.headers.get('x-trusted-server-epoch') || 0);
+            const dateHdr = cloudRes.headers.get('date');
+            if (hdrEpoch > 1577836800000) {
+              anchorDesktopTrustedTime(hdrEpoch + Math.round(rttMs / 2), 'CLOUD_SYNC');
+            } else if (dateHdr) {
+              const pMs = Date.parse(dateHdr);
+              if (Number.isFinite(pMs)) anchorDesktopTrustedTime(pMs + Math.round(rttMs / 2), 'CLOUD_HTTP_DATE');
+            }
+          } catch {}
 
           const resContentType = cloudRes.headers.get('content-type') || 'application/json';
           if ((isSseStream || resContentType.includes('text/event-stream')) && cloudRes.body) {
@@ -528,7 +618,12 @@ async function startCloudProxyShellServer() {
           }
 
           const rawBuf = Buffer.from(await cloudRes.arrayBuffer());
-          const outHeaders = { 'content-type': resContentType };
+          const trustedMs = getDesktopTrustedNowMs();
+          const outHeaders = {
+            'content-type': resContentType,
+            'x-trusted-server-epoch': String(trustedMs),
+            'x-trusted-server-time-utc': new Date(trustedMs).toISOString()
+          };
           res.writeHead(cloudRes.status, outHeaders);
           res.end(rawBuf);
           return;
@@ -545,12 +640,41 @@ async function startCloudProxyShellServer() {
       // CLOUD UNREACHABLE -> ENFORCE STRICT DESKTOP-ONLY EMERGENCY POS GATE
       const timer = vault.tickTimer({ isOnline: false });
 
+      if (pathname === '/api/time/now') {
+        if (!simulatedOffline && reqUrl.searchParams.get('refresh') === '1') {
+          await refreshInternetConsensusTime();
+        }
+        const trustedMs = getDesktopTrustedNowMs();
+        const trustedIso = new Date(trustedMs).toISOString();
+        res.writeHead(200, {
+          'content-type': 'application/json',
+          'x-trusted-server-epoch': String(trustedMs),
+          'x-trusted-server-time-utc': trustedIso
+        });
+        res.end(
+          JSON.stringify({
+            serverTimeUtc: trustedIso,
+            serverEpochMs: trustedMs,
+            source: desktopTrustedSource,
+            synced: desktopTrustedSource !== 'LOCAL_SYSTEM',
+            driftMs: Math.round(trustedMs - Date.now())
+          })
+        );
+        return;
+      }
+
       if (pathname === '/api/sync/status') {
         const subCheck = vault.evaluateSubscriptionValidity(tenantCode);
-        res.writeHead(503, { 'content-type': 'application/json' });
+        const trustedMs = getDesktopTrustedNowMs();
+        res.writeHead(503, {
+          'content-type': 'application/json',
+          'x-trusted-server-epoch': String(trustedMs),
+          'x-trusted-server-time-utc': new Date(trustedMs).toISOString()
+        });
         res.end(
           JSON.stringify({
             online: false,
+            serverTimeUtc: new Date(trustedMs).toISOString(),
             offlineTimer: timer,
             subscription: subCheck,
             message: 'Cloud ERP unreachable. Emergency Offline POS mode active (24h max).'

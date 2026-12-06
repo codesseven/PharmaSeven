@@ -12,6 +12,7 @@ import {
   createSqliteAtomicBackup,
   verifySqliteBackupFile
 } from '../../prisma/sqlite-bootstrap';
+import { getTrustedIsoString } from '../../common/utils/trusted-time';
 
 @Injectable()
 export class SyncService implements OnModuleInit, OnModuleDestroy {
@@ -144,9 +145,9 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
 
     return {
       online: pgHealthy,
-      serverTimeUtc: new Date().toISOString(),
+      serverTimeUtc: getTrustedIsoString(),
       maxEmergencyOfflineHours: 24,
-      lastSuccessfulSync: new Date().toISOString(),
+      lastSuccessfulSync: getTrustedIsoString(),
       pendingTransactionsCount: pendingCount,
       conflictCount,
       failedRecords,
@@ -181,7 +182,7 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
 
     const latestLicense = tenant.licenses?.[0];
     return {
-      serverTimeUtc: new Date().toISOString(),
+      serverTimeUtc: getTrustedIsoString(),
       tenantCode: tenant.tenantCode,
       businessName: tenant.businessName,
       businessType: tenant.businessType,

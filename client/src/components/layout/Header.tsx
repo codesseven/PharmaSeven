@@ -39,6 +39,7 @@ import { useLicense } from '../../context/LicenseContext';
 import { useSystemAlerts } from '../../context/AlertContext';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { DesktopRestartUpdateButton } from '../desktop/DesktopRestartUpdateButton';
+import { useTrustedClock } from '../../utils/trustedClock';
 import type { Role } from '../../types';
 
 interface HeaderProps {
@@ -254,12 +255,7 @@ export const Header: React.FC<HeaderProps> = ({
     if (onSearch) onSearch(searchQuery);
   };
 
-  const currentDate = new Date().toLocaleDateString('en-IN', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric'
-  });
+  const { dateFormatted: _currentDate } = useTrustedClock(15000);
 
   return (
     <header className="h-16 bg-white border-b border-slate-200 px-2.5 sm:px-4 lg:px-6 flex items-center justify-between sticky top-0 z-30 shadow-xs gap-1.5 sm:gap-3 pt-safe">

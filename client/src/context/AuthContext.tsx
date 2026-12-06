@@ -12,6 +12,7 @@ import {
   shouldUseFastGetCache,
   useRealtimeRefresh
 } from '../utils/realtimeClient';
+import { ingestTrustedServerResponse, startTrustedClockBackgroundSync } from '../utils/trustedClock';
 
 interface AuthContextType {
   user: User | null;
@@ -196,6 +197,21 @@ const defaultUser: User = {
 // Automatic global fetch interceptor + Millisecond Micro-Cache + Request Coalescing + Multi-PC Mutation Broadcast
 if (typeof window !== 'undefined' && !window.__pharmaseven_fetch_patched) {
   const originalFetch = window.fetch;
+  (window as any).__pharmasevenOriginalFetch = originalFetch;
+  const timedFetch = (inp: RequestInfo | URL, reqInit?: RequestInit) => {
+    const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    return originalFetch(inp, reqInit).then((res) => {
+      try {
+        const u = typeof inp === 'string' ? inp : inp instanceof Request ? inp.url : String(inp);
+        if (u.includes('/api/')) {
+          const rtt = typeof performance !== 'undefined' ? performance.now() - t0 : 0;
+          ingestTrustedServerResponse(res, rtt);
+        }
+      } catch {}
+      return res;
+    });
+  };
+  startTrustedClockBackgroundSync();
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const activeTenantId = localStorage.getItem('tenant_id') || sessionStorage.getItem('tenant_id') || 'TNT-RETAIL-001';
     const authToken =
@@ -228,7 +244,7 @@ if (typeof window !== 'undefined' && !window.__pharmaseven_fetch_patched) {
     const method = String(modifiedInit.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
 
     if (method === 'GET' && shouldUseFastGetCache(urlStr, modifiedInit)) {
-      return fastCachedGet(activeTenantId, urlStr, () => originalFetch(input, modifiedInit));
+      return fastCachedGet(activeTenantId, urlStr, () => timedFetch(input, modifiedInit));
     }
 
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && urlStr.includes('/api/')) {
@@ -272,7 +288,7 @@ if (typeof window !== 'undefined' && !window.__pharmaseven_fetch_patched) {
         );
       }
 
-      return originalFetch(input, modifiedInit).then(async (res) => {
+      return timedFetch(input, modifiedInit).then(async (res) => {
         if (res.status === 403 && !isRenewalOrAuthExempt) {
           try {
             const payload = await res.clone().json();
@@ -296,7 +312,7 @@ if (typeof window !== 'undefined' && !window.__pharmaseven_fetch_patched) {
       });
     }
 
-    return originalFetch(input, modifiedInit);
+    return timedFetch(input, modifiedInit);
   };
   window.__pharmaseven_fetch_patched = true;
 }

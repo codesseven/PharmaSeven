@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import type { Invoice } from '../types';
 import { useAuth } from '../context/AuthContext';
+import { useTrustedClock, getTrustedDate, formatTrustedDate, formatTrustedTime } from '../utils/trustedClock';
 
 interface SalesPageProps {
   invoices: Invoice[];
@@ -59,12 +60,8 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Live Real-Time Date & Clock
-  const [liveCurrentTime, setLiveCurrentTime] = useState<Date>(new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setLiveCurrentTime(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  // Live Real-Time Server-Synced Date & Clock
+  const { now: liveCurrentTime } = useTrustedClock(1000);
 
   // Keyboard shortcut: Pressing '/' focuses search bar immediately
   useEffect(() => {
@@ -141,7 +138,7 @@ export const SalesPage: React.FC<SalesPageProps> = ({
     const extraCount = (inv.items?.length || 0) > 5 ? `\n...and ${(inv.items?.length || 0) - 5} more item(s)` : '';
 
     const storeName = storeProfile?.storeName || 'Pharma Seven Pharmacy';
-    const billDate = new Date(inv.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    const billDate = formatTrustedDate(inv.date, { day: 'numeric', month: 'short', year: 'numeric' });
 
     const msg = `🙏 *Tax Invoice from ${storeName}*\n\n` +
       `*Invoice #:* ${inv.invoiceNumber}\n` +
@@ -234,8 +231,9 @@ export const SalesPage: React.FC<SalesPageProps> = ({
     const q = searchTerm.trim().toLowerCase();
     const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
 
-    const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const now = getTrustedDate();
+    const istYmd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+    const todayStart = new Date(`${istYmd}T00:00:00+05:30`);
 
     return invoices.filter(inv => {
       // 1. Payment Mode Filter
@@ -298,13 +296,14 @@ export const SalesPage: React.FC<SalesPageProps> = ({
 
       // Date strings
       const invDateObj = new Date(inv.date);
-      const dateFormatted = invDateObj.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }).toLowerCase();
-      const timeFormatted = invDateObj.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }).toLowerCase();
-      const dayName = invDateObj.toLocaleDateString('en-IN', { weekday: 'long' }).toLowerCase();
-      const isToday = invDateObj.toDateString() === now.toDateString();
-      const yesterday = new Date();
-      yesterday.setDate(now.getDate() - 1);
-      const isYesterday = invDateObj.toDateString() === yesterday.toDateString();
+      const dateFormatted = formatTrustedDate(invDateObj, { day: '2-digit', month: 'short', year: 'numeric' }).toLowerCase();
+      const timeFormatted = formatTrustedTime(invDateObj, { hour: '2-digit', minute: '2-digit', hour12: true }).toLowerCase();
+      const dayName = formatTrustedDate(invDateObj, { weekday: 'long' }).toLowerCase();
+      const invYmd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(invDateObj);
+      const isToday = invYmd === istYmd;
+      const yesterdayStart = new Date(todayStart.getTime() - 86400000);
+      const yesterdayYmd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(yesterdayStart);
+      const isYesterday = invYmd === yesterdayYmd;
 
       // Deep Items / Medicines / Batches inside this bill
       const itemsCorpus = (inv.items || [])

@@ -8,6 +8,7 @@ import type { Invoice } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { generateUpiQrDataUrl } from '../../utils/upiQr';
 import { isExeDesktopApp, matchesShortcut, useDesktopShortcutMap } from '../../utils/desktopShortcuts';
+import { getTrustedDate, formatTrustedDate, formatTrustedTime } from '../../utils/trustedClock';
 
 interface StandardInvoiceModalProps {
   invoice: Invoice | null;
@@ -99,15 +100,15 @@ export const StandardInvoiceModal: React.FC<StandardInvoiceModalProps> = ({
     window.print();
   };
 
-  const parsedDate = invoice.date ? new Date(invoice.date) : new Date();
-  const safeDate = isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
-  const invoiceDate = safeDate.toLocaleDateString('en-IN', {
+  const parsedDate = invoice.date ? new Date(invoice.date) : getTrustedDate();
+  const safeDate = isNaN(parsedDate.getTime()) ? getTrustedDate() : parsedDate;
+  const invoiceDate = formatTrustedDate(safeDate, {
     day: '2-digit',
     month: 'short',
     year: 'numeric'
   });
 
-  const invoiceTime = safeDate.toLocaleTimeString('en-IN', {
+  const invoiceTime = formatTrustedTime(safeDate, {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',

@@ -5,6 +5,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { appConfirm } from '../components/common/GlobalDialogHost';
 import { useRealtimeRefresh } from '../utils/realtimeClient';
 import { useLicense } from '../context/LicenseContext';
+import { useTrustedClock, getTrustedDate, getTrustedIsoString, getTrustedNowMs, formatTrustedTime } from '../utils/trustedClock';
 import {
   Search,
   Barcode,
@@ -166,28 +167,8 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     }
   }, [storeProfile?.defaultPaymentMethod]);
 
-  // Live Real-Time Date & Clock State (Ticks continuously every second)
-  const [liveCurrentTime, setLiveCurrentTime] = useState<Date>(new Date());
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setLiveCurrentTime(new Date());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const liveDateFormatted = liveCurrentTime.toLocaleDateString('en-IN', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric'
-  });
-
-  const liveTimeFormatted = liveCurrentTime.toLocaleTimeString('en-IN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: true
-  });
+  // Live Real-Time Server-Synced Date & Clock (100% accurate even if Windows PC clock is wrong)
+  const { dateFormatted: liveDateFormatted, timeFormatted: liveTimeFormatted } = useTrustedClock(1000);
 
   // Advance Search, Barcode & Audio States
   const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(posSound.isEnabled());
@@ -836,7 +817,8 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
   // Find FEFO batch (First Expiry First Out)
   const getFefoBatch = (med: any) => {
     const batches = med.batches || med.availableBatches || [];
-    const valid = batches.filter((b: any) => new Date(b.expiryDate) > new Date() && (b.quantity || 0) > 0);
+    const trustedNow = getTrustedDate();
+    const valid = batches.filter((b: any) => new Date(b.expiryDate) > trustedNow && (b.quantity || 0) > 0);
     if (valid.length > 0) {
       return [...valid].sort((a: any, b: any) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime())[0];
     }
@@ -867,8 +849,9 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
         return med.prescriptionCategory === 'Schedule H' || med.prescriptionCategory === 'Schedule H1';
       }
       if (activeFilter === 'NEAR_EXPIRY') {
-        const threshold = new Date(Date.now() + 90 * 86400000);
-        return (med.batches || []).some((b: any) => new Date(b.expiryDate) <= threshold && new Date(b.expiryDate) > new Date());
+        const trustedNow = getTrustedDate();
+        const threshold = new Date(getTrustedNowMs() + 90 * 86400000);
+        return (med.batches || []).some((b: any) => new Date(b.expiryDate) <= threshold && new Date(b.expiryDate) > trustedNow);
       }
       if (activeFilter === 'LOW_STOCK') {
         const totalQty = (med.batches || []).reduce((sum: number, b: any) => sum + (b.quantity || 0), 0);
@@ -913,7 +896,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
           : null;
         const bestBatch = matchedBatchFrom2D || getFefoBatch(matched);
 
-        if (new Date(bestBatch.expiryDate) < new Date()) {
+        if (new Date(bestBatch.expiryDate) < getTrustedDate()) {
           posSound.playBeepError();
           showToast(`CRITICAL: Batch ${bestBatch.batchNumber} of ${matched.name} is EXPIRED (${bestBatch.expiryDate})!`, 'warning');
           return;
@@ -1303,8 +1286,8 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     if (cart.length === 0) return;
     const holdTitle = customerName ? `${customerName} (${cart.length} items)` : `Bill #${heldBills.length + 1} (${cart.length} items)`;
     const newHold = {
-      id: `HOLD-${Date.now()}`,
-      time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+      id: `HOLD-${getTrustedNowMs()}`,
+      time: formatTrustedTime(getTrustedDate(), { hour: '2-digit', minute: '2-digit', hour12: true }),
       title: holdTitle,
       cart: [...cart],
       customer: { name: customerName, phone: customerPhone }
@@ -1471,11 +1454,11 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     // MILLISECOND OPTIMISTIC CHECKOUT FOR WINDOWS DESKTOP (.EXE)
     // Completes UI, Receipt, Audio & Cart Reset in <5ms while syncing to Cloud / Local Vault asynchronously!
     if (isDesktopElectron) {
-      const instantId = `INV-${Date.now()}`;
+      const instantId = `INV-${getTrustedNowMs()}`;
       const instantInvoice: Invoice = {
         id: instantId,
         invoiceNumber: invoiceNum,
-        date: new Date().toISOString(),
+        date: getTrustedIsoString(),
         branchId: currentBranch.id,
         branchName: currentBranch.name,
         customerId: selectedCustomer?.id || 'WALK-IN',
@@ -1640,9 +1623,9 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
 
     // Local offline completion fallback
     const offlineInv: Invoice = {
-      id: `INV-OFFLINE-${Date.now()}`,
+      id: `INV-OFFLINE-${getTrustedNowMs()}`,
       invoiceNumber: invoiceNum,
-      date: new Date().toISOString(),
+      date: getTrustedIsoString(),
       branchId: currentBranch.id,
       branchName: currentBranch.name,
       customerId: selectedCustomer?.id || 'WALK-IN',
@@ -2549,8 +2532,8 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                   {/* Batches Selection */}
                   <div className="mt-2.5 pt-2 border-t border-slate-100 space-y-1">
                     {med.batches && med.batches.map((b: any, bIdx: number) => {
-                      const isExp = new Date(b.expiryDate) < new Date();
-                      const daysLeft = Math.ceil((new Date(b.expiryDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+                      const isExp = new Date(b.expiryDate) < getTrustedDate();
+                      const daysLeft = Math.ceil((new Date(b.expiryDate).getTime() - getTrustedNowMs()) / (1000 * 60 * 60 * 24));
                       const isFefo = bestBatch?.batchNumber === b.batchNumber && !isExp;
 
                       return (
