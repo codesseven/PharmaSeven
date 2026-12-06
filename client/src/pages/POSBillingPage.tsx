@@ -958,7 +958,15 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
         setBarcodeInput('');
         if (scannerConfig.autoRefocus) {
           setTimeout(() => {
-            barcodeInputRef.current?.focus();
+            const ae = document.activeElement as HTMLElement | null;
+            const userBusyElsewhere = Boolean(
+              ae &&
+                !ae.hasAttribute('data-barcode-input') &&
+                (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)
+            );
+            if (!userBusyElsewhere) {
+              barcodeInputRef.current?.focus({ preventScroll: true });
+            }
           }, 50);
         }
         return;
@@ -972,7 +980,15 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     setBarcodeInput('');
     if (scannerConfig.autoRefocus) {
       setTimeout(() => {
-        barcodeInputRef.current?.focus();
+        const ae = document.activeElement as HTMLElement | null;
+        const userBusyElsewhere = Boolean(
+          ae &&
+            !ae.hasAttribute('data-barcode-input') &&
+            (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)
+        );
+        if (!userBusyElsewhere) {
+          barcodeInputRef.current?.focus({ preventScroll: true });
+        }
       }, 50);
     }
   };
@@ -1006,39 +1022,20 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
   }, []);
 
   useHardwareBarcodeScanner({
-    enabled: !isScannerSetupOpen && !isCameraModalOpen,
+    enabled:
+      !isScannerSetupOpen &&
+      !isCameraModalOpen &&
+      !isNewCustomerModalOpen &&
+      !isReturnModalOpen &&
+      !isSubstitutesModalOpen &&
+      !isLabelStudioOpen &&
+      !showCustomerQrModal,
     maxInterKeyMs: Math.max(scannerConfig.sensitivityMs || 160, 220),
     idleFlushMs: 175,
     onScan: (parsed) => {
       processBarcodeScan(parsed);
     }
   });
-
-  // Auto-refocus scanner input on outside click
-  useEffect(() => {
-    if (!scannerConfig.autoRefocus) return;
-
-    const handleDocumentClick = (e: MouseEvent) => {
-      const target = e.target as HTMLElement;
-      if (
-        target.closest('input') ||
-        target.closest('button') ||
-        target.closest('select') ||
-        target.closest('textarea') ||
-        target.closest('[role="dialog"]')
-      ) {
-        return;
-      }
-      setTimeout(() => {
-        barcodeInputRef.current?.focus();
-      }, 80);
-    };
-
-    document.addEventListener('click', handleDocumentClick);
-    return () => {
-      document.removeEventListener('click', handleDocumentClick);
-    };
-  }, [scannerConfig.autoRefocus]);
 
   // Keyboard navigation for Medicine Search input
   const handleMedicineSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -1522,8 +1519,13 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
         onOpenReceipt(instantInvoice);
       } else if (postPrintMode === 'A4') {
         onOpenA4(instantInvoice);
-      } else {
-        setTimeout(() => barcodeInputRef.current?.focus(), 20);
+      } else if (scannerConfig.autoRefocus) {
+        setTimeout(() => {
+          const ae = document.activeElement as HTMLElement | null;
+          if (!ae || ae === document.body || ae.hasAttribute('data-barcode-input')) {
+            barcodeInputRef.current?.focus({ preventScroll: true });
+          }
+        }, 20);
       }
 
       // Async background commit to Cloud / Local Emergency Vault (non-blocking)
@@ -1719,7 +1721,8 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     resumeBill,
     updateQuantity,
     removeFromCart,
-    handleQuickAddPreset
+    handleQuickAddPreset,
+    onOpenReceipt
   });
   exePosKeyRef.current = {
     cart,
@@ -1744,15 +1747,27 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     resumeBill,
     updateQuantity,
     removeFromCart,
-    handleQuickAddPreset
+    handleQuickAddPreset,
+    onOpenReceipt
   };
+
+  // Initial mount focus only (never steal focus when user clicks/types in other fields or App re-renders)
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      const ae = document.activeElement as HTMLElement | null;
+      if (!ae || ae === document.body) {
+        barcodeInputRef.current?.focus({ preventScroll: true });
+      }
+    }, 40);
+    return () => window.clearTimeout(t);
+  }, []);
 
   useEffect(() => {
     if (!isDesktopElectron) return;
 
     const focusBarcode = () => {
       setTimeout(() => {
-        barcodeInputRef.current?.focus();
+        barcodeInputRef.current?.focus({ preventScroll: true });
         barcodeInputRef.current?.select();
       }, 15);
     };
@@ -1808,7 +1823,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
       if (matchesShortcut(e, km.pos_reprint_last)) {
         e.preventDefault();
         if (state.lastCompletedInvoice) {
-          onOpenReceipt(state.lastCompletedInvoice);
+          state.onOpenReceipt(state.lastCompletedInvoice);
         } else {
           showToast('No completed bill yet to reprint.', 'info');
         }
@@ -1997,7 +2012,6 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
 
     window.addEventListener('keydown', handlePosKeyDown);
     window.addEventListener('pos-focus-barcode', focusBarcode);
-    focusBarcode();
     return () => {
       window.removeEventListener('keydown', handlePosKeyDown);
       window.removeEventListener('pos-focus-barcode', focusBarcode);
@@ -2011,8 +2025,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     isSubstitutesModalOpen,
     showCustomerQrModal,
     isReturnModalOpen,
-    isNewCustomerModalOpen,
-    onOpenReceipt
+    isNewCustomerModalOpen
   ]);
 
   // 10. Load & Process Sales Return

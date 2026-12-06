@@ -1293,6 +1293,7 @@ export function useHardwareBarcodeScanner(options: HardwareScannerHookOptions) {
 
     let buffer = '';
     let timestamps: number[] = [];
+    let gaps: number[] = [];
     let lastKeyTime = 0;
     let idleTimer: number | null = null;
     let focusedInputDuringBurst: HTMLInputElement | HTMLTextAreaElement | null = null;
@@ -1307,6 +1308,7 @@ export function useHardwareBarcodeScanner(options: HardwareScannerHookOptions) {
       }
       buffer = '';
       timestamps = [];
+      gaps = [];
       lastKeyTime = 0;
       focusedInputDuringBurst = null;
       preBurstInputValue = '';
@@ -1355,13 +1357,21 @@ export function useHardwareBarcodeScanner(options: HardwareScannerHookOptions) {
 
     const scheduleIdleFlush = (isDesignatedBarcodeInput: boolean, activeEl: HTMLElement | null) => {
       if (idleTimer !== null) window.clearTimeout(idleTimer);
+      const isUnrelatedActive = Boolean(focusedInputDuringBurst && !focusedInputDuringBurst.hasAttribute('data-barcode-input'));
       const effectiveIdleMs = gunConfirmed ? 135 : Math.max(idleFlushMs, 175);
       idleTimer = window.setTimeout(() => {
         const len = buffer.length;
         if (len >= minLength) {
           const duration = timestamps.length >= 2 ? timestamps[timestamps.length - 1] - timestamps[0] : 9999;
           const avg = timestamps.length >= 2 ? duration / (timestamps.length - 1) : 9999;
-          if (gunConfirmed || (len >= 5 && avg <= 165)) {
+          const maxGap = gaps.length > 0 ? Math.max(...gaps) : 9999;
+
+          // Inside unrelated inputs (Customer, Mobile, Doctor, Search, etc.), only fire if unambiguously machine-speed with no spaces
+          const isValidIdleBurst = isUnrelatedActive
+            ? gunConfirmed && len >= 7 && avg <= 38 && maxGap <= 65 && !/\s/.test(buffer)
+            : gunConfirmed || (len >= 5 && avg <= 165);
+
+          if (isValidIdleBurst) {
             const rawToEmit = buffer;
             const tsCopy = [...timestamps];
             if (focusedInputDuringBurst && !focusedInputDuringBurst.hasAttribute('data-barcode-input')) {
@@ -1385,6 +1395,7 @@ export function useHardwareBarcodeScanner(options: HardwareScannerHookOptions) {
         if (codePoint > 0 && codePoint <= 255) {
           const ch = String.fromCharCode(codePoint);
           const now = Date.now();
+          if (lastKeyTime > 0) gaps.push(now - lastKeyTime);
           buffer += ch;
           timestamps.push(now);
           lastKeyTime = now;
@@ -1427,18 +1438,27 @@ export function useHardwareBarcodeScanner(options: HardwareScannerHookOptions) {
       const gap = lastKeyTime > 0 ? now - lastKeyTime : 0;
 
       const activeEl = document.activeElement as HTMLElement | null;
-      const isTextInput =
+      const isTextInput = Boolean(
         activeEl &&
-        (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA') &&
-        (activeEl as HTMLInputElement).type !== 'checkbox' &&
-        (activeEl as HTMLInputElement).type !== 'radio' &&
-        (activeEl as HTMLInputElement).type !== 'button' &&
-        (activeEl as HTMLInputElement).type !== 'submit';
+          (activeEl.isContentEditable ||
+            activeEl.tagName === 'SELECT' ||
+            ((activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA') &&
+              !['checkbox', 'radio', 'button', 'submit', 'reset', 'file'].includes(
+                (activeEl as HTMLInputElement).type || ''
+              )))
+      );
 
       const isDesignatedBarcodeInput = Boolean(activeEl?.hasAttribute('data-barcode-input'));
+      const isUnrelatedTextInput = isTextInput && !isDesignatedBarcodeInput;
 
-      // Reset buffer only if gap exceeds gun tolerance (generous for 2.4GHz/Bluetooth 2D QR packets)
-      const effectiveMaxGap = gunConfirmed || buffer.length >= 3 ? Math.max(maxInterKeyMs, 320) : Math.max(maxInterKeyMs, 260);
+      // Reset buffer only if gap exceeds gun tolerance (tighter for unrelated text inputs so human typing never accumulates)
+      const effectiveMaxGap = isUnrelatedTextInput
+        ? gunConfirmed
+          ? 70
+          : 55
+        : gunConfirmed || buffer.length >= 3
+        ? Math.max(maxInterKeyMs, 320)
+        : Math.max(maxInterKeyMs, 260);
       if (buffer.length > 0 && gap > effectiveMaxGap) {
         clearBurst();
       }
@@ -1453,9 +1473,9 @@ export function useHardwareBarcodeScanner(options: HardwareScannerHookOptions) {
         const avgGap =
           activeTs.length >= 2 ? (activeTs[activeTs.length - 1] - activeTs[0]) / (activeTs.length - 1) : 999;
 
-        const looksLikeGun =
-          gunConfirmed ||
-          (activeBuf.length >= minLength && avgGap <= Math.max(165, maxInterKeyMs * 0.95));
+        const looksLikeGun = isUnrelatedTextInput
+          ? gunConfirmed && activeBuf.length >= 6 && avgGap <= 42 && !/\s/.test(activeBuf)
+          : gunConfirmed || (activeBuf.length >= minLength && avgGap <= Math.max(165, maxInterKeyMs * 0.95));
 
         const designatedVal = isDesignatedBarcodeInput && activeEl ? (activeEl as HTMLInputElement).value.trim() : '';
 
@@ -1485,20 +1505,32 @@ export function useHardwareBarcodeScanner(options: HardwareScannerHookOptions) {
       const ch = isGsControlChar ? '\x1d' : resolveCharFromKeyboardEvent(e);
       if (!ch) return;
 
+      // Humans type spaces in Customer/Doctor/Medicine Search fields — never hijack normal spaced text!
+      if (isUnrelatedTextInput && ch === ' ' && !gunConfirmed) {
+        clearBurst();
+        return;
+      }
+
       if (buffer.length === 0 && isTextInput) {
         focusedInputDuringBurst = activeEl as HTMLInputElement | HTMLTextAreaElement;
         preBurstInputValue = focusedInputDuringBurst.value || '';
       }
 
+      if (lastKeyTime > 0) gaps.push(gap);
       buffer += ch;
       timestamps.push(now);
       lastKeyTime = now;
 
       // Confirm hardware gun speed early (2+ chars with <= 95ms gap — covers Wired, 2.4G Wireless & Bluetooth HID)
-      if (!gunConfirmed && buffer.length >= 2 && gap >= 0 && gap <= 95) {
-        const durationSoFar = timestamps[timestamps.length - 1] - timestamps[0];
-        const avgSoFar = durationSoFar / (timestamps.length - 1);
-        if (avgSoFar <= 95) {
+      if (!gunConfirmed) {
+        const durationSoFar = timestamps.length >= 2 ? timestamps[timestamps.length - 1] - timestamps[0] : 9999;
+        const avgSoFar = timestamps.length >= 2 ? durationSoFar / (timestamps.length - 1) : 9999;
+        const maxGapSoFar = gaps.length > 0 ? Math.max(...gaps) : 9999;
+        if (isUnrelatedTextInput) {
+          if (buffer.length >= 6 && !/\s/.test(buffer) && avgSoFar <= 32 && maxGapSoFar <= 55) {
+            gunConfirmed = true;
+          }
+        } else if (buffer.length >= 3 && avgSoFar <= 55 && gap <= 80) {
           gunConfirmed = true;
         }
       }

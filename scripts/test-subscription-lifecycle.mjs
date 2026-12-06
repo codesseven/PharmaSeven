@@ -1,3 +1,4 @@
+/* global WebSocket, TextDecoder */
 // PHARMA SEVEN - End-to-End Subscription & License Lifecycle Verification Suite
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
