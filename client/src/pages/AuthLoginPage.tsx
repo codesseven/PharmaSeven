@@ -24,6 +24,7 @@ import {
   BellRing
 } from 'lucide-react';
 import { TrialApplicationModal } from '../components/modals/TrialApplicationModal';
+import { DesktopRestartUpdateButton } from '../components/desktop/DesktopRestartUpdateButton';
 import { useAuth } from '../context/AuthContext';
 import { useLicense } from '../context/LicenseContext';
 
@@ -248,6 +249,10 @@ export const AuthLoginPage: React.FC = () => {
 
   return (
     <div className="min-h-screen w-full bg-gradient-to-br from-[#ebf5f3] via-[#e2efec] to-[#d8eae6] flex items-center justify-center p-3 sm:p-6 lg:p-8 font-sans antialiased text-[#172522] relative overflow-hidden select-none">
+      {/* Desktop (.EXE ONLY) Floating Top-Right Restart to Update Pill */}
+      <div className="fixed top-4 right-4 z-50">
+        <DesktopRestartUpdateButton />
+      </div>
       {/* Ambient Animated Glow Spheres */}
       <div className="absolute -top-32 -left-32 w-96 h-96 bg-emerald-400/20 rounded-full blur-3xl pointer-events-none animate-ambient-float-1" />
       <div className="absolute -bottom-32 -right-32 w-96 h-96 bg-teal-600/20 rounded-full blur-3xl pointer-events-none animate-ambient-float-2" />

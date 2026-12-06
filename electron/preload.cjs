@@ -16,12 +16,19 @@ contextBridge.exposeInMainWorld('pharmaDesktop', {
   restoreBackup: (filePath) => ipcRenderer.invoke('desktop:restore-backup', filePath),
   getSyncQueue: (tenantCode) => ipcRenderer.invoke('desktop:get-sync-queue', tenantCode),
   checkUpdates: () => ipcRenderer.invoke('desktop:check-updates'),
+  getUpdateState: () => ipcRenderer.invoke('desktop:get-update-state'),
+  applyReadyUpdate: () => ipcRenderer.invoke('desktop:apply-ready-update'),
   installUpdate: (updatePayload) => ipcRenderer.invoke('desktop:install-update', updatePayload),
   dismissUpdateNotice: (updateKey) => ipcRenderer.invoke('desktop:dismiss-update-notice', updateKey),
   onUpdateAvailable: (callback) => {
     const handler = (_event, info) => callback(info);
     ipcRenderer.on('desktop:update-available', handler);
     return () => ipcRenderer.removeListener('desktop:update-available', handler);
+  },
+  onUpdateState: (callback) => {
+    const handler = (_event, state) => callback(state);
+    ipcRenderer.on('desktop:update-state', handler);
+    return () => ipcRenderer.removeListener('desktop:update-state', handler);
   },
   onUpdateProgress: (callback) => {
     const handler = (_event, progress) => callback(progress);

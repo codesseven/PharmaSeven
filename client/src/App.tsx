@@ -108,15 +108,18 @@ const MainApp: React.FC = () => {
     message: string;
   } | null>(null);
   const [desktopUpdateError, setDesktopUpdateError] = useState<string | null>(null);
+  const [desktopRestartingOverlay, setDesktopRestartingOverlay] = useState<boolean>(false);
 
   useEffect(() => {
     const desktopApi = (window as any).pharmaDesktop;
     if (!desktopApi?.isElectron) return;
     let unsubAvailable: (() => void) | undefined;
     let unsubProgress: (() => void) | undefined;
+    let unsubState: (() => void) | undefined;
     if (typeof desktopApi.onUpdateAvailable === 'function') {
       unsubAvailable = desktopApi.onUpdateAvailable((info: any) => {
-        if (info?.updateAvailable) {
+        // Show modal popup strictly for mandatory native EXE binary upgrades; normal updates use the sleek Header "Restart to Update ->" pill!
+        if (info?.updateAvailable && info?.updateMode === 'EXE_INSTALLER' && info?.mandatory) {
           setDesktopUpdateError(null);
           setDesktopUpdateNotice(info);
         }
@@ -127,9 +130,16 @@ const MainApp: React.FC = () => {
         if (prog) setDesktopUpdateProgress(prog);
       });
     }
+    if (typeof desktopApi.onUpdateState === 'function') {
+      unsubState = desktopApi.onUpdateState((st: any) => {
+        if (st?.status === 'restarting') {
+          setDesktopRestartingOverlay(true);
+        }
+      });
+    }
     if (typeof desktopApi.checkUpdates === 'function') {
       desktopApi.checkUpdates().then((info: any) => {
-        if (info?.updateAvailable) {
+        if (info?.updateAvailable && info?.updateMode === 'EXE_INSTALLER' && info?.mandatory) {
           setDesktopUpdateError(null);
           setDesktopUpdateNotice(info);
         }
@@ -138,6 +148,7 @@ const MainApp: React.FC = () => {
     return () => {
       if (unsubAvailable) unsubAvailable();
       if (unsubProgress) unsubProgress();
+      if (unsubState) unsubState();
     };
   }, []);
 
@@ -798,8 +809,17 @@ const MainApp: React.FC = () => {
         </main>
       </div>
 
-      {/* Desktop (.EXE ONLY) Auto-Update Modal — Triggered when Cloud code is pushed or a new .exe release ships */}
-      {isDesktopElectron && desktopUpdateNotice?.updateAvailable && (
+      {/* Desktop (.EXE ONLY) Restarting Transition Overlay */}
+      {isDesktopElectron && desktopRestartingOverlay && (
+        <div className="fixed inset-0 z-[120] flex flex-col items-center justify-center bg-[#003F46]/95 text-white backdrop-blur-sm">
+          <RefreshCw className="w-10 h-10 animate-spin text-teal-300 mb-3" />
+          <h3 className="text-lg font-black tracking-tight">Restarting PHARMA SEVEN...</h3>
+          <p className="text-xs text-teal-100 mt-1">Applying latest software updates &amp; new features (data preserved)</p>
+        </div>
+      )}
+
+      {/* Desktop (.EXE ONLY) Mandatory Binary Update Modal */}
+      {isDesktopElectron && desktopUpdateNotice?.updateAvailable && desktopUpdateNotice?.updateMode === 'EXE_INSTALLER' && desktopUpdateNotice?.mandatory && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/75 backdrop-blur-xs p-3 sm:p-4">
           <div className="bg-white rounded-3xl shadow-2xl border border-teal-200 max-w-md w-full max-h-[90dvh] overflow-y-auto modal-responsive-panel">
             <div className="bg-linear-to-r from-[#003F46] to-[#007476] text-white px-6 py-4 flex items-center justify-between">

@@ -42,6 +42,23 @@ let dismissedUpdateKey = '';
 let cachedBundledBundleMeta = null;
 let activeExeDownloadTask = null;
 let lastDownloadedExeMeta = null;
+let activeOtaStageTask = null;
+let lastUpdateCheckAt = 0;
+let desktopUpdateState = {
+  status: 'idle',
+  percent: 0,
+  downloadedBytes: 0,
+  totalBytes: 0,
+  currentVersion: '1.0.0',
+  latestVersion: '1.0.0',
+  webBundleHash: '',
+  title: '',
+  features: [],
+  updateMode: 'NONE',
+  mandatory: false,
+  readyToApply: false,
+  message: ''
+};
 
 function queryWindowsRegKey(keyPath) {
   return new Promise((resolve) => {
@@ -638,6 +655,27 @@ function compareSemver(remoteVer, localVer) {
   return 0;
 }
 
+function getEffectiveDesktopVersion() {
+  const meta = readOtaMeta();
+  const baseVer = meta?.installedVersion || APP_VERSION;
+  return compareSemver(baseVer, APP_VERSION) >= 0 ? baseVer : APP_VERSION;
+}
+
+function emitUpdateState(patch) {
+  desktopUpdateState = {
+    ...desktopUpdateState,
+    ...patch,
+    currentVersion: getEffectiveDesktopVersion()
+  };
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('desktop:update-state', desktopUpdateState);
+    }
+  } catch {
+    // ignore closed window
+  }
+}
+
 function sendUpdateProgress(progress) {
   try {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -851,6 +889,7 @@ async function fetchLatestCloudRelease(options = {}) {
   const cloudUrl = getCloudApiBaseUrl();
   const activeDist = resolveClientDistDir();
   const localWebHash = computeClientDistHash(activeDist);
+  const currentEffectiveVer = getEffectiveDesktopVersion();
   try {
     const controller = new AbortController();
     const t = setTimeout(() => controller.abort(), 8000);
@@ -863,21 +902,23 @@ async function fetchLatestCloudRelease(options = {}) {
     const rawDownloadUrl = String(data.downloadUrl || '').trim();
     const resolvedDownloadUrl = rawDownloadUrl ? new URL(rawDownloadUrl, cloudUrl).toString() : '';
 
-    const binaryUpdateAvailable = compareSemver(latestVersion, APP_VERSION) > 0 && Boolean(resolvedDownloadUrl);
     const otaUpdateAvailable = Boolean(cloudWebHash) && Boolean(localWebHash) && cloudWebHash !== localWebHash;
-    const updateAvailable = binaryUpdateAvailable || otaUpdateAvailable;
-    const updateMode = binaryUpdateAvailable
-      ? 'EXE_INSTALLER'
-      : otaUpdateAvailable
+    const binaryUpdateAvailable = compareSemver(latestVersion, APP_VERSION) > 0 && Boolean(resolvedDownloadUrl);
+    // Prioritize lightweight in-app OTA sync whenever Cloud webBundleHash changed so every Git push updates cleanly without downloading full .exe setup!
+    const useExeInstaller = Boolean(data.mandatory) && binaryUpdateAvailable && !otaUpdateAvailable;
+    const updateAvailable = otaUpdateAvailable || useExeInstaller;
+    const updateMode = otaUpdateAvailable
       ? 'OTA_CLOUD_BUNDLE'
+      : useExeInstaller
+      ? 'EXE_INSTALLER'
       : 'NONE';
-    const updateKey = binaryUpdateAvailable ? `exe:${latestVersion}` : `ota:${cloudWebHash}`;
+    const updateKey = useExeInstaller ? `exe:${latestVersion}` : `ota:${cloudWebHash}`;
     const wasDismissed = !options.manual && !data.mandatory && Boolean(dismissedUpdateKey && dismissedUpdateKey === updateKey);
-    const cachedReady = binaryUpdateAvailable ? getReadyCachedExeForVersion(latestVersion, data.checksumSha256) : null;
+    const cachedReady = useExeInstaller ? getReadyCachedExeForVersion(latestVersion, data.checksumSha256) : null;
 
     return {
       reachable: true,
-      currentVersion: APP_VERSION,
+      currentVersion: currentEffectiveVer,
       latestVersion,
       updateAvailable: updateAvailable && !wasDismissed,
       rawUpdateAvailable: updateAvailable,
@@ -892,31 +933,23 @@ async function fetchLatestCloudRelease(options = {}) {
       webBundleTotalBytes: Number(data.webBundleTotalBytes || 0),
       checksumSha256: String(data.checksumSha256 || ''),
       releaseDate: data.releaseDate || '',
-      title:
-        updateMode === 'OTA_CLOUD_BUNDLE' && compareSemver(latestVersion, APP_VERSION) <= 0
-          ? 'New Cloud Feature & UI Update Available'
-          : data.title || `PHARMA SEVEN v${latestVersion}`,
-      features:
-        updateMode === 'OTA_CLOUD_BUNDLE' && (!Array.isArray(data.features) || data.features.length === 0)
-          ? ['Latest pushed Cloud features & UI enhancements ready for automatic install inside your Desktop app.']
-          : Array.isArray(data.features)
-          ? data.features
-          : [],
+      title: data.title || `PHARMA SEVEN v${latestVersion} Update`,
+      features: Array.isArray(data.features) && data.features.length > 0
+        ? data.features
+        : ['Latest pushed features & updates synced cleanly inside PHARMA SEVEN.'],
       downloadUrl: resolvedDownloadUrl,
       mandatory: Boolean(data.mandatory),
-      notice: binaryUpdateAvailable
-        ? cachedReady
-          ? `PHARMA SEVEN v${latestVersion} is downloaded & verified. Click Fast Reinstall Now!`
-          : `New PHARMA SEVEN v${latestVersion} detected! Auto-downloading in background for instant reinstall.`
-        : otaUpdateAvailable
-        ? `New pushed Cloud software update ready (${Number(data.webBundleFileCount || 0)} modules)! Auto-install inside Desktop app.`
-        : `Up to date (v${APP_VERSION}${localWebHash ? ` • Build ${localWebHash.slice(0, 8)}` : ''}). Emergency Data Vault is protected.`
+      notice: updateMode === 'OTA_CLOUD_BUNDLE'
+        ? `New update available (${Number(data.webBundleFileCount || 0)} modules) — ready to Restart & Update inside the app.`
+        : useExeInstaller
+        ? `Mandatory Windows Shell update v${latestVersion} ready.`
+        : `Up to date (v${currentEffectiveVer}${localWebHash ? ` • Build ${localWebHash.slice(0, 8)}` : ''}). Emergency Data Vault is protected.`
     };
   } catch (err) {
     return {
       reachable: false,
-      currentVersion: APP_VERSION,
-      latestVersion: APP_VERSION,
+      currentVersion: currentEffectiveVer,
+      latestVersion: currentEffectiveVer,
       updateAvailable: false,
       updateMode: 'NONE',
       readyToInstall: false,
@@ -941,23 +974,34 @@ async function createMainWindow() {
 
   const notifyUpdateIfFound = async (manual = false) => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
+    lastUpdateCheckAt = Date.now();
     const rel = await fetchLatestCloudRelease({ manual });
-    if (rel.updateAvailable) {
+    if (rel.updateAvailable && rel.updateMode === 'OTA_CLOUD_BUNDLE') {
+      // Silently download & stage in background — lights up "Restart to Update ->" in top Header once ready!
+      void downloadAndStageOtaBundle(rel.webBundleHash, rel).catch(() => {});
+      return;
+    }
+    if (rel.updateAvailable && rel.updateMode === 'EXE_INSTALLER') {
       mainWindow.webContents.send('desktop:update-available', rel);
-      // Automatically pre-download new .exe setup in background so Fast Reinstall is instant!
-      if (rel.updateMode === 'EXE_INSTALLER' && rel.downloadUrl && !rel.readyToInstall) {
+      if (rel.downloadUrl && !rel.readyToInstall) {
         void downloadAndCacheExeUpdate({
           targetUrl: rel.downloadUrl,
           version: rel.latestVersion,
           checksumSha256: rel.checksumSha256
-        })
-          .then((res) => {
-            if (res?.status === 'ready' && mainWindow && !mainWindow.isDestroyed()) {
-              mainWindow.webContents.send('desktop:update-available', { ...rel, readyToInstall: true });
-            }
-          })
-          .catch(() => {});
+        }).catch(() => {});
       }
+      return;
+    }
+    if (rel.reachable && !rel.updateAvailable && desktopUpdateState.status !== 'restarting') {
+      emitUpdateState({
+        status: 'idle',
+        percent: 0,
+        latestVersion: rel.latestVersion,
+        webBundleHash: rel.webBundleHash || '',
+        readyToApply: false,
+        updateMode: 'NONE',
+        message: rel.notice
+      });
     }
   };
 
@@ -1040,9 +1084,14 @@ async function createMainWindow() {
   await mainWindow.loadURL(`http://127.0.0.1:${port}`);
   mainWindow.on('closed', () => { mainWindow = null; });
 
-  // Automatic background update notification + pre-download to Desktop UI (startup + reconnect + every 5 mins)
-  setTimeout(() => void notifyUpdateIfFound(false), 3000);
-  updateCheckInterval = setInterval(() => void notifyUpdateIfFound(false), 5 * 60 * 1000);
+  // Automatic background update auto-download to Desktop UI (startup + focus + reconnect + every 3 mins)
+  mainWindow.on('focus', () => {
+    if (Date.now() - lastUpdateCheckAt > 45000) {
+      void notifyUpdateIfFound(false);
+    }
+  });
+  setTimeout(() => void notifyUpdateIfFound(false), 2500);
+  updateCheckInterval = setInterval(() => void notifyUpdateIfFound(false), 3 * 60 * 1000);
 
   // Fast 1.2s hardware scanner plug/unplug watcher
   const emitScannerChangeIfNeeded = async () => {
@@ -1396,179 +1445,275 @@ ipcMain.handle('desktop:get-sync-queue', async (_evt, tenantCode) => {
   }));
 });
 
-ipcMain.handle('desktop:check-updates', async () => fetchLatestCloudRelease({ manual: true }));
+ipcMain.handle('desktop:check-updates', async () => {
+  const rel = await fetchLatestCloudRelease({ manual: true });
+  if (rel.updateAvailable && rel.updateMode === 'OTA_CLOUD_BUNDLE') {
+    void downloadAndStageOtaBundle(rel.webBundleHash, rel).catch(() => {});
+  }
+  return { ...rel, desktopUpdateState };
+});
+
+ipcMain.handle('desktop:get-update-state', async () => {
+  return desktopUpdateState;
+});
 
 ipcMain.handle('desktop:dismiss-update-notice', async (_evt, updateKey) => {
   dismissedUpdateKey = String(updateKey || '').trim();
   return { ok: true };
 });
 
-async function applyOtaCloudBundleUpdate(expectedHash) {
-  const cloudUrl = getCloudApiBaseUrl();
-  sendUpdateProgress({
-    phase: 'manifest',
-    percent: 5,
-    downloadedBytes: 0,
-    totalBytes: 0,
-    message: 'Fetching Cloud release bundle manifest...'
-  });
-
-  const manRes = await fetch(`${cloudUrl}/api/sync/desktop-ota/manifest`);
-  if (!manRes.ok) {
-    throw new Error(`Failed fetching Cloud update manifest (HTTP ${manRes.status})`);
-  }
-  const manifest = await manRes.json();
-  if (!manifest?.success || !Array.isArray(manifest.files) || manifest.files.length === 0) {
-    throw new Error('Cloud server returned an empty OTA bundle manifest.');
-  }
-  if (expectedHash && manifest.webBundleHash !== expectedHash) {
-    // Use latest server hash transparently if another push occurred mid-flight
-    expectedHash = manifest.webBundleHash;
-  }
-
+async function downloadAndStageOtaBundle(expectedHash, relInfo = {}) {
   const otaRoot = resolveOtaRootDir();
-  const stagingRoot = path.join(otaRoot, 'staging', String(manifest.webBundleHash).slice(0, 16));
-  const stagingDist = path.join(stagingRoot, 'dist');
-  const activeDist = path.join(otaRoot, 'dist');
-  const prevDist = path.join(otaRoot, 'dist.prev');
-  fs.rmSync(stagingRoot, { recursive: true, force: true });
-  fs.mkdirSync(stagingDist, { recursive: true });
+  const readyRoot = path.join(otaRoot, 'ready');
+  const readyDist = path.join(readyRoot, 'dist');
+  const stagedMetaPath = path.join(readyRoot, 'staged-meta.json');
 
-  const totalBytes = Number(manifest.totalSizeBytes || 0);
-  let downloadedBytes = 0;
-
+  // If already downloaded & verified on disk for this hash, immediately report READY!
   try {
-    const manifestCheckEntries = [];
-    for (let i = 0; i < manifest.files.length; i++) {
-      const f = manifest.files[i];
-      const fileUrl = `${cloudUrl}/api/sync/desktop-ota/file?path=${encodeURIComponent(f.relPath)}`;
-      const fRes = await fetch(fileUrl);
-      if (!fRes.ok) {
-        throw new Error(`Failed downloading asset ${f.relPath} (HTTP ${fRes.status})`);
+    if (fs.existsSync(stagedMetaPath) && fs.existsSync(path.join(readyDist, 'index.html'))) {
+      const stagedMeta = JSON.parse(fs.readFileSync(stagedMetaPath, 'utf8'));
+      if (stagedMeta?.webBundleHash && (!expectedHash || stagedMeta.webBundleHash === expectedHash)) {
+        emitUpdateState({
+          status: 'ready',
+          percent: 100,
+          downloadedBytes: stagedMeta.totalSizeBytes || 0,
+          totalBytes: stagedMeta.totalSizeBytes || 0,
+          latestVersion: stagedMeta.installedVersion || relInfo.latestVersion || APP_VERSION,
+          webBundleHash: stagedMeta.webBundleHash,
+          title: stagedMeta.title || relInfo.title || 'New Software Update Ready',
+          features: stagedMeta.features || relInfo.features || [],
+          updateMode: 'OTA_CLOUD_BUNDLE',
+          mandatory: Boolean(relInfo.mandatory),
+          readyToApply: true,
+          message: 'New update ready — click Restart to Update'
+        });
+        return stagedMeta;
       }
-      const buf = Buffer.from(await fRes.arrayBuffer());
-      const actualSha = crypto.createHash('sha256').update(buf).digest('hex');
-      if (actualSha !== f.sha256 || buf.length !== f.size) {
-        throw new Error(`INTEGRITY_ERROR: Hash or size mismatch on ${f.relPath}`);
+    }
+  } catch {
+    // re-stage cleanly below
+  }
+
+  if (activeOtaStageTask && activeOtaStageTask.hash === expectedHash) {
+    return activeOtaStageTask.promise;
+  }
+
+  const cloudUrl = getCloudApiBaseUrl();
+  const runPromise = (async () => {
+    emitUpdateState({
+      status: 'downloading',
+      percent: 6,
+      downloadedBytes: 0,
+      totalBytes: Number(relInfo.webBundleTotalBytes || 0),
+      latestVersion: relInfo.latestVersion || APP_VERSION,
+      webBundleHash: expectedHash || '',
+      title: relInfo.title || 'Downloading Software Update...',
+      features: relInfo.features || [],
+      updateMode: 'OTA_CLOUD_BUNDLE',
+      mandatory: Boolean(relInfo.mandatory),
+      readyToApply: false,
+      message: 'Downloading new software update...'
+    });
+
+    const manRes = await fetch(`${cloudUrl}/api/sync/desktop-ota/manifest`);
+    if (!manRes.ok) {
+      throw new Error(`Failed fetching Cloud update manifest (HTTP ${manRes.status})`);
+    }
+    const manifest = await manRes.json();
+    if (!manifest?.success || !Array.isArray(manifest.files) || manifest.files.length === 0) {
+      throw new Error('Cloud server returned an empty OTA bundle manifest.');
+    }
+
+    const stagingRoot = path.join(otaRoot, 'staging', String(manifest.webBundleHash).slice(0, 16));
+    const stagingDist = path.join(stagingRoot, 'dist');
+    fs.rmSync(stagingRoot, { recursive: true, force: true });
+    fs.mkdirSync(stagingDist, { recursive: true });
+
+    const totalBytes = Number(manifest.totalSizeBytes || 0);
+    let downloadedBytes = 0;
+
+    try {
+      const manifestCheckEntries = [];
+      for (let i = 0; i < manifest.files.length; i++) {
+        const f = manifest.files[i];
+        const fileUrl = `${cloudUrl}/api/sync/desktop-ota/file?path=${encodeURIComponent(f.relPath)}`;
+        const fRes = await fetch(fileUrl);
+        if (!fRes.ok) {
+          throw new Error(`Failed downloading asset ${f.relPath} (HTTP ${fRes.status})`);
+        }
+        const buf = Buffer.from(await fRes.arrayBuffer());
+        const actualSha = crypto.createHash('sha256').update(buf).digest('hex');
+        if (actualSha !== f.sha256 || buf.length !== f.size) {
+          throw new Error(`INTEGRITY_ERROR: Hash or size mismatch on ${f.relPath}`);
+        }
+
+        const safeDest = path.resolve(stagingDist, f.relPath);
+        if (!safeDest.startsWith(path.resolve(stagingDist) + path.sep)) {
+          throw new Error(`SECURITY_ERROR: Unsafe OTA asset path ${f.relPath}`);
+        }
+        fs.mkdirSync(path.dirname(safeDest), { recursive: true });
+        fs.writeFileSync(safeDest, buf);
+
+        downloadedBytes += buf.length;
+        manifestCheckEntries.push(`${f.relPath}:${actualSha}:${buf.length}`);
+        const pct = totalBytes > 0
+          ? Math.min(94, Math.round(8 + (downloadedBytes / totalBytes) * 86))
+          : Math.min(94, Math.round(8 + ((i + 1) / manifest.files.length) * 86));
+
+        const prog = {
+          phase: 'downloading',
+          percent: pct,
+          downloadedBytes,
+          totalBytes,
+          message: `Downloading update (${i + 1}/${manifest.files.length})...`
+        };
+        sendUpdateProgress(prog);
+        emitUpdateState({ status: 'downloading', percent: pct, downloadedBytes, totalBytes, message: prog.message });
       }
 
-      const safeDest = path.resolve(stagingDist, f.relPath);
-      if (!safeDest.startsWith(path.resolve(stagingDist) + path.sep)) {
-        throw new Error(`SECURITY_ERROR: Unsafe OTA asset path ${f.relPath}`);
+      manifestCheckEntries.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      const computedBundleHash = crypto.createHash('sha256').update(manifestCheckEntries.join('\n')).digest('hex');
+      if (computedBundleHash !== manifest.webBundleHash) {
+        throw new Error('INTEGRITY_ERROR: Aggregate Cloud OTA bundle SHA-256 verification failed.');
       }
-      fs.mkdirSync(path.dirname(safeDest), { recursive: true });
-      fs.writeFileSync(safeDest, buf);
 
-      downloadedBytes += buf.length;
-      manifestCheckEntries.push(`${f.relPath}:${actualSha}:${buf.length}`);
-      const pct = totalBytes > 0
-        ? Math.min(88, Math.round(8 + (downloadedBytes / totalBytes) * 80))
-        : Math.min(88, Math.round(8 + ((i + 1) / manifest.files.length) * 80));
+      // Move verified files cleanly into ready/dist
+      fs.mkdirSync(otaRoot, { recursive: true });
+      fs.rmSync(readyRoot, { recursive: true, force: true });
+      fs.mkdirSync(readyRoot, { recursive: true });
+      fs.renameSync(stagingDist, readyDist);
+      fs.rmSync(stagingRoot, { recursive: true, force: true });
+
+      const stagedMeta = {
+        webBundleHash: manifest.webBundleHash,
+        baseAppVersion: APP_VERSION,
+        installedVersion: relInfo.latestVersion || APP_VERSION,
+        title: relInfo.title || 'New Software Update Ready',
+        features: Array.isArray(relInfo.features) ? relInfo.features : [],
+        fileCount: manifest.files.length,
+        totalSizeBytes: downloadedBytes,
+        stagedAt: new Date().toISOString()
+      };
+      fs.writeFileSync(stagedMetaPath, JSON.stringify(stagedMeta, null, 2), 'utf8');
 
       sendUpdateProgress({
-        phase: 'downloading',
-        percent: pct,
+        phase: 'ready',
+        percent: 100,
         downloadedBytes,
-        totalBytes,
-        message: `Downloading update module ${i + 1}/${manifest.files.length}...`
+        totalBytes: downloadedBytes,
+        readyToInstall: true,
+        message: 'Update downloaded & verified. Click Restart to Update.'
       });
-    }
-
-    sendUpdateProgress({
-      phase: 'verifying',
-      percent: 92,
-      downloadedBytes,
-      totalBytes,
-      message: 'Verifying SHA-256 package integrity...'
-    });
-
-    manifestCheckEntries.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-    const computedBundleHash = crypto.createHash('sha256').update(manifestCheckEntries.join('\n')).digest('hex');
-    if (computedBundleHash !== manifest.webBundleHash) {
-      throw new Error('INTEGRITY_ERROR: Aggregate Cloud OTA bundle SHA-256 verification failed.');
-    }
-
-    sendUpdateProgress({
-      phase: 'installing',
-      percent: 96,
-      downloadedBytes,
-      totalBytes,
-      message: 'Activating updated application files...'
-    });
-
-    fs.mkdirSync(otaRoot, { recursive: true });
-    fs.rmSync(prevDist, { recursive: true, force: true });
-    if (fs.existsSync(activeDist)) {
-      fs.renameSync(activeDist, prevDist);
-    }
-    try {
-      fs.renameSync(stagingDist, activeDist);
-    } catch (swapErr) {
-      if (fs.existsSync(prevDist) && !fs.existsSync(activeDist)) {
-        fs.renameSync(prevDist, activeDist);
-      }
-      throw swapErr;
-    }
-
-    const metaPath = path.join(otaRoot, 'ota-meta.json');
-    fs.writeFileSync(
-      metaPath,
-      JSON.stringify(
-        {
-          webBundleHash: manifest.webBundleHash,
-          baseAppVersion: APP_VERSION,
-          fileCount: manifest.files.length,
-          totalSizeBytes: downloadedBytes,
-          updatedAt: new Date().toISOString()
-        },
-        null,
-        2
-      ),
-      'utf8'
-    );
-    fs.rmSync(prevDist, { recursive: true, force: true });
-    fs.rmSync(stagingRoot, { recursive: true, force: true });
-
-    try {
-      vault.appendAudit('SYSTEM', 'DESKTOP_OTA_UPDATED', {
+      emitUpdateState({
+        status: 'ready',
+        percent: 100,
+        downloadedBytes,
+        totalBytes: downloadedBytes,
+        latestVersion: stagedMeta.installedVersion,
         webBundleHash: manifest.webBundleHash,
-        fileCount: manifest.files.length,
-        totalSizeBytes: downloadedBytes
+        title: stagedMeta.title,
+        features: stagedMeta.features,
+        updateMode: 'OTA_CLOUD_BUNDLE',
+        readyToApply: true,
+        message: 'Restart to Update'
       });
-    } catch {
-      // non-fatal audit write
+
+      return stagedMeta;
+    } catch (err) {
+      fs.rmSync(stagingRoot, { recursive: true, force: true });
+      emitUpdateState({ status: 'error', message: err?.message || 'Update download paused.' });
+      throw err;
     }
+  })();
 
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      await mainWindow.webContents.session.clearCache().catch(() => {});
+  activeOtaStageTask = { hash: expectedHash, promise: runPromise };
+  try {
+    return await runPromise;
+  } finally {
+    if (activeOtaStageTask && activeOtaStageTask.hash === expectedHash) {
+      activeOtaStageTask = null;
     }
-
-    sendUpdateProgress({
-      phase: 'done',
-      percent: 100,
-      downloadedBytes,
-      totalBytes,
-      message: 'Update installed! Reloading PHARMA SEVEN...'
-    });
-
-    setTimeout(() => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.reloadIgnoringCache();
-      }
-    }, 550);
-
-    return {
-      success: true,
-      mode: 'OTA_CLOUD_BUNDLE',
-      webBundleHash: manifest.webBundleHash,
-      fileCount: manifest.files.length,
-      message: 'Cloud update installed inside Desktop application.'
-    };
-  } catch (err) {
-    fs.rmSync(stagingRoot, { recursive: true, force: true });
-    throw err;
   }
 }
+
+async function activateStagedOtaAndRestart() {
+  const otaRoot = resolveOtaRootDir();
+  const readyRoot = path.join(otaRoot, 'ready');
+  const readyDist = path.join(readyRoot, 'dist');
+  const stagedMetaPath = path.join(readyRoot, 'staged-meta.json');
+  const activeDist = path.join(otaRoot, 'dist');
+  const prevDist = path.join(otaRoot, 'dist.prev');
+
+  let stagedMeta = null;
+  if (fs.existsSync(stagedMetaPath) && fs.existsSync(path.join(readyDist, 'index.html'))) {
+    stagedMeta = JSON.parse(fs.readFileSync(stagedMetaPath, 'utf8'));
+  } else {
+    const rel = await fetchLatestCloudRelease({ manual: true });
+    stagedMeta = await downloadAndStageOtaBundle(rel.webBundleHash || '', rel);
+  }
+
+  emitUpdateState({ status: 'restarting', percent: 100, message: 'Applying update & restarting...' });
+  sendUpdateProgress({ phase: 'installing', percent: 98, downloadedBytes: stagedMeta.totalSizeBytes || 0, totalBytes: stagedMeta.totalSizeBytes || 0, message: 'Applying update & restarting...' });
+
+  fs.mkdirSync(otaRoot, { recursive: true });
+  fs.rmSync(prevDist, { recursive: true, force: true });
+  if (fs.existsSync(activeDist)) {
+    fs.renameSync(activeDist, prevDist);
+  }
+  try {
+    fs.renameSync(readyDist, activeDist);
+  } catch (swapErr) {
+    if (fs.existsSync(prevDist) && !fs.existsSync(activeDist)) {
+      fs.renameSync(prevDist, activeDist);
+    }
+    throw swapErr;
+  }
+
+  fs.writeFileSync(path.join(otaRoot, 'ota-meta.json'), JSON.stringify({ ...stagedMeta, updatedAt: new Date().toISOString() }, null, 2), 'utf8');
+  fs.rmSync(prevDist, { recursive: true, force: true });
+  fs.rmSync(readyRoot, { recursive: true, force: true });
+
+  try {
+    vault.appendAudit('SYSTEM', 'DESKTOP_OTA_UPDATED', {
+      webBundleHash: stagedMeta.webBundleHash,
+      installedVersion: stagedMeta.installedVersion,
+      fileCount: stagedMeta.fileCount
+    });
+  } catch {
+    // non-fatal
+  }
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    await mainWindow.webContents.session.clearCache().catch(() => {});
+  }
+
+  sendUpdateProgress({ phase: 'done', percent: 100, downloadedBytes: stagedMeta.totalSizeBytes || 0, totalBytes: stagedMeta.totalSizeBytes || 0, message: 'Restarting with new features...' });
+
+  setTimeout(() => {
+    emitUpdateState({ status: 'idle', percent: 0, readyToApply: false, latestVersion: stagedMeta.installedVersion, webBundleHash: stagedMeta.webBundleHash, message: '' });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.reloadIgnoringCache();
+    }
+  }, 300);
+
+  return {
+    success: true,
+    mode: 'OTA_CLOUD_BUNDLE',
+    webBundleHash: stagedMeta.webBundleHash,
+    installedVersion: stagedMeta.installedVersion
+  };
+}
+
+async function applyOtaCloudBundleUpdate(expectedHash) {
+  const rel = await fetchLatestCloudRelease({ manual: true });
+  await downloadAndStageOtaBundle(expectedHash || rel.webBundleHash || '', rel);
+  return activateStagedOtaAndRestart();
+}
+
+ipcMain.handle('desktop:apply-ready-update', async (evt) => {
+  assertLocalSender(evt);
+  return activateStagedOtaAndRestart();
+});
 
 ipcMain.handle('desktop:install-update', async (evt, payload) => {
   assertLocalSender(evt);

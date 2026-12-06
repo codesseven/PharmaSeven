@@ -38,6 +38,7 @@ import { useSync } from '../../context/SyncContext';
 import { useLicense } from '../../context/LicenseContext';
 import { useSystemAlerts } from '../../context/AlertContext';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+import { DesktopRestartUpdateButton } from '../desktop/DesktopRestartUpdateButton';
 import type { Role } from '../../types';
 
 interface HeaderProps {
@@ -264,6 +265,9 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="flex items-center gap-1 sm:gap-2 shrink-0">
         {/* Instant Multi-Business Workspace Switcher (Main Owner Only) */}
         {canSwitchRoles && activeRole === 'Owner' && <WorkspaceSwitcher />}
+
+        {/* Desktop (.EXE ONLY) Live Background Auto-Update Pill ("Restart to Update ->") */}
+        <DesktopRestartUpdateButton />
 
         {/* Online / Offline Status Badge */}
         <button

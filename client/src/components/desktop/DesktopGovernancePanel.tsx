@@ -548,31 +548,34 @@ export const DesktopGovernancePanel: React.FC = () => {
               type="button"
               disabled={busy}
               onClick={async () => {
-                if (!desktopApi?.installUpdate) return;
                 setBusy(true);
                 try {
-                  await desktopApi.installUpdate({
-                    downloadUrl: updateInfo.downloadUrl || '',
-                    updateMode: updateInfo.updateMode || '',
-                    webBundleHash: updateInfo.webBundleHash || '',
-                    latestVersion: updateInfo.latestVersion || '',
-                    checksumSha256: updateInfo.checksumSha256 || ''
-                  });
+                  if (updateInfo.updateMode === 'OTA_CLOUD_BUNDLE' && typeof desktopApi?.applyReadyUpdate === 'function') {
+                    await desktopApi.applyReadyUpdate();
+                  } else if (desktopApi?.installUpdate) {
+                    await desktopApi.installUpdate({
+                      downloadUrl: updateInfo.downloadUrl || '',
+                      updateMode: updateInfo.updateMode || '',
+                      webBundleHash: updateInfo.webBundleHash || '',
+                      latestVersion: updateInfo.latestVersion || '',
+                      checksumSha256: updateInfo.checksumSha256 || ''
+                    });
+                  }
                 } catch (err: any) {
                   setBanner({ tone: 'error', title: 'Update Launch Failed', detail: err?.message || 'Error launching update.' });
                 } finally {
                   setBusy(false);
                 }
               }}
-              className="px-3.5 py-2 rounded-xl bg-[#008F91] hover:bg-[#007476] text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-2 rounded-full bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm"
             >
               <Download className="w-3.5 h-3.5" />
               <span>
                 {busy
-                  ? 'Installing...'
-                  : updateInfo.readyToInstall
-                  ? 'Fast Reinstall Now'
-                  : 'Download & Update Now'}
+                  ? 'Restarting...'
+                  : updateInfo.updateMode === 'OTA_CLOUD_BUNDLE' || updateInfo.readyToInstall
+                  ? 'Restart to Update →'
+                  : `Download & Update v${updateInfo.latestVersion}`}
               </span>
             </button>
           ) : (
