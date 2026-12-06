@@ -184,8 +184,9 @@ Var DataDir
   CreateDirectory "$DataDir\logs"
   CreateDirectory "$DataDir\exports"
 
-  ; Grant local Windows Users full read/write access on DataDir
-  nsExec::ExecToLog 'icacls "$DataDir" /grant "*S-1-5-32-545:(OI)(CI)F" /T /Q'
+  ; Grant local Windows Users read/write inheritable access on DataDir quickly
+  nsExec::ExecToLog 'icacls "$DataDir" /grant "*S-1-5-32-545:(OI)(CI)F" /Q'
+  nsExec::ExecToLog 'icacls "$DataDir\db" /grant "*S-1-5-32-545:(OI)(CI)F" /Q'
 
   ; Persist storage & installer authorization in Windows Registry
   WriteRegStr HKLM "Software\PharmaSeven" "InstallDir" "$INSTDIR"

@@ -295,11 +295,17 @@ function getCloudApiBaseUrl() {
 
 // Fast CLI initialization mode used during Windows NSIS Installer finish step
 if (process.argv.includes('--init-db-only')) {
+  dialog.showErrorBox = (title, content) => {
+    console.error('[INIT-EMERGENCY-VAULT-DIALOG]', title, content);
+  };
   try {
     const argDir = process.argv.find((a) => a.startsWith('--data-dir='));
     const dataDir = argDir ? path.resolve(argDir.slice('--data-dir='.length)) : resolveDataDir();
     saveConfig({ dataDir });
     const res = vault.init(dataDir, null);
+    try {
+      if (vault.db) vault.db.close();
+    } catch {}
     console.log('[INIT-EMERGENCY-VAULT-ONLY]', JSON.stringify(res));
     app.exit(0);
     process.exit(0);
