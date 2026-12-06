@@ -92,17 +92,18 @@ export const SalesPage: React.FC<SalesPageProps> = ({
     );
     if (confirmed) {
       try {
-        const res = await fetch(`/api/sales/return/${encodeURIComponent(invoiceNumber)}`, {
+        const res = await fetch('/api/sales/return', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            invoiceNumber,
             reason: 'Customer Sales Return',
             condition: 'Saleable',
             refundMode: 'Cash'
           })
         });
         const data = await res.json().catch(() => null);
-        if (res.ok) {
+        if (res.ok && data?.success !== false) {
           setReturnSuccessMsg(`✓ ${data?.message || `Sales return processed successfully for ${invoiceNumber}. Credit note generated & stock re-credited.`}`);
         } else {
           alert(data?.message || `Unable to process return for ${invoiceNumber}`);

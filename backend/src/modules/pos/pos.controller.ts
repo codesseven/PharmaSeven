@@ -28,6 +28,14 @@ export class PosController {
     return this.posService.getReturns(tenant);
   }
 
+  @Post('sales/return')
+  async processReturnByBody(
+    @CurrentTenant() tenant: string,
+    @Body() body: any
+  ) {
+    return this.posService.processReturn(tenant, body?.invoiceNumber || '', body);
+  }
+
   @Post('sales/return/:invoiceNumber')
   async processReturn(
     @CurrentTenant() tenant: string,

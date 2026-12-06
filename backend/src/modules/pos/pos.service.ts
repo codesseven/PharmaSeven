@@ -399,6 +399,11 @@ export class PosService {
   }
 
   async processReturn(tenantCodeOrId: string, invoiceNumber: string, returnData: any = {}) {
+    const cleanInvoiceNo = decodeURIComponent(String(invoiceNumber || returnData?.invoiceNumber || '')).trim();
+    if (!cleanInvoiceNo) {
+      throw new BadRequestException('Invoice number is required to process sales return.');
+    }
+
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenantCodeOrId);
     const tenant = isUuid
       ? await this.prisma.tenant.findFirst({ where: { OR: [{ id: tenantCodeOrId }, { tenantCode: tenantCodeOrId }] } })
@@ -406,11 +411,21 @@ export class PosService {
 
     if (!tenant) throw new NotFoundException('Tenant not found');
 
-    const invoice = await this.prisma.invoice.findFirst({
-      where: { tenantId: tenant.id, invoiceNumber },
+    let invoice = await this.prisma.invoice.findFirst({
+      where: { tenantId: tenant.id, invoiceNumber: cleanInvoiceNo },
       include: { customer: true }
     });
-    if (!invoice) throw new NotFoundException('Original invoice not found');
+    if (!invoice) {
+      const recentInvs = await this.prisma.invoice.findMany({
+        where: { tenantId: tenant.id },
+        include: { customer: true },
+        orderBy: { date: 'desc' },
+        take: 250
+      });
+      invoice =
+        recentInvs.find((i) => i.invoiceNumber.trim().toLowerCase() === cleanInvoiceNo.toLowerCase()) || null;
+    }
+    if (!invoice) throw new NotFoundException(`Original invoice #${cleanInvoiceNo} not found`);
 
     const rawItems = Array.isArray(invoice.itemsJson) ? (invoice.itemsJson as any[]) : [];
     const {
@@ -427,46 +442,83 @@ export class PosService {
         ? providedItemsAlt
         : [];
 
-    const itemsToReturn = providedItems.length > 0 ? providedItems : rawItems.map((it: any) => ({
-      name: it.name,
-      batchNumber: it.batchNumber,
-      quantity: Number(it.quantity) || 1,
-      rate: Number(it.rate) || Number(it.mrp) || 0,
-      refundAmount: Number(it.amount) || (Number(it.quantity) || 1) * (Number(it.rate) || Number(it.mrp) || 0)
-    }));
-
-    // Guard against duplicate/over-returns on the same invoice
     const priorReturns = await this.prisma.salesReturn.findMany({
       where: { tenantId: tenant.id, invoiceId: invoice.id }
     });
     const priorRefundSum = priorReturns.reduce((s, r) => s + (Number(r.refundAmount) || 0), 0);
     const invoiceTotal = Number(invoice.grandTotal) || 0;
 
-    if (priorRefundSum >= invoiceTotal && invoiceTotal > 0) {
+    if (priorRefundSum >= invoiceTotal - 0.01 && invoiceTotal > 0) {
       throw new BadRequestException(`RETURN_LIMIT_REACHED: Invoice #${invoice.invoiceNumber} has already been fully returned.`);
     }
 
     const billedQtyByBatch = new Map<string, number>();
     const billedQtyOnlyBatch = new Map<string, number>();
+    const billedQtyByName = new Map<string, number>();
     for (const orig of rawItems) {
-      const k = `${String(orig.name || '').toLowerCase()}::${String(orig.batchNumber || '')}`;
-      billedQtyByBatch.set(k, (billedQtyByBatch.get(k) || 0) + (Number(orig.quantity) || 0));
-      const bk = String(orig.batchNumber || '');
-      billedQtyOnlyBatch.set(bk, (billedQtyOnlyBatch.get(bk) || 0) + (Number(orig.quantity) || 0));
+      const origName = String(orig.name || orig.medicineName || '').trim().toLowerCase();
+      const origBatch = String(orig.batchNumber || orig.batchNo || '').trim();
+      const origQty = Number(orig.quantity ?? orig.qty) || 0;
+      const k = `${origName}::${origBatch}`;
+      billedQtyByBatch.set(k, (billedQtyByBatch.get(k) || 0) + origQty);
+      if (origBatch) billedQtyOnlyBatch.set(origBatch, (billedQtyOnlyBatch.get(origBatch) || 0) + origQty);
+      if (origName) billedQtyByName.set(origName, (billedQtyByName.get(origName) || 0) + origQty);
     }
     for (const pr of priorReturns) {
       const pItems = Array.isArray(pr.itemsJson) ? (pr.itemsJson as any[]) : [];
       for (const pi of pItems) {
-        const k = `${String(pi.name || '').toLowerCase()}::${String(pi.batchNumber || '')}`;
-        billedQtyByBatch.set(k, (billedQtyByBatch.get(k) || 0) - (Number(pi.quantity) || 0));
-        const bk = String(pi.batchNumber || '');
-        billedQtyOnlyBatch.set(bk, (billedQtyOnlyBatch.get(bk) || 0) - (Number(pi.quantity) || 0));
+        const pName = String(pi.name || pi.medicineName || '').trim().toLowerCase();
+        const pBatch = String(pi.batchNumber || pi.batchNo || '').trim();
+        const pQty = Number(pi.quantity ?? pi.qty) || 0;
+        const k = `${pName}::${pBatch}`;
+        billedQtyByBatch.set(k, (billedQtyByBatch.get(k) || 0) - pQty);
+        if (pBatch) billedQtyOnlyBatch.set(pBatch, (billedQtyOnlyBatch.get(pBatch) || 0) - pQty);
+        if (pName) billedQtyByName.set(pName, (billedQtyByName.get(pName) || 0) - pQty);
       }
     }
+
+    // If caller didn't send partial items (e.g., 1-click return in Sales Register), return remaining returnable quantities
+    const itemsToReturn = providedItems.length > 0
+      ? providedItems.map((it: any) => ({
+          medicineId: it.medicineId || undefined,
+          name: it.name || it.medicineName || 'Medicine',
+          batchNumber: it.batchNumber || it.batchNo || '',
+          quantity: Number(it.quantity ?? it.qty) || 1,
+          rate: Number(it.rate ?? it.mrp) || 0,
+          refundAmount: Number(it.refundAmount) || (Number(it.quantity ?? it.qty) || 1) * (Number(it.rate ?? it.mrp) || 0)
+        }))
+      : rawItems
+          .map((it: any) => {
+            const itName = String(it.name || it.medicineName || '').trim();
+            const itBatch = String(it.batchNumber || it.batchNo || '').trim();
+            const k = `${itName.toLowerCase()}::${itBatch}`;
+            const fallbackQty = Number(it.quantity ?? it.qty) || 1;
+            const rem = Math.max(0, billedQtyByBatch.has(k) ? (billedQtyByBatch.get(k) as number) : fallbackQty);
+            const unitRate = Number(it.rate ?? it.mrp) || 0;
+            return {
+              medicineId: it.medicineId || undefined,
+              name: itName || 'Medicine',
+              batchNumber: itBatch,
+              quantity: rem,
+              rate: unitRate,
+              refundAmount: rem * unitRate
+            };
+          })
+          .filter((it: any) => it.quantity > 0);
+
+    if (itemsToReturn.length === 0) {
+      throw new BadRequestException(`RETURN_LIMIT_REACHED: No remaining returnable items left on invoice #${invoice.invoiceNumber}.`);
+    }
+
     for (const ret of itemsToReturn) {
-      const k = `${String(ret.name || '').toLowerCase()}::${String(ret.batchNumber || '')}`;
-      const bk = String(ret.batchNumber || '');
-      const remainingQty = billedQtyByBatch.has(k) ? billedQtyByBatch.get(k) : billedQtyOnlyBatch.get(bk);
+      const rName = String(ret.name || '').trim().toLowerCase();
+      const rBatch = String(ret.batchNumber || '').trim();
+      const k = `${rName}::${rBatch}`;
+      const remainingQty = billedQtyByBatch.has(k)
+        ? billedQtyByBatch.get(k)
+        : rBatch && billedQtyOnlyBatch.has(rBatch)
+        ? billedQtyOnlyBatch.get(rBatch)
+        : billedQtyByName.get(rName);
       const reqRetQty = Number(ret.quantity) || 1;
       if (remainingQty === undefined && rawItems.length > 0) {
         throw new BadRequestException(`RETURN_ITEM_MISMATCH: Item '${ret.name || ret.batchNumber}' was not part of invoice #${invoice.invoiceNumber}.`);
@@ -478,10 +530,13 @@ export class PosService {
       }
     }
 
+    const remainingRefundCap = invoiceTotal > 0 ? Math.max(0, invoiceTotal - priorRefundSum) : Number.MAX_SAFE_INTEGER;
     const rawRefundReq = Number(providedRefund) > 0
       ? Number(providedRefund)
-      : Math.max(0, invoiceTotal - priorRefundSum) || itemsToReturn.reduce((s: number, it: any) => s + (Number(it.refundAmount) || 0), 0);
-    const refundAmount = Number(Math.min(rawRefundReq, Math.max(0.01, invoiceTotal - priorRefundSum || rawRefundReq)).toFixed(2));
+      : invoiceTotal > 0
+      ? remainingRefundCap
+      : itemsToReturn.reduce((s: number, it: any) => s + (Number(it.refundAmount) || 0), 0);
+    const refundAmount = Number(Math.min(rawRefundReq, remainingRefundCap).toFixed(2));
 
     const returnNumber = `RET-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
@@ -489,32 +544,52 @@ export class PosService {
       // Restock only if condition is 'Saleable'
       if (condition === 'Saleable') {
         for (const ret of itemsToReturn) {
+          const retQty = Number(ret.quantity) || 1;
+          let batch = null;
           if (ret.batchNumber) {
-            const batch = await tx.batch.findFirst({
-              where: { tenantId: tenant.id, batchNumber: ret.batchNumber }
-            });
-            if (batch) {
-              const retQty = Number(ret.quantity) || 1;
-              const newQty = batch.quantity + retQty;
-              await tx.batch.update({
-                where: { id: batch.id },
-                data: { quantity: newQty }
-              });
-              await tx.stockLedger.create({
-                data: {
-                  tenantId: tenant.id,
-                  movementType: 'RETURN',
-                  medicineName: ret.name || 'Medicine',
-                  batchNumber: ret.batchNumber,
-                  quantity: retQty,
-                  balanceAfter: newQty,
-                  referenceType: 'SALES_RETURN',
-                  referenceNumber: returnNumber,
-                  performedBy: 'Chief Pharmacist',
-                  notes: `Sales Return against Invoice #${invoice.invoiceNumber}`
-                }
+            if (ret.medicineId) {
+              batch = await tx.batch.findFirst({
+                where: { tenantId: tenant.id, medicineId: ret.medicineId, batchNumber: ret.batchNumber }
               });
             }
+            if (!batch) {
+              batch = await tx.batch.findFirst({
+                where: { tenantId: tenant.id, batchNumber: ret.batchNumber }
+              });
+            }
+          }
+          if (!batch && ret.name) {
+            const med = await tx.medicine.findFirst({
+              where: { tenantId: tenant.id, name: String(ret.name).trim() }
+            });
+            if (med) {
+              batch = await tx.batch.findFirst({
+                where: { tenantId: tenant.id, medicineId: med.id },
+                orderBy: { expiryDate: 'desc' }
+              });
+            }
+          }
+          if (batch) {
+            const newQty = batch.quantity + retQty;
+            await tx.batch.update({
+              where: { id: batch.id },
+              data: { quantity: newQty }
+            });
+            await tx.stockLedger.create({
+              data: {
+                tenantId: tenant.id,
+                medicineId: batch.medicineId,
+                movementType: 'RETURN',
+                medicineName: ret.name || 'Medicine',
+                batchNumber: batch.batchNumber,
+                quantity: retQty,
+                balanceAfter: newQty,
+                referenceType: 'SALES_RETURN',
+                referenceNumber: returnNumber,
+                performedBy: 'Chief Pharmacist',
+                notes: `Sales Return against Invoice #${invoice.invoiceNumber}`
+              }
+            });
           }
         }
       }
@@ -560,6 +635,7 @@ export class PosService {
 
     return {
       success: true,
+      salesReturn: createdRet,
       returnNumber,
       refundAmount,
       condition,

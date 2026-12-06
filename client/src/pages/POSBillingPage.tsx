@@ -251,6 +251,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
   // Return state
   const [returnInvoiceNumber, setReturnInvoiceNumber] = useState('');
   const [returnOriginalInvoice, setReturnOriginalInvoice] = useState<any | null>(null);
+  const [recentReturnInvoices, setRecentReturnInvoices] = useState<any[]>([]);
   const [returnReason, setReturnReason] = useState('Customer request');
   const [returnCondition, setReturnCondition] = useState<'Saleable' | 'Damaged / Quarantine'>('Saleable');
   const [returnRefundMode, setReturnRefundMode] = useState<'Cash' | 'UPI' | 'Credit Note'>('Cash');
@@ -2029,24 +2030,43 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
   ]);
 
   // 10. Load & Process Sales Return
-  const handleFetchReturnInvoice = async () => {
-    if (!returnInvoiceNumber.trim()) return;
+  useEffect(() => {
+    if (!isReturnModalOpen) return;
+    fetch('/api/invoices')
+      .then(r => (r.ok ? r.json() : []))
+      .then(invs => {
+        if (Array.isArray(invs)) setRecentReturnInvoices(invs.slice(0, 8));
+      })
+      .catch(() => {});
+  }, [isReturnModalOpen]);
+
+  const selectInvoiceForReturn = (found: any) => {
+    setReturnOriginalInvoice(found);
+    setReturnInvoiceNumber(found.invoiceNumber || '');
+    const initialSelection: Record<string, number> = {};
+    const items = Array.isArray(found.items) ? found.items : [];
+    items.forEach((it: any, idx: number) => {
+      const key = `${it.batchNumber || it.batchNo || 'NOBAT'}_${idx}`;
+      // Default to 1 if single line item on invoice, otherwise 0 so cashier picks exact items quickly
+      initialSelection[key] = items.length === 1 ? Math.max(1, Number(it.quantity ?? it.qty) || 1) : 0;
+    });
+    setReturnItemsSelection(initialSelection);
+  };
+
+  const handleFetchReturnInvoice = async (overrideNo?: string) => {
+    const queryNo = String(overrideNo ?? returnInvoiceNumber).trim();
+    if (!queryNo) return;
     try {
       const res = await fetch('/api/invoices');
       if (res.ok) {
         const invs = await res.json();
-        const found = invs.find((i: any) => i.invoiceNumber.toLowerCase() === returnInvoiceNumber.trim().toLowerCase());
+        const found =
+          invs.find((i: any) => String(i.invoiceNumber || '').trim().toLowerCase() === queryNo.toLowerCase()) ||
+          invs.find((i: any) => String(i.invoiceNumber || '').trim().toLowerCase().endsWith(queryNo.toLowerCase()));
         if (found) {
-          setReturnOriginalInvoice(found);
-          const initialSelection: Record<string, number> = {};
-          if (found.items) {
-            found.items.forEach((it: any, idx: number) => {
-              initialSelection[`${it.batchNumber}_${idx}`] = 0;
-            });
-          }
-          setReturnItemsSelection(initialSelection);
+          selectInvoiceForReturn(found);
         } else {
-          alert(`Invoice #${returnInvoiceNumber} not found.`);
+          alert(`Invoice #${queryNo} not found.`);
         }
       }
     } catch {
@@ -2056,25 +2076,28 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
 
   const handleExecuteReturn = async () => {
     if (!returnOriginalInvoice) return;
+    const origItems = Array.isArray(returnOriginalInvoice.items) ? returnOriginalInvoice.items : [];
     const itemsToReturn: any[] = [];
     let calculatedRefund = 0;
 
-    const origSubTotal = Number(returnOriginalInvoice.subTotal) || returnOriginalInvoice.items.reduce((s: number, it: any) => s + (Number(it.quantity) || 1) * (Number(it.rate) || Number(it.mrp) || 0), 0);
+    const origSubTotal = Number(returnOriginalInvoice.subTotal) || origItems.reduce((s: number, it: any) => s + (Number(it.quantity ?? it.qty) || 1) * (Number(it.rate ?? it.mrp) || 0), 0);
     const origGrand = Number(returnOriginalInvoice.grandTotal) || origSubTotal;
     const taxAndDiscountFactor = origSubTotal > 0 ? origGrand / origSubTotal : 1;
 
-    returnOriginalInvoice.items.forEach((it: any, idx: number) => {
-      const key = `${it.batchNumber}_${idx}`;
+    origItems.forEach((it: any, idx: number) => {
+      const batchCode = it.batchNumber || it.batchNo || 'NOBAT';
+      const key = `${batchCode}_${idx}`;
       const qty = returnItemsSelection[key] || 0;
       if (qty > 0) {
-        const itemRate = Number(it.rate) || Number(it.mrp) || 0;
+        const itemRate = Number(it.rate ?? it.mrp) || 0;
         const itemDiscPct = Number(it.discountPercent) || 0;
         const netUnitAmt = qty * itemRate * (1 - itemDiscPct / 100);
         const refund = Math.round(netUnitAmt * taxAndDiscountFactor * 100) / 100;
         calculatedRefund += refund;
         itemsToReturn.push({
-          name: it.name,
-          batchNumber: it.batchNumber,
+          medicineId: it.medicineId,
+          name: it.name || it.medicineName || 'Medicine',
+          batchNumber: it.batchNumber || it.batchNo || '',
           quantity: qty,
           rate: itemRate,
           refundAmount: refund
@@ -2089,26 +2112,30 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
 
     setIsProcessingReturn(true);
     try {
-      const res = await fetch(`/api/sales/return/${encodeURIComponent(returnOriginalInvoice.invoiceNumber)}`, {
+      const res = await fetch('/api/sales/return', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          invoiceNumber: returnOriginalInvoice.invoiceNumber,
           itemsToReturn,
           reason: returnReason,
           condition: returnCondition,
           refundMode: returnRefundMode,
-          refundAmount: Math.min(origGrand, Math.round(calculatedRefund * 100) / 100)
+          refundAmount: origGrand > 0 ? Math.min(origGrand, Math.round(calculatedRefund * 100) / 100) : Math.round(calculatedRefund * 100) / 100
         })
       });
 
       const result = await res.json().catch(() => ({}));
       if (res.ok && result.success !== false) {
-        alert(`✓ Return Successful!\n${result.message || 'Credit note recorded.'}`);
+        posSound.playBeepSuccess();
+        showToast(result.message || `✓ Return #${result.returnNumber || ''} processed & restocked!`, 'success');
+        void fetchLiveCatalog(searchQuery);
         setIsReturnModalOpen(false);
         setReturnOriginalInvoice(null);
         setReturnInvoiceNumber('');
       } else {
-        alert(`Return failed: ${result.message || `HTTP ${res.status}`}`);
+        posSound.playBeepError();
+        alert(`Return failed: ${result.message || result.error || `HTTP ${res.status}`}`);
       }
     } catch (err) {
       alert('Failed to process return: ' + String(err));
@@ -3821,16 +3848,41 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                   type="text"
                   value={returnInvoiceNumber}
                   onChange={(e) => setReturnInvoiceNumber(e.target.value)}
-                  placeholder="Enter Original Bill # (e.g. PS/DF/26/1089)..."
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void handleFetchReturnInvoice();
+                    }
+                  }}
+                  placeholder="Enter Original Bill # (e.g. PS/DF/26/1001) or suffix..."
                   className="flex-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs focus:bg-white focus:ring-1 focus:ring-[#008F91]"
                 />
                 <button
-                  onClick={handleFetchReturnInvoice}
+                  type="button"
+                  onClick={() => void handleFetchReturnInvoice()}
                   className="px-4 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white font-bold rounded-xl text-xs cursor-pointer"
                 >
                   Lookup Bill
                 </button>
               </div>
+
+              {!returnOriginalInvoice && recentReturnInvoices.length > 0 && (
+                <div>
+                  <span className="text-[11px] font-bold text-slate-500 block mb-1.5">Recent Bills (1-Click Select):</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {recentReturnInvoices.map((inv: any) => (
+                      <button
+                        key={inv.id || inv.invoiceNumber}
+                        type="button"
+                        onClick={() => selectInvoiceForReturn(inv)}
+                        className="px-2.5 py-1 bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-[#008F91] border border-slate-200 hover:border-teal-300 rounded-lg text-[11px] font-mono font-bold cursor-pointer"
+                      >
+                        {inv.invoiceNumber} • ₹{Number(inv.grandTotal || 0).toFixed(0)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {returnOriginalInvoice && (
                 <div className="space-y-4">
@@ -3850,17 +3902,35 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
 
                   {/* Items to Return Table */}
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1.5">Select Items and Return Quantities:</label>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block font-bold text-slate-700">Select Items and Return Quantities:</label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const allSel: Record<string, number> = {};
+                          (returnOriginalInvoice.items || []).forEach((it: any, idx: number) => {
+                            const key = `${it.batchNumber || it.batchNo || 'NOBAT'}_${idx}`;
+                            allSel[key] = Number(it.quantity ?? it.qty) || 1;
+                          });
+                          setReturnItemsSelection(allSel);
+                        }}
+                        className="text-[11px] font-bold text-[#008F91] hover:underline cursor-pointer"
+                      >
+                        Return Full Bill Qty
+                      </button>
+                    </div>
                     <div className="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100">
                       {returnOriginalInvoice.items && returnOriginalInvoice.items.map((it: any, idx: number) => {
-                        const key = `${it.batchNumber}_${idx}`;
+                        const batchCode = it.batchNumber || it.batchNo || 'NOBAT';
+                        const key = `${batchCode}_${idx}`;
+                        const maxQty = Number(it.quantity ?? it.qty) || 1;
                         const currentQty = returnItemsSelection[key] || 0;
                         return (
                           <div key={idx} className="p-2.5 flex items-center justify-between text-xs hover:bg-slate-50">
                             <div>
-                              <div className="font-bold text-slate-900">{it.name}</div>
+                              <div className="font-bold text-slate-900">{it.name || it.medicineName}</div>
                               <div className="text-[10px] text-slate-400 font-mono">
-                                Batch: {it.batchNumber} • Billed Qty: {it.quantity} @ ₹{it.rate || it.mrp}
+                                Batch: {it.batchNumber || it.batchNo || 'N/A'} • Billed Qty: {maxQty} @ ₹{it.rate || it.mrp}
                               </div>
                             </div>
 
@@ -3869,11 +3939,11 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
                               <input
                                 type="number"
                                 min={0}
-                                max={it.quantity}
+                                max={maxQty}
                                 value={currentQty}
                                 onChange={(e) => setReturnItemsSelection({
                                   ...returnItemsSelection,
-                                  [key]: Math.min(it.quantity, Math.max(0, parseInt(e.target.value) || 0))
+                                  [key]: Math.min(maxQty, Math.max(0, parseInt(e.target.value, 10) || 0))
                                 })}
                                 className="w-14 px-2 py-1 bg-white border border-slate-300 rounded font-bold text-center"
                               />

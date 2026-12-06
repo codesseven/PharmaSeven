@@ -771,7 +771,20 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
     setIsInwarding(true);
 
     try {
-      const res = await fetch(`/api/purchase-orders/${inwardOrder.id}/inward`, {
+      const normalizedOrderItems = (inwardOrder.items || []).map((it: any, idx: number) => ({
+        name: it.medicineName || it.name || 'Medicine',
+        medicineName: it.medicineName || it.name || 'Medicine',
+        quantity: Number(it.quantity ?? it.qty) || 0,
+        freeQuantity: Number(it.freeQuantity ?? it.freeQty) || 0,
+        rate: Number(it.purchasePrice ?? it.wholesaleRate ?? it.rate ?? 0),
+        purchasePrice: Number(it.purchasePrice ?? it.wholesaleRate ?? it.rate ?? 0),
+        mrp: Number(it.mrp) || 0,
+        gstPercent: Number(it.gstRate ?? it.gstPercent) || 12,
+        batchNumber: it.batchNumber || it.batchNo || `BAT-${Date.now().toString().slice(-4)}-${idx + 1}`,
+        expiryDate: it.expiryDate || '2028-12-31'
+      }));
+
+      let res = await fetch(`/api/purchase-orders/${encodeURIComponent(inwardOrder.id)}/inward`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -780,11 +793,36 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
         })
       });
 
+      // Fallback if this order was created locally when backend PO endpoint wasn't synced yet
+      if (res.status === 404) {
+        res = await fetch('/api/purchases', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            invoiceNumber: inwardOrder.supplierInvoiceNumber || inwardOrder.orderNumber,
+            invoiceDate: inwardOrder.invoiceDate || new Date().toISOString().slice(0, 10),
+            supplierId: inwardOrder.supplierId,
+            supplierName: inwardOrder.supplierName,
+            supplierGstin: inwardOrder.supplierGstin,
+            taxableAmount: inwardOrder.taxableAmount,
+            gstAmount: inwardOrder.gstAmount,
+            totalAmount: inwardOrder.totalAmount,
+            paymentStatus: 'Pending',
+            receivedBy: inwardReceivedBy,
+            items: normalizedOrderItems
+          })
+        });
+      }
+
       if (res.ok) {
         const data = await res.json();
-        setPurchaseOrders(purchaseOrders.map(p => p.id === inwardOrder.id ? data.purchaseOrder : p));
+        const updatedPo = data.purchaseOrder || {
+          ...inwardOrder,
+          status: 'INWARDED_COMPLETED' as const,
+          items: normalizedOrderItems
+        };
+        setPurchaseOrders(purchaseOrders.map(p => (p.id === inwardOrder.id ? updatedPo : p)));
 
-        // Update supplier outstanding payables locally
         setSuppliers(suppliers.map(s => {
           if (s.id === inwardOrder.supplierId || s.name === inwardOrder.supplierName) {
             return {
@@ -795,13 +833,14 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
           return s;
         }));
 
+        const resolvedGrn = data.grnNumber || data.purchase?.grnNumber || 'UPDATED';
         setIsInwardModalOpen(false);
-        showToast(`✅ ${data.message} (GRN #${data.grnNumber}) — Stock added to Inventory & ready for POS sales!`);
-        loadAllData();
+        showToast(`✅ ${data.message || 'Stock updated'} (GRN #${resolvedGrn}) — Stock added to Inventory & ready for POS sales!`);
+        loadAllData(true);
         return;
       } else {
-        const err = await res.json();
-        alert(err.error || 'Failed to inward goods.');
+        const err = await res.json().catch(() => ({}));
+        alert(err.message || err.error || `Failed to inward goods (HTTP ${res.status}).`);
       }
     } catch (err) {
       console.error(err);
@@ -2236,16 +2275,22 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {inwardOrder.items.map((item, idx) => (
+                    {inwardOrder.items.map((item: any, idx) => {
+                      const medLabel = item.medicineName || item.name || 'Medicine';
+                      const batchLabel = item.batchNumber || item.batchNo || `Auto-BAT-${String(idx + 1).padStart(2, '0')}`;
+                      const qtyTotal = (Number(item.quantity ?? item.qty) || 0) + (Number(item.freeQuantity ?? item.freeQty) || 0);
+                      const rateVal = Number(item.purchasePrice ?? item.wholesaleRate ?? item.rate ?? 0);
+                      return (
                       <tr key={idx}>
-                        <td className="py-1.5 px-3 font-bold text-slate-800">{item.medicineName}</td>
-                        <td className="py-1.5 px-2 text-center font-mono text-[10px] text-teal-800">{item.batchNumber}</td>
+                        <td className="py-1.5 px-3 font-bold text-slate-800">{medLabel}</td>
+                        <td className="py-1.5 px-2 text-center font-mono text-[10px] text-teal-800">{batchLabel}</td>
                         <td className="py-1.5 px-2 text-center font-black text-emerald-700">
-                          +{item.quantity + (item.freeQuantity || 0)} Units
+                          +{qtyTotal} Units
                         </td>
-                        <td className="py-1.5 px-3 text-right font-semibold">₹{item.purchasePrice.toFixed(2)}</td>
+                        <td className="py-1.5 px-3 text-right font-semibold">₹{rateVal.toFixed(2)}</td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

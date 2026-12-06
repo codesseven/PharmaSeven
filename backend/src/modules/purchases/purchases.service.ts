@@ -64,19 +64,29 @@ export class PurchasesService {
     const grnNumber = `GRN-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
     const result = await this.prisma.$transaction(async (tx) => {
-      // 1. Supplier lookup or create
-      let validSupplierId = supplierId;
+      // 1. Supplier lookup (validate passed ID belongs to tx.supplier; fallback lookup/create by name)
+      let validSupplierId: string | null = null;
+      if (supplierId) {
+        const existingById = await tx.supplier.findFirst({
+          where: { id: supplierId, tenantId: tenant.id }
+        });
+        if (existingById) validSupplierId = existingById.id;
+      }
       if (!validSupplierId && supplierName) {
         let supp = await tx.supplier.findFirst({
-          where: { tenantId: tenant.id, name: supplierName }
+          where: { tenantId: tenant.id, name: { equals: supplierName, mode: 'insensitive' } }
         });
+        if (!supp) {
+          const allSupps = await tx.supplier.findMany({ where: { tenantId: tenant.id } });
+          supp = allSupps.find(s => s.name.trim().toLowerCase() === String(supplierName).trim().toLowerCase()) || null;
+        }
         if (!supp) {
           supp = await tx.supplier.create({
             data: {
               tenantId: tenant.id,
               name: supplierName,
               phone: '+91 98200 00000',
-              gstin: supplierGstin
+              gstin: supplierGstin || null
             }
           });
         }
@@ -88,23 +98,36 @@ export class PurchasesService {
         await tx.supplier.update({
           where: { id: validSupplierId },
           data: {
-            outstandingPayables: { increment: Number(totalAmount) }
+            outstandingPayables: { increment: Number(totalAmount) || 0 }
           }
         });
       }
 
       // 2. Inward batches into inventory
-      for (const item of items) {
-        const medName = item.name || item.medicineName || 'Medicine';
-        const totalInwardQty = (Number(item.quantity) || 0) + (Number(item.freeQuantity) || 0);
-        const unitCost = Number(item.rate) || Number(item.purchasePrice) || 80;
-        const unitMrp = Number(item.mrp) || unitCost * 1.25 || 100;
+      const batchStamp = Date.now().toString().slice(-5);
+      for (let itemIdx = 0; itemIdx < items.length; itemIdx++) {
+        const item = items[itemIdx];
+        const medName = String(item.name || item.medicineName || 'Medicine').trim();
+        const totalInwardQty = (Number(item.quantity ?? item.qty) || 0) + (Number(item.freeQuantity ?? item.freeQty) || 0);
+        if (totalInwardQty <= 0) continue;
+        const unitCost = Number(item.rate ?? item.purchasePrice ?? item.wholesaleRate ?? 80) || 0;
+        const unitMrp = Number(item.mrp) || (unitCost > 0 ? unitCost * 1.25 : 100);
 
-        let medId = item.medicineId;
+        let medId: string | null = null;
+        if (item.medicineId) {
+          const validMed = await tx.medicine.findFirst({
+            where: { id: item.medicineId, tenantId: tenant.id }
+          });
+          if (validMed) medId = validMed.id;
+        }
         if (!medId) {
           let med = await tx.medicine.findFirst({
             where: { tenantId: tenant.id, name: { equals: medName, mode: 'insensitive' } }
           });
+          if (!med) {
+            const allMeds = await tx.medicine.findMany({ where: { tenantId: tenant.id } });
+            med = allMeds.find(m => m.name.trim().toLowerCase() === medName.toLowerCase()) || null;
+          }
           if (!med) {
             med = await tx.medicine.create({
               data: {
@@ -112,7 +135,7 @@ export class PurchasesService {
                 name: medName,
                 category: 'General',
                 hsnCode: item.hsnCode || '30049099',
-                gstRate: Number(item.gstPercent) || 12.0,
+                gstRate: Number(item.gstPercent ?? item.gstRate) || 12.0,
                 mrp: unitMrp,
                 purchasePrice: unitCost,
                 sellingPrice: unitMrp
@@ -122,7 +145,7 @@ export class PurchasesService {
           medId = med.id;
         }
 
-        const batchNum = item.batchNumber || `BAT-${Date.now().toString().slice(-4)}`;
+        const batchNum = String(item.batchNumber || item.batchNo || `BAT-${batchStamp}-${String(itemIdx + 1).padStart(2, '0')}`).trim();
         const existingBatch = await tx.batch.findFirst({
           where: {
             tenantId: tenant.id,
@@ -131,22 +154,31 @@ export class PurchasesService {
           }
         });
 
+        const parsedExpiry = item.expiryDate ? new Date(item.expiryDate) : new Date('2028-12-31');
+        const safeExpiry = Number.isNaN(parsedExpiry.getTime()) ? new Date('2028-12-31') : parsedExpiry;
+        const parsedMfg = item.mfgDate ? new Date(item.mfgDate) : new Date();
+        const safeMfg = Number.isNaN(parsedMfg.getTime()) ? new Date() : parsedMfg;
+
         let newQty = totalInwardQty;
         if (existingBatch) {
           newQty = existingBatch.quantity + totalInwardQty;
           await tx.batch.update({
             where: { id: existingBatch.id },
-            data: { quantity: newQty }
+            data: {
+              quantity: newQty,
+              purchasePrice: unitCost > 0 ? unitCost : existingBatch.purchasePrice,
+              mrp: unitMrp > 0 ? unitMrp : existingBatch.mrp
+            }
           });
         } else {
           await tx.batch.create({
             data: {
               tenantId: tenant.id,
               medicineId: medId,
-              branchId: branch?.id,
+              branchId: branch?.id || null,
               batchNumber: batchNum,
-              mfgDate: item.mfgDate ? new Date(item.mfgDate) : new Date(),
-              expiryDate: item.expiryDate ? new Date(item.expiryDate) : new Date('2028-12-31'),
+              mfgDate: safeMfg,
+              expiryDate: safeExpiry,
               quantity: totalInwardQty,
               purchasePrice: unitCost,
               mrp: unitMrp,
@@ -172,6 +204,9 @@ export class PurchasesService {
         });
       }
 
+      const parsedInvDate = invoiceDate ? new Date(invoiceDate) : new Date();
+      const safeInvDate = Number.isNaN(parsedInvDate.getTime()) ? new Date() : parsedInvDate;
+
       // 3. Create Purchase record
       return tx.purchase.create({
         data: {
@@ -179,10 +214,10 @@ export class PurchasesService {
           supplierId: validSupplierId,
           grnNumber,
           invoiceNumber: invoiceNumber || `SUP-INV-${Date.now().toString().slice(-4)}`,
-          invoiceDate: invoiceDate ? new Date(invoiceDate) : new Date(),
-          taxableAmount: Number(taxableAmount),
-          gstAmount: Number(gstAmount),
-          totalAmount: Number(totalAmount),
+          invoiceDate: safeInvDate,
+          taxableAmount: Number(taxableAmount) || 0,
+          gstAmount: Number(gstAmount) || 0,
+          totalAmount: Number(totalAmount) || 0,
           paymentStatus,
           receivedBy,
           itemsJson: items
@@ -377,58 +412,141 @@ export class PurchasesService {
     return { success: true, order: updatedOrder };
   }
 
-  async inwardPurchaseOrder(tenantCode: string, orderId: string, dto: any) {
+  async inwardPurchaseOrder(tenantCode: string, orderId: string, dto: any = {}) {
     const tenant = await this.prisma.tenant.findUnique({ where: { tenantCode } });
     if (!tenant) throw new NotFoundException('Tenant not found');
 
     const log = await this.prisma.auditLog.findFirst({
       where: { id: orderId, tenantId: tenant.id, module: 'PURCHASE_ORDER' }
     });
-    if (!log) throw new NotFoundException('Purchase order not found');
 
-    const po = (log.details as any) || {};
-    if (po.status === 'INWARDED_COMPLETED') {
-      return { success: true, purchaseOrder: { ...po, id: log.id }, grnNumber: po.grnNumber, message: 'Already inwarded' };
+    if (log) {
+      const po = (log.details as any) || {};
+      if (po.status === 'INWARDED_COMPLETED') {
+        return { success: true, purchaseOrder: { ...po, id: log.id }, grnNumber: po.grnNumber, message: 'Already inwarded' };
+      }
+
+      const batchPrefix = Date.now().toString().slice(-5);
+      const normalizedItems = (po.items || []).map((it: any, idx: number) => ({
+        ...it,
+        medicineName: it.medicineName || it.name || 'Medicine',
+        name: it.medicineName || it.name || 'Medicine',
+        quantity: Number(it.quantity ?? it.qty) || 0,
+        freeQuantity: Number(it.freeQuantity ?? it.freeQty) || 0,
+        purchasePrice: Number(it.purchasePrice ?? it.wholesaleRate ?? it.rate ?? it.unitPrice) || 0,
+        rate: Number(it.purchasePrice ?? it.wholesaleRate ?? it.rate ?? it.unitPrice) || 0,
+        mrp: Number(it.mrp) || 0,
+        gstPercent: Number(it.gstRate ?? it.gstPercent) || 12,
+        gstRate: Number(it.gstRate ?? it.gstPercent) || 12,
+        batchNumber: it.batchNumber || it.batchNo || `BAT-${batchPrefix}-${String(idx + 1).padStart(2, '0')}`,
+        expiryDate: it.expiryDate || '2028-12-31'
+      }));
+
+      const purchaseRes = await this.createPurchase(tenantCode, {
+        invoiceNumber: po.supplierInvoiceNumber || po.orderNumber,
+        invoiceDate: po.invoiceDate || new Date().toISOString().slice(0, 10),
+        supplierId: po.supplierId,
+        supplierName: po.supplierName || 'Authorized Distributor',
+        supplierGstin: po.supplierGstin,
+        taxableAmount: po.taxableAmount,
+        gstAmount: po.gstAmount,
+        totalAmount: po.totalAmount,
+        paymentStatus: dto.paymentStatus || 'Pending',
+        receivedBy: dto.receivedBy || 'Store Pharmacist',
+        items: normalizedItems
+      });
+
+      const updatedPo = {
+        ...po,
+        id: log.id,
+        items: normalizedItems,
+        status: 'INWARDED_COMPLETED',
+        grnNumber: purchaseRes.purchase.grnNumber
+      };
+
+      await this.prisma.auditLog.update({
+        where: { id: log.id },
+        data: { details: updatedPo }
+      });
+
+      return {
+        success: true,
+        purchaseOrder: updatedPo,
+        grnNumber: purchaseRes.purchase.grnNumber,
+        message: `Goods inwarded into live inventory under GRN #${purchaseRes.purchase.grnNumber}`
+      };
     }
 
+    // Also support B2BOrder IDs surfaced by getPurchaseOrders()
+    const b2bOrder = await this.prisma.b2BOrder.findFirst({
+      where: { id: orderId, retailerTenantId: tenant.id },
+      include: { distributor: true }
+    });
+    if (!b2bOrder) {
+      throw new NotFoundException('Purchase order not found');
+    }
+    if (b2bOrder.status === 'GRN_VERIFIED') {
+      return {
+        success: true,
+        purchaseOrder: {
+          id: b2bOrder.id,
+          orderNumber: b2bOrder.orderNumber,
+          status: 'INWARDED_COMPLETED'
+        },
+        grnNumber: b2bOrder.invoiceNumber || b2bOrder.orderNumber,
+        message: 'Already inwarded'
+      };
+    }
+
+    const rawItems = Array.isArray(b2bOrder.itemsJson) ? (b2bOrder.itemsJson as any[]) : [];
+    const batchPrefix = Date.now().toString().slice(-5);
+    const normalizedItems = rawItems.map((it: any, idx: number) => ({
+      ...it,
+      medicineName: it.medicineName || it.name || 'Medicine',
+      name: it.medicineName || it.name || 'Medicine',
+      quantity: Number(it.quantity ?? it.qty) || 0,
+      freeQuantity: Number(it.freeQuantity ?? it.freeQty) || 0,
+      purchasePrice: Number(it.purchasePrice ?? it.wholesaleRate ?? it.rate ?? it.unitPrice) || 0,
+      rate: Number(it.purchasePrice ?? it.wholesaleRate ?? it.rate ?? it.unitPrice) || 0,
+      mrp: Number(it.mrp) || 0,
+      gstPercent: Number(it.gstRate ?? it.gstPercent) || 12,
+      gstRate: Number(it.gstRate ?? it.gstPercent) || 12,
+      batchNumber: it.batchNumber || it.batchNo || `BAT-${batchPrefix}-${String(idx + 1).padStart(2, '0')}`,
+      expiryDate: it.expiryDate || '2028-12-31'
+    }));
+
     const purchaseRes = await this.createPurchase(tenantCode, {
-      invoiceNumber: po.supplierInvoiceNumber || po.orderNumber,
-      invoiceDate: po.invoiceDate || new Date().toISOString().slice(0, 10),
-      supplierId: po.supplierId,
-      supplierName: po.supplierName,
-      supplierGstin: po.supplierGstin,
-      taxableAmount: po.taxableAmount,
-      gstAmount: po.gstAmount,
-      totalAmount: po.totalAmount,
+      invoiceNumber: b2bOrder.invoiceNumber || b2bOrder.orderNumber,
+      invoiceDate: b2bOrder.orderDate.toISOString().slice(0, 10),
+      supplierId: undefined,
+      supplierName: b2bOrder.distributor?.businessName || 'Distributor',
+      supplierGstin: b2bOrder.distributor?.gstin || undefined,
+      taxableAmount: Number(b2bOrder.subTotal) || 0,
+      gstAmount: Number(b2bOrder.taxAmount) || 0,
+      totalAmount: Number(b2bOrder.totalAmount) || 0,
       paymentStatus: dto.paymentStatus || 'Pending',
       receivedBy: dto.receivedBy || 'Store Pharmacist',
-      items: (po.items || []).map((it: any) => ({
-        name: it.medicineName || it.name,
-        quantity: Number(it.quantity) || 0,
-        freeQuantity: Number(it.freeQuantity) || 0,
-        rate: Number(it.purchasePrice) || Number(it.rate) || 0,
-        mrp: Number(it.mrp) || 0,
-        gstPercent: Number(it.gstRate) || 12,
-        batchNumber: it.batchNumber || `BAT-${Date.now().toString().slice(-4)}`,
-        expiryDate: it.expiryDate || '2028-12-31'
-      }))
+      items: normalizedItems
     });
 
-    const updatedPo = {
-      ...po,
-      id: log.id,
-      status: 'INWARDED_COMPLETED',
-      grnNumber: purchaseRes.purchase.grnNumber
-    };
-
-    await this.prisma.auditLog.update({
-      where: { id: log.id },
-      data: { details: updatedPo }
+    await this.prisma.b2BOrder.update({
+      where: { id: b2bOrder.id },
+      data: { status: 'GRN_VERIFIED' }
     });
 
     return {
       success: true,
-      purchaseOrder: updatedPo,
+      purchaseOrder: {
+        id: b2bOrder.id,
+        orderNumber: b2bOrder.orderNumber,
+        supplierId: b2bOrder.distributorTenantId,
+        supplierName: b2bOrder.distributor?.businessName || 'Distributor',
+        supplierInvoiceNumber: b2bOrder.invoiceNumber || '',
+        status: 'INWARDED_COMPLETED',
+        grnNumber: purchaseRes.purchase.grnNumber,
+        totalAmount: Number(b2bOrder.totalAmount) || 0,
+        items: normalizedItems
+      },
       grnNumber: purchaseRes.purchase.grnNumber,
       message: `Goods inwarded into live inventory under GRN #${purchaseRes.purchase.grnNumber}`
     };
