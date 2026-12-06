@@ -62,6 +62,7 @@ export const Header: React.FC<HeaderProps> = ({
   const { alerts, totalAlertsCount, dismissAlert, clearAllAlerts } = useSystemAlerts();
 
   const [showNotifications, setShowNotifications] = useState(false);
+  const [isNotificationsHovered, setIsNotificationsHovered] = useState(false);
   const [showRoleMenu, setShowRoleMenu] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedField, setCopiedField] = useState<string | null>(null);
@@ -71,6 +72,43 @@ export const Header: React.FC<HeaderProps> = ({
     terminalCount: null
   });
   const roleMenuRef = useRef<HTMLDivElement>(null);
+  const notificationsRef = useRef<HTMLDivElement>(null);
+
+  // Close Live Store Alerts automatically on outside click, Escape, or idle timeout
+  useEffect(() => {
+    if (!showNotifications) {
+      setIsNotificationsHovered(false);
+      return;
+    }
+
+    const handleClickOutside = (event: MouseEvent | TouchEvent) => {
+      if (notificationsRef.current && !notificationsRef.current.contains(event.target as Node)) {
+        setShowNotifications(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowNotifications(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showNotifications]);
+
+  useEffect(() => {
+    if (!showNotifications || isNotificationsHovered) return;
+    const autoCloseTimer = window.setTimeout(() => {
+      setShowNotifications(false);
+    }, 3500);
+    return () => window.clearTimeout(autoCloseTimer);
+  }, [showNotifications, isNotificationsHovered]);
 
   useEffect(() => {
     if (!showRoleMenu) return;
@@ -306,7 +344,14 @@ export const Header: React.FC<HeaderProps> = ({
         )}
 
         {/* Real-time System Alerts & Notifications Popover */}
-        <div className="relative">
+        <div
+          ref={notificationsRef}
+          onMouseEnter={() => {
+            if (showNotifications) setIsNotificationsHovered(true);
+          }}
+          onMouseLeave={() => setIsNotificationsHovered(false)}
+          className="relative"
+        >
           <button
             onClick={() => {
               setShowNotifications(!showNotifications);
