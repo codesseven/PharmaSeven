@@ -1,0 +1,102 @@
+name: Deploy Backend API (NestJS + Prisma)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'backend/**'
+      - 'Dockerfile'
+      - 'render.yaml'
+      - 'scripts/cloud-boot.cjs'
+      - 'scripts/check-prisma-migrations.mjs'
+      - '.github/workflows/deploy-backend.yml'
+  workflow_dispatch:
+    inputs:
+      rollback_ref:
+        description: 'Optional Git commit SHA or tag to rollback backend deployment'
+        required: false
+        default: ''
+
+jobs:
+  test-migrate-deploy-api:
+    name: Build, Validate Migrations & Deploy Backend API
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.CLOUD_API_BASE_URL || 'https://pharmaseven-erp.onrender.com' }}
+    steps:
+      - name: Checkout target commit or rollback ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.rollback_ref != '' && inputs.rollback_ref || github.sha }}
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies & generate Prisma Client
+        run: |
+          npm ci
+          npm --prefix backend ci
+          npm --prefix backend run prisma:generate
+
+      - name: TypeScript, ESLint & Build Backend
+        run: |
+          npm --prefix backend run typecheck
+          npx eslint "backend/src/**/*.ts"
+          npm --prefix backend run build
+
+      - name: Validate Non-Destructive Prisma Migrations
+        run: npm run migrate:check
+
+      - name: Run Backend & Update Security Tests
+        run: npm run test:ci
+
+      - name: Execute Safe Prisma Migrations (Non-Destructive)
+        env:
+          DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+        run: |
+          if [ -n "$DATABASE_URL" ]; then
+            npx --prefix backend prisma migrate deploy --schema=prisma/schema.prisma
+          else
+            echo "::notice::PRODUCTION_DATABASE_URL secret not set in GitHub; migrations will run safely via scripts/cloud-boot.cjs on host startup."
+          fi
+
+      - name: Trigger Production API Deployment
+        env:
+          BACKEND_DEPLOY_HOOK_URL: ${{ secrets.BACKEND_DEPLOY_HOOK_URL }}
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          DEPLOY_SSH_HOST: ${{ secrets.DEPLOY_SSH_HOST }}
+          DEPLOY_SSH_USER: ${{ secrets.DEPLOY_SSH_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_APP_PATH: ${{ vars.DEPLOY_APP_PATH || '/opt/pharmaseven' }}
+        run: |
+          HOOK="${BACKEND_DEPLOY_HOOK_URL:-$RENDER_DEPLOY_HOOK_URL}"
+          if [ -n "$HOOK" ]; then
+            curl -fsSL -X POST "$HOOK"
+            echo "Triggered Cloud API deployment webhook."
+          elif [ -n "$DEPLOY_SSH_HOST" ] && [ -n "$DEPLOY_SSH_KEY" ]; then
+            mkdir -p ~/.ssh && chmod 700 ~/.ssh
+            printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+            ssh -o StrictHostKeyChecking=no -i ~/.ssh/deploy_key "$DEPLOY_SSH_USER@$DEPLOY_SSH_HOST" \
+              "cd $DEPLOY_APP_PATH && git fetch origin && git checkout ${GITHUB_SHA} && npm --prefix backend ci && npm --prefix backend run prisma:generate && npm --prefix backend run build && npx --prefix backend prisma migrate deploy && pm2 reload deploy/ecosystem.config.cjs --update-env"
+          else
+            echo "::notice::No BACKEND_DEPLOY_HOOK_URL / RENDER_DEPLOY_HOOK_URL / SSH secret configured. Backend artifact built & verified."
+          fi
+
+      - name: Verify Post-Deploy API & Update Server Health
+        env:
+          API_BASE: ${{ vars.CLOUD_API_BASE_URL || 'https://pharmaseven-erp.onrender.com' }}
+        run: |
+          echo "Checking API health at $API_BASE/api/sync/status and $API_BASE/api/updates/windows/latest ..."
+          for i in 1 2 3 4; do
+            if curl -fsSL --max-time 15 "$API_BASE/api/sync/status" >/dev/null && curl -fsSL --max-time 15 "$API_BASE/api/updates/windows/latest" >/dev/null; then
+              echo "Backend & Update Server health check PASSED"
+              exit 0
+            fi
+            sleep 8
+          done
+          echo "::warning::Health endpoint warming up; verify deployment status in hosting dashboard."

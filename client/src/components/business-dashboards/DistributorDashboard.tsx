@@ -755,7 +755,10 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
 
     // Check Credit Limit Safeguard
     if (posPaymentMode === 'CreditLedger' && selectedRet) {
-      const avail = Number(selectedRet.availableCredit ?? (selectedRet.creditLimit - (selectedRet.outstandingBalance || 0)) ?? 150000);
+      const avail = Number(
+        selectedRet.availableCredit ??
+          (selectedRet.creditLimit != null ? selectedRet.creditLimit - (selectedRet.outstandingBalance || 0) : 150000)
+      );
       if (grandTotal > avail && !posCreditOverride) {
         alert(`Credit Limit Breach! Bill total (₹${grandTotal.toLocaleString('en-IN')}) exceeds Chemist available credit (₹${avail.toLocaleString('en-IN')}). Please approve Manager Override to proceed.`);
         return;
@@ -2048,7 +2051,8 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({ init
 
                   // Credit limit check
                   const availCredit = Number(
-                    selectedRet?.availableCredit ?? (selectedRet?.creditLimit - (selectedRet?.outstandingBalance || 0)) ?? 150000
+                    selectedRet?.availableCredit ??
+                      (selectedRet?.creditLimit != null ? selectedRet.creditLimit - (selectedRet?.outstandingBalance || 0) : 150000)
                   );
                   const isCreditBreached = posPaymentMode === 'CreditLedger' && grandTotal > availCredit;
 

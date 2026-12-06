@@ -19,6 +19,7 @@ import { CommandPalette } from './components/common/CommandPalette';
 import { GlobalDialogHost } from './components/common/GlobalDialogHost';
 import { AiSupportWidget } from './components/common/AiSupportWidget';
 import { DesktopShortcutsModal } from './components/modals/DesktopShortcutsModal';
+import { DesktopUpdateModal } from './components/desktop/DesktopUpdateModal';
 import { DESKTOP_SHORTCUT_DEFINITIONS, matchesShortcut, useDesktopShortcutMap } from './utils/desktopShortcuts';
 import { useRealtimeRefresh } from './utils/realtimeClient';
 import type { Invoice } from './types';
@@ -109,6 +110,22 @@ const MainApp: React.FC = () => {
   } | null>(null);
   const [desktopUpdateError, setDesktopUpdateError] = useState<string | null>(null);
   const [desktopRestartingOverlay, setDesktopRestartingOverlay] = useState<boolean>(false);
+  const [billingBusyState, setBillingBusyState] = useState<{ busy: boolean; reason: string }>({ busy: false, reason: '' });
+  const [updateConfirmedNotice, setUpdateConfirmedNotice] = useState<any>(null);
+
+  useEffect(() => {
+    const desktopApi = (window as any).pharmaDesktop;
+    const handleTxBusy = (evt: any) => {
+      const busy = Boolean(evt?.detail?.busy);
+      const reason = String(evt?.detail?.reason || '');
+      setBillingBusyState({ busy, reason });
+      if (desktopApi?.isElectron && typeof desktopApi.setBillingBusyState === 'function') {
+        desktopApi.setBillingBusyState(busy, reason).catch(() => {});
+      }
+    };
+    window.addEventListener('pharmaseven:transaction-busy', handleTxBusy);
+    return () => window.removeEventListener('pharmaseven:transaction-busy', handleTxBusy);
+  }, []);
 
   useEffect(() => {
     const desktopApi = (window as any).pharmaDesktop;
@@ -116,10 +133,10 @@ const MainApp: React.FC = () => {
     let unsubAvailable: (() => void) | undefined;
     let unsubProgress: (() => void) | undefined;
     let unsubState: (() => void) | undefined;
+    let unsubConfirmed: (() => void) | undefined;
     if (typeof desktopApi.onUpdateAvailable === 'function') {
       unsubAvailable = desktopApi.onUpdateAvailable((info: any) => {
-        // Show modal popup strictly for mandatory native EXE binary upgrades; normal updates use the sleek Header "Restart to Update ->" pill!
-        if (info?.updateAvailable && info?.updateMode === 'EXE_INSTALLER' && info?.mandatory) {
+        if (info?.updateAvailable && info?.updateMode === 'EXE_INSTALLER') {
           setDesktopUpdateError(null);
           setDesktopUpdateNotice(info);
         }
@@ -137,9 +154,15 @@ const MainApp: React.FC = () => {
         }
       });
     }
+    if (typeof desktopApi.onUpdateConfirmed === 'function') {
+      unsubConfirmed = desktopApi.onUpdateConfirmed((payload: any) => {
+        setUpdateConfirmedNotice(payload);
+        setTimeout(() => setUpdateConfirmedNotice(null), 9000);
+      });
+    }
     if (typeof desktopApi.checkUpdates === 'function') {
       desktopApi.checkUpdates().then((info: any) => {
-        if (info?.updateAvailable && info?.updateMode === 'EXE_INSTALLER' && info?.mandatory) {
+        if (info?.updateAvailable && info?.updateMode === 'EXE_INSTALLER') {
           setDesktopUpdateError(null);
           setDesktopUpdateNotice(info);
         }
@@ -149,6 +172,7 @@ const MainApp: React.FC = () => {
       if (unsubAvailable) unsubAvailable();
       if (unsubProgress) unsubProgress();
       if (unsubState) unsubState();
+      if (unsubConfirmed) unsubConfirmed();
     };
   }, []);
 
@@ -824,156 +848,77 @@ const MainApp: React.FC = () => {
         </div>
       )}
 
-      {/* Desktop (.EXE ONLY) Mandatory Binary Update Modal */}
-      {isDesktopElectron && desktopUpdateNotice?.updateAvailable && desktopUpdateNotice?.updateMode === 'EXE_INSTALLER' && desktopUpdateNotice?.mandatory && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/75 backdrop-blur-xs p-3 sm:p-4">
-          <div className="bg-white rounded-3xl shadow-2xl border border-teal-200 max-w-md w-full max-h-[90dvh] overflow-y-auto modal-responsive-panel">
-            <div className="bg-linear-to-r from-[#003F46] to-[#007476] text-white px-6 py-4 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                  <Sparkles className="w-5 h-5 text-amber-300" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <h3 className="font-black text-sm">New Update Available!</h3>
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-400/25 border border-emerald-300/40 text-[9px] font-extrabold uppercase tracking-wide text-emerald-100">
-                      Desktop .EXE
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-teal-100 mt-0.5">
-                    {desktopUpdateNotice.updateMode === 'OTA_CLOUD_BUNDLE'
-                      ? `Cloud Build Sync Ready (${desktopUpdateNotice.webBundleFileCount || 'Latest'} modules)`
-                      : `PHARMA SEVEN v${desktopUpdateNotice.latestVersion} (Current: v${desktopUpdateNotice.currentVersion})`}
-                  </p>
-                </div>
-              </div>
-              {!desktopUpdateNotice.mandatory && !isInstallingDesktopUpdate && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const desktopApi = (window as any).pharmaDesktop;
-                    desktopApi?.dismissUpdateNotice?.(desktopUpdateNotice.updateKey || '').catch(() => {});
-                    setDesktopUpdateNotice(null);
-                  }}
-                  className="text-teal-100 hover:text-white p-1 rounded-lg cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-            <div className="p-6 space-y-4">
-              <div>
-                <p className="font-bold text-slate-900 text-sm">{desktopUpdateNotice.title || 'New Features & Enhancements'}</p>
-                {desktopUpdateNotice.releaseDate && (
-                  <p className="text-[11px] text-slate-400 mt-0.5">Released: {desktopUpdateNotice.releaseDate}</p>
-                )}
-              </div>
-              {Array.isArray(desktopUpdateNotice.features) && desktopUpdateNotice.features.length > 0 && (
-                <div className="bg-teal-50/70 border border-teal-100 rounded-2xl p-3.5 space-y-1.5">
-                  <p className="text-[11px] font-extrabold uppercase text-[#003F46]">What&apos;s New:</p>
-                  <ul className="space-y-1 text-xs text-slate-700 list-disc list-inside">
-                    {desktopUpdateNotice.features.map((feat: string, idx: number) => (
-                      <li key={idx}>{feat}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+      {/* Desktop (.EXE ONLY) Signed Update Available & Rollback Modal */}
+      {isDesktopElectron && desktopUpdateNotice?.updateAvailable && desktopUpdateNotice?.updateMode === 'EXE_INSTALLER' && (
+        <DesktopUpdateModal
+          notice={desktopUpdateNotice}
+          progress={desktopUpdateProgress}
+          isInstalling={isInstallingDesktopUpdate}
+          billingBusy={billingBusyState.busy}
+          billingBusyReason={billingBusyState.reason}
+          error={desktopUpdateError}
+          onRemindLater={() => {
+            const desktopApi = (window as any).pharmaDesktop;
+            desktopApi?.dismissUpdateNotice?.(desktopUpdateNotice.updateKey || '').catch(() => {});
+            setDesktopUpdateNotice(null);
+          }}
+          onUpdateNow={async () => {
+            if (billingBusyState.busy) {
+              setDesktopUpdateError(billingBusyState.reason || 'Complete or hold active POS bill before updating.');
+              return;
+            }
+            const desktopApi = (window as any).pharmaDesktop;
+            if (!desktopApi?.installUpdate) return;
+            setDesktopUpdateError(null);
+            setIsInstallingDesktopUpdate(true);
+            setDesktopUpdateProgress({
+              phase: 'starting',
+              percent: 4,
+              downloadedBytes: 0,
+              totalBytes: 0,
+              message: 'Preparing verified update download...'
+            });
+            try {
+              const res = await desktopApi.installUpdate({
+                downloadUrl: desktopUpdateNotice.downloadUrl || '',
+                updateMode: desktopUpdateNotice.updateMode || '',
+                webBundleHash: desktopUpdateNotice.webBundleHash || '',
+                latestVersion: desktopUpdateNotice.latestVersion || '',
+                checksumSha256: desktopUpdateNotice.checksumSha256 || ''
+              });
+              if (res?.blockedByActiveTransaction) {
+                setDesktopUpdateError(res.message || 'Active POS transaction running — complete bill first.');
+                setIsInstallingDesktopUpdate(false);
+              }
+            } catch (err: any) {
+              setDesktopUpdateError(err?.message || 'Automatic update failed. Please try again.');
+              setIsInstallingDesktopUpdate(false);
+            }
+          }}
+        />
+      )}
 
-              {(isInstallingDesktopUpdate || (desktopUpdateProgress && desktopUpdateProgress.percent > 0)) && desktopUpdateProgress && (
-                <div className={`border rounded-2xl p-3.5 space-y-2 ${desktopUpdateProgress.phase === 'ready' || desktopUpdateProgress.phase === 'done' ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-teal-200'}`}>
-                  <div className="flex items-center justify-between text-xs font-bold text-[#003F46]">
-                    <span className="truncate pr-2">{desktopUpdateProgress.message || 'Updating PHARMA SEVEN...'}</span>
-                    <span className="shrink-0 font-mono text-[#008F91]">{Math.min(100, Math.max(0, desktopUpdateProgress.percent || 0))}%</span>
-                  </div>
-                  <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-linear-to-r from-[#008F91] to-emerald-500 transition-all duration-200 rounded-full"
-                      style={{ width: `${Math.min(100, Math.max(4, desktopUpdateProgress.percent || 0))}%` }}
-                    />
-                  </div>
-                  {desktopUpdateProgress.totalBytes > 0 && (
-                    <p className="text-[10px] text-slate-500 font-mono text-right">
-                      {(desktopUpdateProgress.downloadedBytes / (1024 * 1024)).toFixed(2)} MB /{' '}
-                      {(desktopUpdateProgress.totalBytes / (1024 * 1024)).toFixed(2)} MB
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {!isInstallingDesktopUpdate && !desktopUpdateProgress && desktopUpdateNotice.readyToInstall && (
-                <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl px-3.5 py-2.5 text-xs font-bold flex items-center justify-between">
-                  <span>v{desktopUpdateNotice.latestVersion} Auto-Downloaded &amp; SHA-256 Verified</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-600 text-white font-black">READY</span>
-                </div>
-              )}
-
-              {desktopUpdateError && (
-                <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl p-3 text-xs font-semibold">
-                  {desktopUpdateError}
-                </div>
-              )}
-
-              <p className="text-[11px] text-slate-500">
-                Your local Encrypted SQLite Vault and pending invoices stay 100% preserved and auto-backed up during update.
-              </p>
-              <div className="flex items-center justify-end gap-2 pt-1">
-                {!desktopUpdateNotice.mandatory && !isInstallingDesktopUpdate && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const desktopApi = (window as any).pharmaDesktop;
-                      desktopApi?.dismissUpdateNotice?.(desktopUpdateNotice.updateKey || '').catch(() => {});
-                      setDesktopUpdateNotice(null);
-                    }}
-                    className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
-                  >
-                    Later
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={isInstallingDesktopUpdate}
-                  onClick={async () => {
-                    const desktopApi = (window as any).pharmaDesktop;
-                    if (!desktopApi?.installUpdate) return;
-                    setDesktopUpdateError(null);
-                    setIsInstallingDesktopUpdate(true);
-                    setDesktopUpdateProgress({
-                      phase: 'starting',
-                      percent: 4,
-                      downloadedBytes: 0,
-                      totalBytes: 0,
-                      message: 'Preparing automated in-app update...'
-                    });
-                    try {
-                      await desktopApi.installUpdate({
-                        downloadUrl: desktopUpdateNotice.downloadUrl || '',
-                        updateMode: desktopUpdateNotice.updateMode || '',
-                        webBundleHash: desktopUpdateNotice.webBundleHash || '',
-                        latestVersion: desktopUpdateNotice.latestVersion || '',
-                        checksumSha256: desktopUpdateNotice.checksumSha256 || ''
-                      });
-                    } catch (err: any) {
-                      setDesktopUpdateError(err?.message || 'Automatic update failed. Please try again.');
-                      setIsInstallingDesktopUpdate(false);
-                    }
-                  }}
-                  className="px-5 py-2.5 rounded-xl bg-[#008F91] hover:bg-[#007476] text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm disabled:opacity-60 cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>
-                    {isInstallingDesktopUpdate
-                      ? `Installing (${desktopUpdateProgress?.percent ?? 0}%)...`
-                      : desktopUpdateNotice.readyToInstall || desktopUpdateProgress?.phase === 'ready'
-                      ? 'Fast Reinstall & Restart Now'
-                      : desktopUpdateNotice.updateMode === 'EXE_INSTALLER'
-                      ? `Download & Install v${desktopUpdateNotice.latestVersion}`
-                      : 'Update Now'}
-                  </span>
-                </button>
-              </div>
-            </div>
-          </div>
+      {/* Post-Restart Update Confirmation / Auto-Rollback Toast */}
+      {isDesktopElectron && updateConfirmedNotice && (
+        <div
+          className={`fixed bottom-12 right-5 z-[125] px-4 py-3 rounded-2xl shadow-xl border text-xs font-bold flex items-center gap-2.5 animate-in fade-in ${
+            updateConfirmedNotice.rolledBack
+              ? 'bg-amber-900 border-amber-500 text-amber-100'
+              : 'bg-[#003F46] border-[#008F91] text-white'
+          }`}
+        >
+          <span>
+            {updateConfirmedNotice.rolledBack
+              ? `Auto-Rollback Restored Stable v${updateConfirmedNotice.restoredVersion} (SQLite Vault Preserved)`
+              : `PHARMA SEVEN Updated Successfully to v${updateConfirmedNotice.toVersion}!`}
+          </span>
+          <button
+            type="button"
+            onClick={() => setUpdateConfirmedNotice(null)}
+            className="text-white/75 hover:text-white px-1 cursor-pointer"
+          >
+            ✕
+          </button>
         </div>
       )}
 

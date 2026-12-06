@@ -1617,3 +1617,58 @@ model AIFeedback {
   @@index([tenantId, rating, createdAt])
   @@index([messageId])
 }
+
+// -------------------------------------------------------------
+// 17. ENTERPRISE SOFTWARE RELEASES & DESKTOP AUTO-UPDATE TELEMETRY
+// -------------------------------------------------------------
+model AppRelease {
+  id                       String    @id @default(uuid())
+  appName                  String    @default("PHARMA SEVEN")
+  version                  String    @unique
+  channel                  String    @default("STABLE")  // STABLE | BETA
+  status                   String    @default("PUBLISHED")  // DRAFT | PENDING_APPROVAL | PUBLISHED | ROLLED_BACK | ARCHIVED
+  isActiveProduction       Boolean   @default(false)
+  previousSupportedVersion String    @default("1.0.0")
+  minSupportedVersion      String    @default("1.0.0")
+  releaseDate              String
+  title                    String
+  releaseNotesJson         Json?
+  changelog                Json?
+  downloadUrl              String?
+  checksumSha256           String?
+  fileSizeBytes            Int       @default(0)
+  signature                String?
+  signatureAlgorithm       String    @default("Ed25519-SHA256")
+  signerKeyId              String?
+  authenticodeThumbprint   String?
+  mandatory                Boolean   @default(false)
+  isRollbackTarget         Boolean   @default(false)
+  publishedBy              String    @default("admin@codesseven.com")
+  approvedBy               String?
+  approvedAt               DateTime?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  @@index([channel, status, createdAt])
+  @@index([isActiveProduction])
+}
+
+model ClientUpdateTelemetry {
+  id              String   @id @default(uuid())
+  tenantId        String?
+  deviceId        String
+  hostname        String?
+  osVersion       String?
+  fromVersion     String
+  toVersion       String
+  channel         String   @default("STABLE")
+  status          String    // CHECKING | DOWNLOADING | VERIFIED | INSTALLING | INSTALLED | FAILED | ROLLED_BACK | BLOCKED_SIGNATURE | BLOCKED_CHECKSUM
+  progressPercent Int      @default(0)
+  downloadResumed Boolean  @default(false)
+  errorMessage    String?
+  durationMs      Int      @default(0)
+  reportedAt      DateTime @default(now())
+
+  @@index([toVersion, status, reportedAt])
+  @@index([deviceId, reportedAt])
+}

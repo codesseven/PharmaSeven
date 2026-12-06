@@ -666,6 +666,72 @@ export function ensureSqliteDatabaseReady(dbFilePath: string, dataRoot: string):
       }
     }
 
+    if (!applied.has(3)) {
+      db.exec('BEGIN IMMEDIATE;');
+      try {
+        db.exec(`
+          CREATE TABLE IF NOT EXISTS "AppRelease" (
+            "id" TEXT NOT NULL PRIMARY KEY,
+            "appName" TEXT NOT NULL DEFAULT 'PHARMA SEVEN',
+            "version" TEXT NOT NULL UNIQUE,
+            "channel" TEXT NOT NULL DEFAULT 'STABLE',
+            "status" TEXT NOT NULL DEFAULT 'PUBLISHED',
+            "isActiveProduction" BOOLEAN NOT NULL DEFAULT false,
+            "previousSupportedVersion" TEXT NOT NULL DEFAULT '1.0.0',
+            "minSupportedVersion" TEXT NOT NULL DEFAULT '1.0.0',
+            "releaseDate" TEXT NOT NULL,
+            "title" TEXT NOT NULL,
+            "releaseNotesJson" JSONB,
+            "changelog" JSONB,
+            "downloadUrl" TEXT,
+            "checksumSha256" TEXT,
+            "fileSizeBytes" INTEGER NOT NULL DEFAULT 0,
+            "signature" TEXT,
+            "signatureAlgorithm" TEXT NOT NULL DEFAULT 'Ed25519-SHA256',
+            "signerKeyId" TEXT,
+            "authenticodeThumbprint" TEXT,
+            "mandatory" BOOLEAN NOT NULL DEFAULT false,
+            "isRollbackTarget" BOOLEAN NOT NULL DEFAULT false,
+            "publishedBy" TEXT NOT NULL DEFAULT 'admin@codesseven.com',
+            "approvedBy" TEXT,
+            "approvedAt" DATETIME,
+            "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            "updatedAt" DATETIME NOT NULL
+          );
+          CREATE TABLE IF NOT EXISTS "ClientUpdateTelemetry" (
+            "id" TEXT NOT NULL PRIMARY KEY,
+            "tenantId" TEXT,
+            "deviceId" TEXT NOT NULL,
+            "hostname" TEXT,
+            "osVersion" TEXT,
+            "fromVersion" TEXT NOT NULL,
+            "toVersion" TEXT NOT NULL,
+            "channel" TEXT NOT NULL DEFAULT 'STABLE',
+            "status" TEXT NOT NULL,
+            "progressPercent" INTEGER NOT NULL DEFAULT 0,
+            "downloadResumed" BOOLEAN NOT NULL DEFAULT false,
+            "errorMessage" TEXT,
+            "durationMs" INTEGER NOT NULL DEFAULT 0,
+            "reportedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+          CREATE INDEX IF NOT EXISTS "AppRelease_channel_status_createdAt_idx" ON "AppRelease"("channel", "status", "createdAt");
+          CREATE INDEX IF NOT EXISTS "AppRelease_isActiveProduction_idx" ON "AppRelease"("isActiveProduction");
+          CREATE INDEX IF NOT EXISTS "ClientUpdateTelemetry_toVersion_status_reportedAt_idx" ON "ClientUpdateTelemetry"("toVersion", "status", "reportedAt");
+          CREATE INDEX IF NOT EXISTS "ClientUpdateTelemetry_deviceId_reportedAt_idx" ON "ClientUpdateTelemetry"("deviceId", "reportedAt");
+        `);
+        db.prepare('INSERT INTO _pharma_desktop_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(
+          3,
+          'enterprise_releases_and_update_telemetry_v3',
+          new Date().toISOString()
+        );
+        db.exec('COMMIT;');
+        appliedMigrations++;
+      } catch (mig3Err) {
+        db.exec('ROLLBACK;');
+        throw mig3Err;
+      }
+    }
+
     // Crash recovery: mark any interrupted IN_PROGRESS operations safely
     const stuck = db
       .prepare("SELECT COUNT(*) as c FROM desktop_runtime_journal WHERE status = 'IN_PROGRESS'")

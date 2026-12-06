@@ -25,6 +25,7 @@ export const DesktopGovernancePanel: React.FC = () => {
   const [backups, setBackups] = useState<any[]>([]);
   const [queue, setQueue] = useState<any[]>([]);
   const [updateInfo, setUpdateInfo] = useState<any>(null);
+  const [updateHistoryData, setUpdateHistoryData] = useState<any>({ channel: 'STABLE', history: [] });
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [banner, setBanner] = useState<StatusBanner>(null);
@@ -33,16 +34,18 @@ export const DesktopGovernancePanel: React.FC = () => {
     try {
       const tenantCode = getStoredValue('tenant_id') || '';
       if (isElectron) {
-        const [rt, h, b, eq] = await Promise.all([
+        const [rt, h, b, eq, uh] = await Promise.all([
           desktopApi.getRuntimeInfo(),
           desktopApi.getHealth(),
           desktopApi.listBackups(),
-          desktopApi.getSyncQueue ? desktopApi.getSyncQueue(tenantCode) : Promise.resolve([])
+          desktopApi.getSyncQueue ? desktopApi.getSyncQueue(tenantCode) : Promise.resolve([]),
+          desktopApi.getUpdateHistory ? desktopApi.getUpdateHistory() : Promise.resolve({ channel: 'STABLE', history: [] })
         ]);
         setRuntime(rt);
         setHealth(h);
         setBackups(Array.isArray(b) ? b : []);
         setQueue(Array.isArray(eq) ? eq : []);
+        if (uh) setUpdateHistoryData(uh);
       } else {
         const res = await fetch('/api/desktop/health');
         if (res.ok) {
@@ -723,6 +726,92 @@ export const DesktopGovernancePanel: React.FC = () => {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* AUTO-UPDATE CHANNEL, HISTORY & ROLLBACK GOVERNANCE */}
+      {isElectron && (
+        <div className="pt-2 border-t border-slate-100 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="font-bold text-slate-700">
+              Desktop Auto-Update History &amp; Rollback Recovery ({updateHistoryData?.history?.length || 0})
+            </h4>
+            <div className="flex items-center gap-2">
+              <label className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
+                <span>Channel:</span>
+                <select
+                  value={updateHistoryData?.channel || 'STABLE'}
+                  onChange={async (e) => {
+                    const ch = e.target.value;
+                    await desktopApi.setUpdateChannel?.(ch);
+                    await loadAll();
+                    void handleCheckUpdates();
+                  }}
+                  className="px-2 py-1 rounded-lg border border-slate-200 bg-white font-bold text-slate-800 text-[11px]"
+                >
+                  <option value="STABLE">STABLE</option>
+                  <option value="BETA">BETA</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await desktopApi.rollbackLastUpdate?.();
+                  if (!res?.success) {
+                    setBanner({
+                      tone: res?.blockedByActiveTransaction ? 'warning' : 'info',
+                      title: 'Rollback Status',
+                      detail: res?.message || 'No rollback checkpoint needed.'
+                    });
+                  }
+                }}
+                className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg font-bold text-[11px] cursor-pointer"
+              >
+                Rollback Previous Build
+              </button>
+            </div>
+          </div>
+
+          {Array.isArray(updateHistoryData?.history) && updateHistoryData.history.length > 0 && (
+            <div className="border border-slate-200 rounded-xl overflow-x-auto max-h-44">
+              <table className="w-full text-left text-[11px]">
+                <thead className="bg-slate-50 text-slate-500 uppercase font-bold">
+                  <tr>
+                    <th className="px-3 py-1.5">Status</th>
+                    <th className="px-3 py-1.5">Transition</th>
+                    <th className="px-3 py-1.5">Details</th>
+                    <th className="px-3 py-1.5 text-right">Time</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {updateHistoryData.history.slice(0, 15).map((h: any) => (
+                    <tr key={h.id}>
+                      <td className="px-3 py-1.5">
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-bold ${
+                            h.status === 'INSTALLED' || h.status === 'VERIFIED'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : h.status === 'ROLLED_BACK' || String(h.status).startsWith('BLOCKED')
+                                ? 'bg-rose-50 text-rose-700'
+                                : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {h.status}
+                        </span>
+                      </td>
+                      <td className="px-3 py-1.5 font-mono">
+                        v{h.fromVersion} -&gt; v{h.toVersion}
+                      </td>
+                      <td className="px-3 py-1.5 text-slate-600">{h.message}</td>
+                      <td className="px-3 py-1.5 text-right font-mono text-slate-400">
+                        {new Date(h.timestamp).toLocaleString('en-IN')}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </div>

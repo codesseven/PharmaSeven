@@ -16,6 +16,7 @@ import { BranchesModule } from './modules/branches/branches.module';
 import { DistributorModule } from './modules/distributor/distributor.module';
 import { SupportModule } from './modules/support/support.module';
 import { AiModule } from './modules/ai/ai.module';
+import { UpdatesModule } from './modules/updates/updates.module';
 import { RealtimeMutationInterceptor } from './modules/sync/realtime-sync.interceptor';
 
 @Module({
@@ -35,7 +36,8 @@ import { RealtimeMutationInterceptor } from './modules/sync/realtime-sync.interc
     BranchesModule,
     DistributorModule,
     SupportModule,
-    AiModule
+    AiModule,
+    UpdatesModule
   ],
   providers: [
     {

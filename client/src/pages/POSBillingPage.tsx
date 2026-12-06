@@ -144,6 +144,20 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
   const [isProcessing, setIsProcessing] = useState(false);
   const [lastCompletedInvoice, setLastCompletedInvoice] = useState<Invoice | null>(null);
 
+  // Protect active billing transactions from interrupting desktop auto-restarts
+  useEffect(() => {
+    const busy = cart.length > 0 || isProcessing;
+    const reason = isProcessing
+      ? 'POS bill checkout currently processing.'
+      : cart.length > 0
+      ? `${cart.length} item(s) currently active in POS Cart.`
+      : '';
+    window.dispatchEvent(new CustomEvent('pharmaseven:transaction-busy', { detail: { busy, reason } }));
+    return () => {
+      window.dispatchEvent(new CustomEvent('pharmaseven:transaction-busy', { detail: { busy: false, reason: '' } }));
+    };
+  }, [cart.length, isProcessing]);
+
   useEffect(() => {
     if (storeProfile?.defaultPaymentMethod) {
       setPaymentMethod(storeProfile.defaultPaymentMethod);

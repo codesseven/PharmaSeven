@@ -1,0 +1,136 @@
+name: Release Desktop Update to GitHub & Secure Update Server
+
+on:
+  workflow_run:
+    workflows:
+      - 'Build Windows Desktop (.EXE)'
+    types:
+      - completed
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Release channel'
+        required: true
+        default: 'STABLE'
+        type: choice
+        options:
+          - STABLE
+          - BETA
+      mandatory:
+        description: 'Mark update mandatory for connected terminals'
+        required: false
+        default: false
+        type: boolean
+      min_supported_version:
+        description: 'Minimum supported client version'
+        required: false
+        default: '1.0.0'
+      requires_approval:
+        description: 'Stage as PENDING_APPROVAL in Super Admin Portal instead of immediate publish'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  publish-release:
+    name: Publish GitHub Release & Notify Update Server
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: windows-latest
+    environment:
+      name: production
+      url: ${{ vars.CLOUD_API_BASE_URL || 'https://pharmaseven-erp.onrender.com' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Read application version
+        id: meta
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $ver = "$($pkg.version)".Trim()
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+          echo "tag=v$ver" >> $env:GITHUB_OUTPUT
+
+      - name: Build & Sign Desktop Release Artifacts if Dispatched Manually
+        shell: pwsh
+        env:
+          UPDATE_MANIFEST_PRIVATE_KEY: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY }}
+          SIGN_CERT_PFX_BASE64: ${{ secrets.SIGN_CERT_PFX_BASE64 }}
+          SIGN_CERT_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
+          RELEASE_CHANNEL: ${{ inputs.channel || 'STABLE' }}
+          RELEASE_MANDATORY: ${{ inputs.mandatory || false }}
+          MIN_SUPPORTED_VERSION: ${{ inputs.min_supported_version || '1.0.0' }}
+        run: |
+          npm ci
+          npm --prefix backend ci
+          npm --prefix client ci
+          npm --prefix backend run prisma:generate
+          npm run test:ci
+          npm run build:desktop
+          $exe = Get-ChildItem release/PharmaSeven_Setup_v*.exe | Select-Object -First 1
+          if ($env:SIGN_CERT_PFX_BASE64 -and $exe) {
+            $pfxPath = "$env:RUNNER_TEMP\codeseven_sign.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:SIGN_CERT_PFX_BASE64))
+            try {
+              powershell -ExecutionPolicy Bypass -File scripts/sign-windows-exe.ps1 -TargetExe $exe.FullName -PfxPath $pfxPath -PfxPassword $env:SIGN_CERT_PASSWORD
+            } finally {
+              Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+            }
+          }
+          npm run release:manifest
+
+      - name: Publish Release to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: PHARMA SEVEN v${{ steps.meta.outputs.version }}
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            release/PharmaSeven_Setup_v*.exe
+            release/PharmaSeven_Setup_v*.exe.blockmap
+            release/latest.yml
+            release/checksums-sha256.txt
+            release/manifest.signed.json
+
+      - name: Publish Signed Release Manifest to Secure Update Server
+        shell: pwsh
+        env:
+          CLOUD_API_BASE_URL: ${{ vars.CLOUD_API_BASE_URL || 'https://pharmaseven-erp.onrender.com' }}
+          CI_UPDATE_PUBLISH_SECRET: ${{ secrets.CI_UPDATE_PUBLISH_SECRET }}
+          REQUIRES_APPROVAL: ${{ inputs.requires_approval || false }}
+        run: |
+          if (-not $env:CI_UPDATE_PUBLISH_SECRET) {
+            Write-Host "::notice::CI_UPDATE_PUBLISH_SECRET not configured; skipped automated update-server registration (GitHub Releases source still active)."
+            exit 0
+          }
+          $manifestObj = Get-Content release/manifest.signed.json -Raw | ConvertFrom-Json
+          $payload = [PSCustomObject]@{
+            version = $manifestObj.version
+            channel = $manifestObj.channel
+            title = $manifestObj.title
+            releaseDate = $manifestObj.releaseDate
+            minSupportedVersion = $manifestObj.minSupportedVersion
+            previousSupportedVersion = $manifestObj.previousSupportedVersion
+            downloadUrl = $manifestObj.downloadUrl
+            checksumSha256 = $manifestObj.checksumSha256
+            fileSizeBytes = $manifestObj.fileSizeBytes
+            mandatory = [bool]$manifestObj.mandatory
+            requiresApproval = ($env:REQUIRES_APPROVAL -eq 'true')
+            releaseNotes = $manifestObj.releaseNotes
+          } | ConvertTo-Json -Depth 6
+          $uri = "$($env:CLOUD_API_BASE_URL.TrimEnd('/'))/api/updates/ci/publish"
+          Invoke-RestMethod -Uri $uri -Method Post -Headers @{ 'x-ci-publish-secret' = $env:CI_UPDATE_PUBLISH_SECRET } -ContentType 'application/json' -Body $payload
+          Write-Host "Successfully registered v$($manifestObj.version) on Secure Update Server ($uri)"

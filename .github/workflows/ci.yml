@@ -1,0 +1,51 @@
+name: CI Quality, Build & Security Gate
+
+on:
+  push:
+    branches:
+      - main
+      - staging
+      - develop
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-and-test:
+    name: TypeScript, ESLint, Migrations, Build & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies (root, backend, client)
+        run: |
+          npm ci
+          npm --prefix backend ci
+          npm --prefix client ci
+          npm --prefix backend run prisma:generate
+
+      - name: Run TypeScript type checks
+        run: npm run typecheck
+
+      - name: Run ESLint security & code checks
+        run: npm run lint
+
+      - name: Validate Prisma schemas & non-destructive migrations
+        run: npm run migrate:check
+
+      - name: Build Frontend & Backend
+        run: npm run build
+
+      - name: Run Automated CI & Updater Security Test Suite
+        run: npm run test:ci

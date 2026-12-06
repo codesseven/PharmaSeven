@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import * as vm from 'vm';
 
 let masterList: any[] = [];
 
@@ -15,11 +16,11 @@ for (const p of candidates) {
     try {
       const raw = fs.readFileSync(p, 'utf8');
       const jsonStr = raw.replace(/^[\s\S]*?export const initialMasterMedicines =\s*/, '').replace(/;\s*$/, '');
-      masterList = eval(`(${jsonStr})`);
+      masterList = vm.runInNewContext(`(${jsonStr})`, Object.create(null), { timeout: 1500 });
       if (Array.isArray(masterList) && masterList.length > 0) {
         break;
       }
-    } catch (e) {
+    } catch {
       // ignore
     }
   }

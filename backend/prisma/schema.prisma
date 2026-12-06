@@ -1643,3 +1643,58 @@ model AIFeedback {
   @@index([tenantId, rating, createdAt])
   @@index([messageId])
 }
+
+// -------------------------------------------------------------
+// 17. ENTERPRISE SOFTWARE RELEASES & DESKTOP AUTO-UPDATE TELEMETRY
+// -------------------------------------------------------------
+model AppRelease {
+  id                       String    @id @default(uuid()) @db.Uuid
+  appName                  String    @default("PHARMA SEVEN") @db.VarChar(80)
+  version                  String    @unique @db.VarChar(40)
+  channel                  String    @default("STABLE") @db.VarChar(20) // STABLE | BETA
+  status                   String    @default("PUBLISHED") @db.VarChar(30) // DRAFT | PENDING_APPROVAL | PUBLISHED | ROLLED_BACK | ARCHIVED
+  isActiveProduction       Boolean   @default(false)
+  previousSupportedVersion String    @default("1.0.0") @db.VarChar(40)
+  minSupportedVersion      String    @default("1.0.0") @db.VarChar(40)
+  releaseDate              String    @db.VarChar(30)
+  title                    String    @db.VarChar(255)
+  releaseNotesJson         Json?
+  changelog                Json?
+  downloadUrl              String?   @db.Text
+  checksumSha256           String?   @db.VarChar(128)
+  fileSizeBytes            Int       @default(0)
+  signature                String?   @db.Text
+  signatureAlgorithm       String    @default("Ed25519-SHA256") @db.VarChar(40)
+  signerKeyId              String?   @db.VarChar(80)
+  authenticodeThumbprint   String?   @db.VarChar(128)
+  mandatory                Boolean   @default(false)
+  isRollbackTarget         Boolean   @default(false)
+  publishedBy              String    @default("admin@codesseven.com") @db.VarChar(150)
+  approvedBy               String?   @db.VarChar(150)
+  approvedAt               DateTime? @db.Timestamptz
+  createdAt                DateTime  @default(now()) @db.Timestamptz
+  updatedAt                DateTime  @updatedAt @db.Timestamptz
+
+  @@index([channel, status, createdAt])
+  @@index([isActiveProduction])
+}
+
+model ClientUpdateTelemetry {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String?  @db.VarChar(80)
+  deviceId        String   @db.VarChar(120)
+  hostname        String?  @db.VarChar(120)
+  osVersion       String?  @db.VarChar(100)
+  fromVersion     String   @db.VarChar(40)
+  toVersion       String   @db.VarChar(40)
+  channel         String   @default("STABLE") @db.VarChar(20)
+  status          String   @db.VarChar(40) // CHECKING | DOWNLOADING | VERIFIED | INSTALLING | INSTALLED | FAILED | ROLLED_BACK | BLOCKED_SIGNATURE | BLOCKED_CHECKSUM
+  progressPercent Int      @default(0)
+  downloadResumed Boolean  @default(false)
+  errorMessage    String?  @db.Text
+  durationMs      Int      @default(0)
+  reportedAt      DateTime @default(now()) @db.Timestamptz
+
+  @@index([toVersion, status, reportedAt])
+  @@index([deviceId, reportedAt])
+}

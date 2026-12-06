@@ -17,6 +17,7 @@ const {
   inspectPh7BackupFile,
   unpackPh7BackupToSqliteFile
 } = require('./backup-crypto.cjs');
+const updaterEngine = require('./updater.cjs');
 
 function assertLocalSender(evt) {
   const senderUrl = evt?.senderFrame?.url || evt?.sender?.getURL?.() || '';
@@ -44,6 +45,9 @@ let activeExeDownloadTask = null;
 let lastDownloadedExeMeta = null;
 let activeOtaStageTask = null;
 let lastUpdateCheckAt = 0;
+let activeBillingBusyState = { busy: false, reason: '' };
+let lastUpdateConfirmedPayload = null;
+let lastRollbackNotice = null;
 let desktopUpdateState = {
   status: 'idle',
   percent: 0,
@@ -51,14 +55,68 @@ let desktopUpdateState = {
   totalBytes: 0,
   currentVersion: '1.0.0',
   latestVersion: '1.0.0',
+  previousSupportedVersion: '1.0.0',
+  minSupportedVersion: '1.0.0',
+  channel: 'STABLE',
+  releaseDate: '',
   webBundleHash: '',
   title: '',
   features: [],
+  releaseNotes: { features: [], fixes: [], performance: [], security: [] },
+  checksumSha256: '',
+  signature: '',
+  signerKeyId: '',
+  signatureVerified: false,
+  forceUpgradeRequired: false,
+  isRollback: false,
   updateMode: 'NONE',
   mandatory: false,
   readyToApply: false,
+  billingBusy: false,
+  billingBusyReason: '',
   message: ''
 };
+
+function getDesktopDeviceId() {
+  try {
+    const cfg = readConfig();
+    if (cfg.deviceId) return cfg.deviceId;
+    const id = `WIN-${os.hostname()}-${crypto.randomBytes(4).toString('hex')}`;
+    saveConfig({ deviceId: id });
+    return id;
+  } catch {
+    return `WIN-${os.hostname()}`;
+  }
+}
+
+function getUpdateChannel() {
+  try {
+    const cfg = readConfig();
+    return String(cfg.updateChannel || 'STABLE').toUpperCase() === 'BETA' ? 'BETA' : 'STABLE';
+  } catch {
+    return 'STABLE';
+  }
+}
+
+async function reportUpdateTelemetryToCloud(payload) {
+  try {
+    const cloudUrl = getCloudApiBaseUrl();
+    await fetch(`${cloudUrl}/api/updates/windows/telemetry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        deviceId: getDesktopDeviceId(),
+        hostname: os.hostname(),
+        osVersion: `${os.platform()} ${os.release()}`,
+        fromVersion: getEffectiveDesktopVersion(),
+        channel: getUpdateChannel(),
+        ...payload
+      })
+    }).catch(() => {});
+  } catch {
+    // non-fatal background telemetry
+  }
+}
 
 function queryWindowsRegKey(keyPath) {
   return new Promise((resolve) => {
@@ -766,111 +824,108 @@ async function downloadAndCacheExeUpdate({ targetUrl, version, checksumSha256 })
       totalBytes: 0,
       version,
       readyToInstall: false,
-      message: `Auto-downloading PHARMA SEVEN v${version} setup...`
+      message: `Auto-downloading PHARMA SEVEN v${version} setup (resumable)...`
     });
+    emitUpdateState({ status: 'downloading', percent: 4, latestVersion: version, message: `Downloading v${version}...` });
 
-    const res = await fetch(resolvedUrl, { redirect: 'follow' });
-    if (!res.ok) throw new Error(`Failed downloading update package (HTTP ${res.status})`);
-
-    const totalBytes = Number(res.headers.get('content-length') || 0);
     const cacheDir = resolveUpdateCacheDir();
     const partPath = path.join(cacheDir, `PharmaSeven_Setup_v${version}.part`);
     const finalPath = path.join(cacheDir, `PharmaSeven_Setup_v${version}.exe`);
-    const hashObj = crypto.createHash('sha256');
-    const ws = fs.createWriteStream(partPath);
-    let downloadedBytes = 0;
 
     try {
-      if (res.body && typeof res.body.getReader === 'function') {
-        const reader = res.body.getReader();
-        let lastReport = 0;
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value) {
-            const chunk = Buffer.from(value);
-            hashObj.update(chunk);
-            ws.write(chunk);
-            downloadedBytes += chunk.length;
-            const now = Date.now();
-            if (now - lastReport > 140) {
-              lastReport = now;
-              const pct = totalBytes > 0 ? Math.min(92, Math.round(5 + (downloadedBytes / totalBytes) * 87)) : 50;
-              sendUpdateProgress({
-                phase: 'downloading',
-                percent: pct,
-                downloadedBytes,
-                totalBytes,
-                version,
-                readyToInstall: false,
-                message: totalBytes > 0
-                  ? `Auto-downloading v${version} (${(downloadedBytes / (1024 * 1024)).toFixed(1)} / ${(totalBytes / (1024 * 1024)).toFixed(1)} MB)...`
-                  : `Auto-downloading v${version} (${(downloadedBytes / (1024 * 1024)).toFixed(1)} MB)...`
-              });
-            }
-          }
+      const dl = await updaterEngine.resumableDownloadFile({
+        url: resolvedUrl,
+        destPartPath: partPath,
+        finalPath,
+        expectedSha256: String(checksumSha256 || ''),
+        checkPeHeader: true,
+        onProgress: ({ downloadedBytes, totalBytes, percent, resumed }) => {
+          const progMsg = totalBytes > 0
+            ? `${resumed ? 'Resuming' : 'Auto-downloading'} v${version} (${(downloadedBytes / (1024 * 1024)).toFixed(1)} / ${(totalBytes / (1024 * 1024)).toFixed(1)} MB)...`
+            : `${resumed ? 'Resuming' : 'Auto-downloading'} v${version} (${(downloadedBytes / (1024 * 1024)).toFixed(1)} MB)...`;
+          sendUpdateProgress({
+            phase: 'downloading',
+            percent,
+            downloadedBytes,
+            totalBytes,
+            version,
+            resumed,
+            readyToInstall: false,
+            message: progMsg
+          });
+          emitUpdateState({ status: 'downloading', percent, downloadedBytes, totalBytes, message: progMsg });
         }
-      } else {
-        const b = Buffer.from(await res.arrayBuffer());
-        hashObj.update(b);
-        ws.write(b);
-        downloadedBytes = b.length;
-      }
-
-      await new Promise((resolve, reject) => {
-        ws.on('finish', resolve);
-        ws.on('error', reject);
-        ws.end();
       });
 
-      const actualSha = hashObj.digest('hex').toLowerCase();
-      if (downloadedBytes < 1024) {
-        fs.rmSync(partPath, { force: true });
-        return { status: 'fallback_browser', targetUrl: resolvedUrl };
+      const authSig = updaterEngine.verifyWindowsAuthenticode(finalPath, {
+        requireSigned: process.env.PHARMA_REQUIRE_AUTHENTICODE === '1'
+      });
+      if (!authSig.valid) {
+        fs.rmSync(finalPath, { force: true });
+        void reportUpdateTelemetryToCloud({
+          toVersion: version,
+          status: 'BLOCKED_SIGNATURE',
+          errorMessage: authSig.error || 'Authenticode verification failed.'
+        });
+        throw new Error(authSig.error || 'Authenticode signature verification failed.');
       }
-
-      const hdr = Buffer.alloc(2);
-      const fd = fs.openSync(partPath, 'r');
-      fs.readSync(fd, hdr, 0, 2, 0);
-      fs.closeSync(fd);
-      if (hdr[0] !== 0x4d || hdr[1] !== 0x5a) {
-        fs.rmSync(partPath, { force: true });
-        return { status: 'fallback_browser', targetUrl: resolvedUrl };
-      }
-
-      const expectedSha = String(checksumSha256 || '').trim().toLowerCase();
-      if (/^[a-f0-9]{64}$/.test(expectedSha) && actualSha !== expectedSha) {
-        fs.rmSync(partPath, { force: true });
-        throw new Error('CHECKSUM_MISMATCH: Downloaded .exe installer failed SHA-256 verification.');
-      }
-
-      if (fs.existsSync(finalPath)) fs.rmSync(finalPath, { force: true });
-      fs.renameSync(partPath, finalPath);
 
       const meta = {
         version,
         filePath: finalPath,
-        sha256: actualSha,
-        sizeBytes: downloadedBytes,
+        sha256: dl.sha256,
+        sizeBytes: dl.sizeBytes,
+        resumed: dl.resumed,
+        authenticodeStatus: authSig.status,
+        authenticodeThumbprint: authSig.thumbprint || '',
         downloadedAt: new Date().toISOString()
       };
       fs.writeFileSync(path.join(cacheDir, 'exe-ready.json'), JSON.stringify(meta, null, 2), 'utf8');
       lastDownloadedExeMeta = meta;
+      updaterEngine.appendUpdateHistory(resolveDataDir(), {
+        fromVersion: getEffectiveDesktopVersion(),
+        toVersion: version,
+        mode: 'EXE_INSTALLER',
+        status: 'VERIFIED',
+        sha256: dl.sha256,
+        resumed: dl.resumed,
+        message: `Verified EXE installer v${version} (SHA-256 OK, Authenticode: ${authSig.status}).`
+      });
+      void reportUpdateTelemetryToCloud({
+        toVersion: version,
+        status: 'VERIFIED',
+        progressPercent: 100,
+        downloadResumed: dl.resumed
+      });
 
       sendUpdateProgress({
         phase: 'ready',
         percent: 100,
-        downloadedBytes,
-        totalBytes: downloadedBytes,
+        downloadedBytes: dl.sizeBytes,
+        totalBytes: dl.sizeBytes,
         version,
         readyToInstall: true,
-        message: `New PHARMA SEVEN v${version} ready! Click Fast Reinstall Now.`
+        message: `v${version} verified (SHA-256). Ready to install safely!`
       });
-
+      emitUpdateState({
+        status: 'ready',
+        percent: 100,
+        downloadedBytes: dl.sizeBytes,
+        totalBytes: dl.sizeBytes,
+        latestVersion: version,
+        readyToApply: true,
+        updateMode: 'EXE_INSTALLER',
+        message: `v${version} verified & ready`
+      });
       return { status: 'ready', ...meta };
     } catch (err) {
-      try { ws.destroy(); } catch {}
-      try { fs.rmSync(partPath, { force: true }); } catch {}
+      if (err?.code === 'CHECKSUM_MISMATCH') {
+        void reportUpdateTelemetryToCloud({
+          toVersion: version,
+          status: 'BLOCKED_CHECKSUM',
+          errorMessage: err.message
+        });
+      }
       throw err;
     }
   })();
@@ -890,22 +945,85 @@ async function fetchLatestCloudRelease(options = {}) {
   const activeDist = resolveClientDistDir();
   const localWebHash = computeClientDistHash(activeDist);
   const currentEffectiveVer = getEffectiveDesktopVersion();
+  const channel = options.channel || getUpdateChannel();
   try {
     const controller = new AbortController();
     const t = setTimeout(() => controller.abort(), 8000);
-    const res = await fetch(`${cloudUrl}/api/sync/releases/latest`, { signal: controller.signal });
+    let res = await fetch(
+      `${cloudUrl}/api/updates/windows/latest?currentVersion=${encodeURIComponent(currentEffectiveVer)}&channel=${encodeURIComponent(channel)}&arch=x64`,
+      { signal: controller.signal }
+    ).catch(() => null);
+    if (!res || res.status === 404) {
+      res = await fetch(`${cloudUrl}/api/sync/releases/latest`, { signal: controller.signal });
+    }
     clearTimeout(t);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res || !res.ok) throw new Error(`HTTP ${res ? res.status : 'NETWORK_ERROR'}`);
     const data = await res.json();
+
+    let signatureVerified = false;
+    if (data.manifest && data.signature) {
+      const sigResult = updaterEngine.verifyManifestSignature(data, {
+        requireSigned: true
+      });
+      if (!sigResult.valid) {
+        updaterEngine.appendUpdateHistory(resolveDataDir(), {
+          fromVersion: currentEffectiveVer,
+          toVersion: String(data.version || currentEffectiveVer),
+          mode: 'NONE',
+          status: 'BLOCKED_SIGNATURE',
+          message: sigResult.error
+        });
+        void reportUpdateTelemetryToCloud({
+          toVersion: String(data.version || currentEffectiveVer),
+          status: 'BLOCKED_SIGNATURE',
+          errorMessage: sigResult.error
+        });
+        throw new Error(sigResult.error);
+      }
+      signatureVerified = true;
+    }
+
     const latestVersion = String(data.version || APP_VERSION).replace(/^v/i, '');
+    const minSupportedVersion = String(data.minSupportedVersion || '1.0.0').replace(/^v/i, '');
+    const previousSupportedVersion = String(data.previousSupportedVersion || '1.0.0').replace(/^v/i, '');
     const cloudWebHash = String(data.webBundleHash || '').trim();
     const rawDownloadUrl = String(data.downloadUrl || '').trim();
     const resolvedDownloadUrl = rawDownloadUrl ? new URL(rawDownloadUrl, cloudUrl).toString() : '';
 
+    const policy = updaterEngine.validateUpgradePolicy({
+      currentVersion: currentEffectiveVer,
+      manifest: {
+        version: latestVersion,
+        minSupportedVersion,
+        mandatory: Boolean(data.mandatory),
+        isRollback: Boolean(data.isRollback)
+      }
+    });
+    if (!policy.allowed) {
+      return {
+        reachable: true,
+        currentVersion: currentEffectiveVer,
+        latestVersion: currentEffectiveVer,
+        minSupportedVersion,
+        previousSupportedVersion,
+        channel,
+        updateAvailable: false,
+        updateMode: 'NONE',
+        readyToInstall: false,
+        signatureVerified,
+        features: [],
+        releaseNotes: { features: [], fixes: [], performance: [], security: [] },
+        downloadUrl: '',
+        notice: policy.error
+      };
+    }
+
     const otaUpdateAvailable = Boolean(cloudWebHash) && Boolean(localWebHash) && cloudWebHash !== localWebHash;
-    const binaryUpdateAvailable = compareSemver(latestVersion, APP_VERSION) > 0 && Boolean(resolvedDownloadUrl);
-    // Prioritize lightweight in-app OTA sync whenever Cloud webBundleHash changed so every Git push updates cleanly without downloading full .exe setup!
-    const useExeInstaller = Boolean(data.mandatory) && binaryUpdateAvailable && !otaUpdateAvailable;
+    const binaryUpdateAvailable =
+      (compareSemver(latestVersion, APP_VERSION) > 0 || (policy.isRollback && Boolean(resolvedDownloadUrl))) &&
+      Boolean(resolvedDownloadUrl);
+    const useExeInstaller =
+      ((Boolean(policy.mandatory) && binaryUpdateAvailable) || (compareSemver(latestVersion, APP_VERSION) > 0 && binaryUpdateAvailable && !otaUpdateAvailable));
     const updateAvailable = otaUpdateAvailable || useExeInstaller;
     const updateMode = otaUpdateAvailable
       ? 'OTA_CLOUD_BUNDLE'
@@ -913,37 +1031,52 @@ async function fetchLatestCloudRelease(options = {}) {
       ? 'EXE_INSTALLER'
       : 'NONE';
     const updateKey = useExeInstaller ? `exe:${latestVersion}` : `ota:${cloudWebHash}`;
-    const wasDismissed = !options.manual && !data.mandatory && Boolean(dismissedUpdateKey && dismissedUpdateKey === updateKey);
+    const wasDismissed = !options.manual && !policy.mandatory && Boolean(dismissedUpdateKey && dismissedUpdateKey === updateKey);
     const cachedReady = useExeInstaller ? getReadyCachedExeForVersion(latestVersion, data.checksumSha256) : null;
+    const releaseNotes = data.releaseNotes || {
+      features: Array.isArray(data.features) ? data.features : [],
+      fixes: [],
+      performance: [],
+      security: []
+    };
 
     return {
       reachable: true,
       currentVersion: currentEffectiveVer,
       latestVersion,
+      previousSupportedVersion,
+      minSupportedVersion,
+      channel: String(data.channel || channel),
       updateAvailable: updateAvailable && !wasDismissed,
       rawUpdateAvailable: updateAvailable,
       updateMode,
       updateKey,
       readyToInstall: Boolean(cachedReady),
-      releaseSource: data.releaseSource || 'cloud',
+      releaseSource: data.releaseSource || 'secure_update_server',
       fileSizeBytes: Number(data.fileSizeBytes || cachedReady?.sizeBytes || 0),
       localWebHash: localWebHash ? localWebHash.slice(0, 12) : '',
       webBundleHash: cloudWebHash,
       webBundleFileCount: Number(data.webBundleFileCount || 0),
       webBundleTotalBytes: Number(data.webBundleTotalBytes || 0),
       checksumSha256: String(data.checksumSha256 || ''),
+      signature: String(data.signature || ''),
+      signerKeyId: String(data.signerKeyId || ''),
+      signatureVerified,
       releaseDate: data.releaseDate || '',
       title: data.title || `PHARMA SEVEN v${latestVersion} Update`,
+      releaseNotes,
       features: Array.isArray(data.features) && data.features.length > 0
         ? data.features
         : ['Latest pushed features & updates synced cleanly inside PHARMA SEVEN.'],
       downloadUrl: resolvedDownloadUrl,
-      mandatory: Boolean(data.mandatory),
+      mandatory: Boolean(policy.mandatory),
+      forceUpgradeRequired: Boolean(policy.forceUpgradeRequired),
+      isRollback: Boolean(policy.isRollback),
       notice: updateMode === 'OTA_CLOUD_BUNDLE'
-        ? `New update available (${Number(data.webBundleFileCount || 0)} modules) — ready to Restart & Update inside the app.`
+        ? `New update available (v${latestVersion} • ${Number(data.webBundleFileCount || 0)} modules) — ready inside PHARMA SEVEN.`
         : useExeInstaller
-        ? `Mandatory Windows Shell update v${latestVersion} ready.`
-        : `Up to date (v${currentEffectiveVer}${localWebHash ? ` • Build ${localWebHash.slice(0, 8)}` : ''}). Emergency Data Vault is protected.`
+        ? `Windows Desktop update v${latestVersion} ${policy.mandatory ? '(Mandatory) ' : ''}ready.`
+        : `Up to date (v${currentEffectiveVer}${localWebHash ? ` • Build ${localWebHash.slice(0, 8)}` : ''}). Encrypted Data Vault protected.`
     };
   } catch (err) {
     return {
@@ -954,8 +1087,9 @@ async function fetchLatestCloudRelease(options = {}) {
       updateMode: 'NONE',
       readyToInstall: false,
       features: [],
+      releaseNotes: { features: [], fixes: [], performance: [], security: [] },
       downloadUrl: '',
-      notice: 'Unable to reach Cloud release service right now.'
+      notice: err?.message?.includes('SIGNATURE') ? err.message : 'Unable to reach Cloud release service right now.'
     };
   }
 }
@@ -965,6 +1099,15 @@ async function createMainWindow() {
   createWelcomeSplashWindow(icon);
 
   const dataDir = resolveDataDir();
+  const crashGuardResult = updaterEngine.evaluateStartupCrashGuard(dataDir, { maxFailedAttempts: 2 });
+  if (crashGuardResult.rolledBack) {
+    lastRollbackNotice = crashGuardResult;
+    void reportUpdateTelemetryToCloud({
+      toVersion: crashGuardResult.failedVersion || APP_VERSION,
+      status: 'ROLLED_BACK',
+      errorMessage: `Crash-guard automatically rolled back to v${crashGuardResult.restoredVersion}`
+    });
+  }
   vault.init(dataDir, safeStorage);
 
   // Advance timer state immediately on startup so reboots & restarts preserve exact elapsed offline duration
@@ -1082,6 +1225,36 @@ async function createMainWindow() {
   setTimeout(revealMainWindow, 2600);
 
   await mainWindow.loadURL(`http://127.0.0.1:${port}`);
+  const confirmResult = updaterEngine.confirmUpdateHealthy(dataDir);
+  if (confirmResult.confirmed && confirmResult.guard) {
+    lastUpdateConfirmedPayload = {
+      fromVersion: confirmResult.guard.fromVersion,
+      toVersion: confirmResult.guard.toVersion,
+      mode: confirmResult.guard.mode,
+      confirmedAt: new Date().toISOString()
+    };
+    void reportUpdateTelemetryToCloud({
+      fromVersion: confirmResult.guard.fromVersion,
+      toVersion: confirmResult.guard.toVersion,
+      status: 'INSTALLED',
+      progressPercent: 100
+    });
+    setTimeout(() => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('desktop:update-confirmed', lastUpdateConfirmedPayload);
+      }
+    }, 1500);
+  }
+  if (lastRollbackNotice && lastRollbackNotice.rolledBack) {
+    setTimeout(() => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('desktop:update-confirmed', {
+          rolledBack: true,
+          ...lastRollbackNotice
+        });
+      }
+    }, 1500);
+  }
   mainWindow.on('closed', () => { mainWindow = null; });
 
   // Automatic background update auto-download to Desktop UI (startup + focus + reconnect + every 3 mins)
@@ -1462,6 +1635,55 @@ ipcMain.handle('desktop:dismiss-update-notice', async (_evt, updateKey) => {
   return { ok: true };
 });
 
+ipcMain.handle('desktop:set-busy-state', async (evt, payload) => {
+  assertLocalSender(evt);
+  const busy = Boolean(payload?.busy);
+  const reason = String(payload?.reason || '').slice(0, 160);
+  activeBillingBusyState = { busy, reason };
+  emitUpdateState({ billingBusy: busy, billingBusyReason: reason });
+  return { ok: true, ...activeBillingBusyState };
+});
+
+ipcMain.handle('desktop:get-update-history', async () => {
+  return {
+    currentVersion: getEffectiveDesktopVersion(),
+    channel: getUpdateChannel(),
+    lastConfirmed: lastUpdateConfirmedPayload,
+    lastRollback: lastRollbackNotice,
+    history: updaterEngine.readUpdateHistory(resolveDataDir())
+  };
+});
+
+ipcMain.handle('desktop:set-update-channel', async (evt, channelRaw) => {
+  assertLocalSender(evt);
+  const nextChannel = String(channelRaw || 'STABLE').toUpperCase() === 'BETA' ? 'BETA' : 'STABLE';
+  saveConfig({ updateChannel: nextChannel });
+  emitUpdateState({ channel: nextChannel });
+  return { ok: true, channel: nextChannel };
+});
+
+ipcMain.handle('desktop:rollback-last-update', async (evt) => {
+  assertLocalSender(evt);
+  if (activeBillingBusyState.busy) {
+    return {
+      success: false,
+      blockedByActiveTransaction: true,
+      message: activeBillingBusyState.reason || 'Complete or hold active POS billing transaction before rolling back.'
+    };
+  }
+  const res = updaterEngine.evaluateStartupCrashGuard(resolveDataDir(), { forceRollback: true });
+  if (res.rolledBack) {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      await mainWindow.webContents.session.clearCache().catch(() => {});
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.reloadIgnoringCache();
+      }, 250);
+    }
+    return { success: true, ...res };
+  }
+  return { success: false, message: 'No previous OTA rollback checkpoint available on this terminal.' };
+});
+
 async function downloadAndStageOtaBundle(expectedHash, relInfo = {}) {
   const otaRoot = resolveOtaRootDir();
   const readyRoot = path.join(otaRoot, 'ready');
@@ -1637,12 +1859,28 @@ async function downloadAndStageOtaBundle(expectedHash, relInfo = {}) {
 }
 
 async function activateStagedOtaAndRestart() {
+  if (activeBillingBusyState.busy) {
+    emitUpdateState({
+      status: 'ready',
+      readyToApply: true,
+      billingBusy: true,
+      billingBusyReason: activeBillingBusyState.reason || 'Active billing or inventory operation in progress.',
+      message: 'Active POS transaction detected — finish/hold bill before restarting.'
+    });
+    return {
+      success: false,
+      blockedByActiveTransaction: true,
+      message: activeBillingBusyState.reason || 'Active billing or inventory operation is running. Complete or hold your bill before restarting.'
+    };
+  }
+
   const otaRoot = resolveOtaRootDir();
   const readyRoot = path.join(otaRoot, 'ready');
   const readyDist = path.join(readyRoot, 'dist');
   const stagedMetaPath = path.join(readyRoot, 'staged-meta.json');
   const activeDist = path.join(otaRoot, 'dist');
   const prevDist = path.join(otaRoot, 'dist.prev');
+  const previousVer = getEffectiveDesktopVersion();
 
   let stagedMeta = null;
   if (fs.existsSync(stagedMetaPath) && fs.existsSync(path.join(readyDist, 'index.html'))) {
@@ -1651,6 +1889,13 @@ async function activateStagedOtaAndRestart() {
     const rel = await fetchLatestCloudRelease({ manual: true });
     stagedMeta = await downloadAndStageOtaBundle(rel.webBundleHash || '', rel);
   }
+
+  updaterEngine.prepareRollbackCheckpoint(resolveDataDir(), {
+    fromVersion: previousVer,
+    toVersion: stagedMeta.installedVersion || previousVer,
+    mode: 'OTA_CLOUD_BUNDLE',
+    webBundleHash: stagedMeta.webBundleHash || ''
+  });
 
   emitUpdateState({ status: 'restarting', percent: 100, message: 'Applying update & restarting...' });
   sendUpdateProgress({ phase: 'installing', percent: 98, downloadedBytes: stagedMeta.totalSizeBytes || 0, totalBytes: stagedMeta.totalSizeBytes || 0, message: 'Applying update & restarting...' });
@@ -1679,9 +1924,17 @@ async function activateStagedOtaAndRestart() {
       installedVersion: stagedMeta.installedVersion,
       fileCount: stagedMeta.fileCount
     });
+    updaterEngine.confirmUpdateHealthy(resolveDataDir());
   } catch {
     // non-fatal
   }
+
+  void reportUpdateTelemetryToCloud({
+    fromVersion: getEffectiveDesktopVersion(),
+    toVersion: stagedMeta.installedVersion || APP_VERSION,
+    status: 'INSTALLED',
+    progressPercent: 100
+  });
 
   if (mainWindow && !mainWindow.isDestroyed()) {
     await mainWindow.webContents.session.clearCache().catch(() => {});
@@ -1717,6 +1970,13 @@ ipcMain.handle('desktop:apply-ready-update', async (evt) => {
 
 ipcMain.handle('desktop:install-update', async (evt, payload) => {
   assertLocalSender(evt);
+  if (activeBillingBusyState.busy) {
+    return {
+      success: false,
+      blockedByActiveTransaction: true,
+      message: activeBillingBusyState.reason || 'Active billing or inventory operation is running. Complete or hold your bill before installing.'
+    };
+  }
   const reqObj = payload && typeof payload === 'object' ? payload : { downloadUrl: String(payload || '') };
   const cloudUrl = getCloudApiBaseUrl();
   const targetUrlRaw = String(reqObj.downloadUrl || '').trim();
@@ -1764,10 +2024,20 @@ ipcMain.handle('desktop:install-update', async (evt, payload) => {
       message: 'Backing up Emergency Data Vault & preparing silent fast reinstall...'
     });
 
-    // Create pre-update encrypted vault backup before overwriting EXE
+    // Create pre-update encrypted vault backup + rollback guard before overwriting EXE
     try {
       const backupDir = path.join(resolveDataDir(), 'backups');
       createAtomicVaultBackup(backupDir, 'PRE_UPDATE');
+      updaterEngine.prepareRollbackCheckpoint(resolveDataDir(), {
+        fromVersion: getEffectiveDesktopVersion(),
+        toVersion: targetVersion,
+        mode: 'EXE_INSTALLER'
+      });
+      void reportUpdateTelemetryToCloud({
+        toVersion: targetVersion,
+        status: 'INSTALLING',
+        progressPercent: 99
+      });
     } catch {
       // Do not block update if vault hasn't initialized bills yet
     }

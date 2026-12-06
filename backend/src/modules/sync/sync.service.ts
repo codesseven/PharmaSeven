@@ -1110,7 +1110,11 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
       releaseSource: 'cloud_package'
     };
 
-    const [latestAuditRes, ghRelRes] = await Promise.allSettled([
+    const [latestReleaseRes, latestAuditRes, ghRelRes] = await Promise.allSettled([
+      this.prisma.appRelease.findFirst({
+        where: { channel: 'STABLE', status: 'PUBLISHED', isActiveProduction: true },
+        orderBy: [{ approvedAt: 'desc' }, { createdAt: 'desc' }]
+      }),
       this.prisma.auditLog.findFirst({
         where: { action: 'PLATFORM_RELEASE_PUBLISHED' },
         orderBy: { createdAt: 'desc' }
@@ -1118,11 +1122,33 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
       this.fetchGithubLatestReleaseCached()
     ]);
 
+    if (latestReleaseRes.status === 'fulfilled' && latestReleaseRes.value) {
+      const r = latestReleaseRes.value;
+      if (this.compareSemver(r.version, best.version) >= 0 || r.isRollbackTarget) {
+        best = {
+          success: true,
+          version: r.version,
+          releaseDate: r.releaseDate,
+          title: r.title,
+          features: Array.isArray(r.changelog) && r.changelog.length > 0 ? r.changelog : best.features,
+          downloadUrl: r.downloadUrl || best.downloadUrl,
+          checksumSha256: r.checksumSha256 || best.checksumSha256,
+          fileSizeBytes: Number(r.fileSizeBytes || best.fileSizeBytes || 0),
+          mandatory: Boolean(r.mandatory),
+          minSupportedVersion: r.minSupportedVersion || '1.0.0',
+          isRollback: Boolean(r.isRollbackTarget),
+          signature: r.signature || '',
+          signerKeyId: r.signerKeyId || '',
+          releaseSource: 'app_release_db'
+        };
+      }
+    }
+
     if (latestAuditRes.status === 'fulfilled' && latestAuditRes.value?.details && typeof latestAuditRes.value.details === 'object') {
       const a = latestAuditRes.value;
       const d: any = a.details;
       const dbVer = String(d.version || '1.0.0').replace(/^v/i, '');
-      if (this.compareSemver(dbVer, best.version) >= 0) {
+      if (this.compareSemver(dbVer, best.version) > 0) {
         best = {
           success: true,
           version: dbVer,

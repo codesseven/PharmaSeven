@@ -20,6 +20,15 @@ contextBridge.exposeInMainWorld('pharmaDesktop', {
   applyReadyUpdate: () => ipcRenderer.invoke('desktop:apply-ready-update'),
   installUpdate: (updatePayload) => ipcRenderer.invoke('desktop:install-update', updatePayload),
   dismissUpdateNotice: (updateKey) => ipcRenderer.invoke('desktop:dismiss-update-notice', updateKey),
+  setBillingBusyState: (busy, reason) => ipcRenderer.invoke('desktop:set-busy-state', { busy: Boolean(busy), reason: reason || '' }),
+  getUpdateHistory: () => ipcRenderer.invoke('desktop:get-update-history'),
+  setUpdateChannel: (channel) => ipcRenderer.invoke('desktop:set-update-channel', channel),
+  rollbackLastUpdate: () => ipcRenderer.invoke('desktop:rollback-last-update'),
+  onUpdateConfirmed: (callback) => {
+    const handler = (_event, info) => callback(info);
+    ipcRenderer.on('desktop:update-confirmed', handler);
+    return () => ipcRenderer.removeListener('desktop:update-confirmed', handler);
+  },
   onUpdateAvailable: (callback) => {
     const handler = (_event, info) => callback(info);
     ipcRenderer.on('desktop:update-available', handler);

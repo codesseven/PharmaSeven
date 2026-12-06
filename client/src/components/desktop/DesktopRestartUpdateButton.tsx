@@ -98,7 +98,11 @@ export const DesktopRestartUpdateButton: React.FC = () => {
     if (!desktopApi?.applyReadyUpdate) return;
     setClicking(true);
     try {
-      await desktopApi.applyReadyUpdate();
+      const res = await desktopApi.applyReadyUpdate();
+      if (res?.blockedByActiveTransaction) {
+        setClicking(false);
+        alert(res.message || 'Active POS transaction running — complete or hold your bill before restarting to update.');
+      }
     } catch {
       setClicking(false);
     }

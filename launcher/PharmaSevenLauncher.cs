@@ -53,7 +53,10 @@ namespace PharmaSeven
             // 4. Create System Tray Icon
             SetupSystemTray(baseDir);
 
-            // 5. Run message loop
+            // 5. Check Secure Update Server asynchronously in background
+            ThreadPool.QueueUserWorkItem(_ => CheckForLauncherUpdates(false));
+
+            // 6. Run message loop
             Application.Run();
 
             // Cleanup on exit
@@ -196,7 +199,8 @@ namespace PharmaSeven
                     Process.Start("explorer.exe", "\"" + dataFolder + "\"");
                 }
             });
-            contextMenu.Items.Add("🔄 Restart Local Server", null, (s, e) => {
+            contextMenu.Items.Add("🔄 Check for Updates", null, (s, e) => ThreadPool.QueueUserWorkItem(_ => CheckForLauncherUpdates(true)));
+            contextMenu.Items.Add("🔁 Restart Local Server", null, (s, e) => {
                 try
                 {
                     if (serverProcess != null && !serverProcess.HasExited)
@@ -244,6 +248,65 @@ namespace PharmaSeven
                 }
             }
             catch { }
+        }
+
+        private static string ExtractJsonStringField(string json, string field)
+        {
+            if (string.IsNullOrEmpty(json)) return "";
+            string key = "\"" + field + "\":\"";
+            int idx = json.IndexOf(key, StringComparison.OrdinalIgnoreCase);
+            if (idx < 0) return "";
+            int start = idx + key.Length;
+            int end = json.IndexOf("\"", start, StringComparison.Ordinal);
+            return end > start ? json.Substring(start, end - start) : "";
+        }
+
+        private static void CheckForLauncherUpdates(bool interactive)
+        {
+            try
+            {
+                string checkUrl = AppUrl + "/api/updates/windows/latest?currentVersion=1.0.0&channel=STABLE";
+                var req = (HttpWebRequest)WebRequest.Create(checkUrl);
+                req.Timeout = 4000;
+                req.Method = "GET";
+                using (var res = (HttpWebResponse)req.GetResponse())
+                using (var reader = new StreamReader(res.GetResponseStream()))
+                {
+                    string body = reader.ReadToEnd();
+                    bool updateAvailable = body.IndexOf("\"updateAvailable\":true", StringComparison.OrdinalIgnoreCase) >= 0;
+                    string latestVersion = ExtractJsonStringField(body, "latestVersion");
+                    if (updateAvailable && trayIcon != null)
+                    {
+                        trayIcon.ShowBalloonTip(
+                            5000,
+                            "PHARMA SEVEN Update Available (v" + latestVersion + ")",
+                            "Click inside PHARMA SEVEN Desktop to securely verify & install update v" + latestVersion + ".",
+                            ToolTipIcon.Info
+                        );
+                    }
+                    else if (interactive)
+                    {
+                        MessageBox.Show(
+                            "PHARMA SEVEN is up to date (Checked: " + checkUrl + ").",
+                            "PHARMA SEVEN Update Status",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Information
+                        );
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (interactive)
+                {
+                    MessageBox.Show(
+                        "Unable to reach update server right now:\n" + ex.Message,
+                        "PHARMA SEVEN Update Check",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning
+                    );
+                }
+            }
         }
     }
 }

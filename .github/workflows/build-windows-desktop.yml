@@ -1,0 +1,106 @@
+name: Build Windows Desktop (.EXE)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'package.json'
+      - 'electron/**'
+      - 'electron-builder.yml'
+      - 'installer/**'
+      - 'launcher/**'
+      - 'client/src/**'
+      - 'backend/src/**'
+      - 'scripts/sign-windows-exe.ps1'
+      - '.github/workflows/build-windows-desktop.yml'
+  tags:
+    - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-installer:
+    name: Test, Build & Sign Windows Desktop Setup (.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies (root, client, backend)
+        shell: pwsh
+        run: |
+          npm ci
+          npm --prefix backend ci
+          npm --prefix client ci
+          npm --prefix backend run prisma:generate
+
+      - name: Run TypeScript, ESLint, Migration Guard & Updater Tests
+        shell: pwsh
+        run: |
+          npm run typecheck
+          npm run lint
+          npm run migrate:check
+          npm run test:ci
+
+      - name: Read application version
+        id: meta
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $ver = "$($pkg.version)".Trim()
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+          echo "tag=v$ver" >> $env:GITHUB_OUTPUT
+
+      - name: Build Client, Backend & Windows NSIS Installer
+        shell: pwsh
+        run: |
+          npm run build:desktop
+
+      - name: Code Sign Windows Installer (If Certificate Configured)
+        shell: pwsh
+        env:
+          SIGN_CERT_PFX_BASE64: ${{ secrets.SIGN_CERT_PFX_BASE64 }}
+          SIGN_CERT_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
+        run: |
+          $exe = Get-ChildItem release/PharmaSeven_Setup_v*.exe | Select-Object -First 1
+          if (-not $exe) { throw "No setup exe found in release/" }
+          if ($env:SIGN_CERT_PFX_BASE64) {
+            $pfxPath = "$env:RUNNER_TEMP\codeseven_sign.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:SIGN_CERT_PFX_BASE64))
+            try {
+              powershell -ExecutionPolicy Bypass -File scripts/sign-windows-exe.ps1 -TargetExe $exe.FullName -PfxPath $pfxPath -PfxPassword $env:SIGN_CERT_PASSWORD
+            } finally {
+              Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+            }
+          } else {
+            Write-Host "::notice::SIGN_CERT_PFX_BASE64 secret not set; skipping Authenticode step (SHA-256 + Ed25519 manifest signing active)."
+          }
+
+      - name: Generate SHA-256 Checksum & Signed Update Manifest
+        shell: pwsh
+        env:
+          UPDATE_MANIFEST_PRIVATE_KEY: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY }}
+          PHARMA_GITHUB_REPO: ${{ github.repository }}
+        run: |
+          npm run release:manifest
+
+      - name: Upload Versioned Windows Desktop Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pharmaseven-windows-v${{ steps.meta.outputs.version }}
+          path: |
+            release/PharmaSeven_Setup_v*.exe
+            release/PharmaSeven_Setup_v*.exe.blockmap
+            release/latest.yml
+            release/checksums-sha256.txt
+            release/manifest.signed.json
+          retention-days: 30

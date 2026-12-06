@@ -3,6 +3,7 @@
 // Dedicated and isolated from regular Pharmacy ERP operations
 
 import React, { useState, useEffect } from 'react';
+import { SuperAdminReleasesTab } from './SuperAdminReleasesTab';
 import {
   ShieldCheck,
   Building2,
@@ -555,11 +556,6 @@ export const SuperAdminPortal: React.FC = () => {
   const [infrastructureMetrics, setInfrastructureMetrics] = useState<any>(null);
   const [integrationsList, setIntegrationsList] = useState<any[]>([]);
   const [softwareReleases, setSoftwareReleases] = useState<any[]>([]);
-  const [relVersion, setRelVersion] = useState('1.0.1');
-  const [relTitle, setRelTitle] = useState('');
-  const [relFeatures, setRelFeatures] = useState('');
-  const [relDownloadUrl, setRelDownloadUrl] = useState('');
-  const [relPublishing, setRelPublishing] = useState(false);
   const [gstReportsData, setGstReportsData] = useState<any>(null);
   const [complianceSubTab, setComplianceSubTab] = useState<'registers' | 'expiries'>('registers');
   const [forceSyncingTenantId, setForceSyncingTenantId] = useState<string | null>(null);
@@ -6142,195 +6138,20 @@ export const SuperAdminPortal: React.FC = () => {
         {/* TAB 20: SOFTWARE RELEASE MANAGEMENT                                 */}
         {/* ==================================================================== */}
         {activeTab === 'releases' && (
-          <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-xl lg:text-2xl font-black text-[#003F46]">Software Release Management</h2>
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-100 text-teal-800 border border-teal-300">
-                    Release {softwareReleases[0]?.version || 'v1.0.0'} ({softwareReleases[0]?.channel || 'STABLE'})
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 mt-1">
-                  Distribution channel management for Windows desktop POS client and live Cloud auto-update manifests.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                {softwareReleases[0]?.downloads?.windows ? (
-                  <a
-                    href={softwareReleases[0].downloads.windows}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="px-4 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-sm transition-all"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>Download Desktop Installer (.exe)</span>
-                  </a>
-                ) : (
-                  <span className="px-3 py-1.5 bg-teal-50 text-[#003F46] border border-teal-200 text-xs font-bold rounded-xl">
-                    Installer Secret Key: PHARMA7-SECRET-2026
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Current Release Banner */}
-            <div className="bg-linear-to-r from-[#003F46] to-[#005A64] text-white p-6 rounded-3xl shadow-lg relative overflow-hidden">
-              <div className="relative z-10 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 bg-emerald-400 text-slate-900 rounded-full text-[10px] font-black uppercase tracking-wider">
-                      CURRENT PRODUCTION RELEASE
-                    </span>
-                    <span className="text-xs text-teal-200 font-mono">
-                      Released {softwareReleases[0]?.releaseDate || '2026-12-04'}
-                    </span>
-                  </div>
-                  <img
-                    src="/pharmaseven-logo-white-transparent.png"
-                    alt="PharmaSeven"
-                    className="h-6 w-auto object-contain opacity-95"
-                  />
-                </div>
-                <h3 className="text-2xl font-black">
-                  PHARMA SEVEN Enterprise {softwareReleases[0]?.version || 'v1.0.0'}
-                </h3>
-                <p className="text-xs text-teal-100 max-w-2xl leading-relaxed">
-                  {softwareReleases[0]?.title ||
-                    'Cloud-First Pharmacy ERP with Official Welcome Branding, Secret Key Setup Guard, Live Auto-Update System, and 24-Hour Encrypted Emergency Desktop POS.'}
-                </p>
-                <div className="pt-1 flex flex-wrap items-center gap-4 text-xs font-mono text-teal-200">
-                  <span>Checksum: {softwareReleases[0]?.downloads?.checksumSha256 || 'VERIFIED_CLOUD_RELEASE'}</span>
-                  <span>•</span>
-                  <span>Package Size: {softwareReleases[0]?.downloads?.fileSizeMB || 118.9} MB</span>
-                  <span>•</span>
-                  <span>Target: Windows 10/11 (x64) + Cloud Web + iOS</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Publish New Update to Connected EXEs */}
-            <div className="bg-white p-5 rounded-2xl border border-teal-200 shadow-xs space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="font-extrabold text-sm text-[#003F46]">Publish New Desktop Update &amp; Features</h3>
-                  <p className="text-[11px] text-slate-500">
-                    All connected Desktop EXEs will automatically see &ldquo;New Update Available&rdquo; with these features.
-                  </p>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-                <input
-                  type="text"
-                  value={relVersion}
-                  onChange={(e) => setRelVersion(e.target.value)}
-                  placeholder="Version (e.g. 1.0.1)"
-                  className="px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#008F91]"
-                />
-                <input
-                  type="text"
-                  value={relTitle}
-                  onChange={(e) => setRelTitle(e.target.value)}
-                  placeholder="Update Title (e.g. Fast POS & GST Update)"
-                  className="px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#008F91]"
-                />
-                <input
-                  type="text"
-                  value={relDownloadUrl}
-                  onChange={(e) => setRelDownloadUrl(e.target.value)}
-                  placeholder="Optional .exe Download URL (or leave blank)"
-                  className="px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:border-[#008F91]"
-                />
-              </div>
-              <textarea
-                rows={2}
-                value={relFeatures}
-                onChange={(e) => setRelFeatures(e.target.value)}
-                placeholder="New Features (one per line)..."
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-[#008F91]"
-              />
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  disabled={relPublishing}
-                  onClick={async () => {
-                    if (!relVersion.trim()) return;
-                    setRelPublishing(true);
-                    try {
-                      const res = await fetchWithAuth('/api/super-admin/releases', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                          version: relVersion.trim(),
-                          title: relTitle.trim() || `PHARMA SEVEN v${relVersion.trim()} Update`,
-                          features: relFeatures,
-                          downloadUrl: relDownloadUrl.trim()
-                        })
-                      });
-                      const data = await res.json();
-                      if (!res.ok) throw new Error(data?.message || 'Publish failed');
-                      setRelTitle('');
-                      setRelFeatures('');
-                      const listRes = await fetchWithAuth('/api/super-admin/releases');
-                      if (listRes.ok) {
-                        const listJson = await listRes.json();
-                        setSoftwareReleases(listJson.releases || []);
-                      }
-                      alert(data.message || 'Published live to Desktop terminals!');
-                    } catch (err: any) {
-                      alert(err?.message || 'Failed to publish update');
-                    } finally {
-                      setRelPublishing(false);
-                    }
-                  }}
-                  className="px-4 py-2 rounded-xl bg-[#008F91] hover:bg-[#007476] text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
-                >
-                  {relPublishing ? 'Publishing...' : 'Push Update Live to EXEs'}
-                </button>
-              </div>
-            </div>
-
-            {/* Releases History */}
-            <div className="space-y-4">
-              <h3 className="font-bold text-sm text-slate-800">Release Changelog & Rollout History</h3>
-              {softwareReleases.map((rel: any) => (
-                <div key={rel.id || rel.version} className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="font-black text-sm text-slate-900">{rel.version}</span>
-                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-bold ${
-                        rel.channel === 'STABLE' ? 'bg-emerald-100 text-emerald-800' : 'bg-purple-100 text-purple-800'
-                      }`}>
-                        {rel.channel}
-                      </span>
-                      {rel.isCurrent && (
-                        <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-teal-100 text-teal-800">
-                          Active Production
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-slate-400 font-medium">Released: {rel.releaseDate}</span>
-                      {rel.id && (
-                        <AdvRowActions
-                          compact
-                          onEdit={() => openAdvEdit('release', rel)}
-                          onDelete={() => openAdvDelete('release', rel.id, `${rel.version} (${rel.title})`)}
-                        />
-                      )}
-                    </div>
-                  </div>
-                  <h4 className="text-xs font-bold text-teal-800">{rel.title}</h4>
-                  <ul className="space-y-1 text-xs text-slate-600 list-disc list-inside">
-                    {(rel.changelog || []).map((c: string, idx: number) => (
-                      <li key={idx}>{c}</li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          </div>
+          <SuperAdminReleasesTab
+            fetchWithAuth={fetchWithAuth}
+            legacyReleases={softwareReleases}
+            onRefreshLegacy={async () => {
+              const listRes = await fetchWithAuth('/api/super-admin/releases');
+              if (listRes.ok) {
+                const listJson = await listRes.json();
+                setSoftwareReleases(listJson.releases || []);
+              }
+            }}
+            AdvRowActionsComponent={AdvRowActions}
+            openAdvEdit={openAdvEdit}
+            openAdvDelete={openAdvDelete}
+          />
         )}
 
         {activeTab === 'accountsGst' && (

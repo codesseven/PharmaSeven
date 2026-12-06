@@ -399,7 +399,7 @@ export const CustomersPage: React.FC = () => {
                       <AlertCircle className="w-4 h-4 text-amber-600" />
                     </div>
                     <div className="text-xl font-black text-amber-700 mt-1">
-                      ₹{(customerHistory?.stats.outstandingBalance ?? Number(selectedCustomer.outstandingBalance) ?? 0).toFixed(2)}
+                      ₹{Number(customerHistory?.stats.outstandingBalance ?? selectedCustomer.outstandingBalance ?? 0).toFixed(2)}
                     </div>
                     <span className="text-[10px] text-amber-600 font-medium">Pending credit</span>
                   </div>
