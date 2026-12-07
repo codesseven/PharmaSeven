@@ -293,8 +293,12 @@ const MainApp: React.FC = () => {
   // Global Invoices Store initialized with live backend data
   const [invoices, setInvoices] = useState<Invoice[]>([]);
 
-  // Load real store invoices from server whenever tenant changes
+  // Load real store invoices from server whenever authenticated tenant changes
   const refreshGlobalInvoices = () => {
+    if (!isAuthenticated) {
+      setInvoices([]);
+      return;
+    }
     fetch('/api/invoices')
       .then(res => res.ok ? res.json() : [])
       .then(data => {
@@ -307,7 +311,7 @@ const MainApp: React.FC = () => {
 
   useEffect(() => {
     refreshGlobalInvoices();
-  }, [tenantId]);
+  }, [tenantId, isAuthenticated]);
 
   useRealtimeRefresh(['invoices', 'pos', 'sales', 'accounts', 'sync'], refreshGlobalInvoices);
 

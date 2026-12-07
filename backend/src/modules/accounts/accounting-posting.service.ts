@@ -83,6 +83,7 @@ export class AccountingPostingService {
   private initializedTenants = new Set<string>();
   private initPromises = new Map<string, Promise<void>>();
   private backfilledTenants = new Set<string>();
+  private backfillPromises = new Map<string, Promise<number>>();
 
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
@@ -334,46 +335,56 @@ export class AccountingPostingService {
     const prefix = prefixMap[input.voucherType] || 'VCH';
     const voucherNumber = `${prefix}/${fy.slice(3, 8)}/${Date.now().toString().slice(-5)}${Math.floor(Math.random() * 90 + 10)}`;
 
-    return this.prisma.$transaction(async (tx) => {
-      const voucher = await tx.accountingVoucher.create({
-        data: {
-          tenantId,
-          voucherNumber,
-          voucherType: input.voucherType,
-          voucherDate: validDate,
-          financialYear: fy,
-          branchId: input.branchId || null,
-          costCentre: input.costCentre || null,
-          narration: input.narration,
-          referenceType: input.referenceType || 'MANUAL',
-          referenceId: input.referenceId || null,
-          sourceKey: input.sourceKey || null,
-          totalDebit,
-          totalCredit,
-          status: 'POSTED',
-          tdsAmount: Number(input.tdsAmount) || 0,
-          tdsSection: input.tdsSection || null,
-          createdBy: input.createdBy || 'System Auto-Post',
-          approvedBy: input.createdBy || 'System Auto-Post',
-          entries: {
-            create: resolvedLines.map((l) => ({
-              tenantId,
-              accountId: l.resolvedAccountId,
-              entryDate: validDate,
-              financialYear: fy,
-              branchId: input.branchId || null,
-              debitAmount: l.debit,
-              creditAmount: l.credit,
-              partyName: l.partyName || null,
-              narration: l.narration || input.narration
-            }))
-          }
-        },
-        include: { entries: true }
-      });
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const voucher = await tx.accountingVoucher.create({
+          data: {
+            tenantId,
+            voucherNumber,
+            voucherType: input.voucherType,
+            voucherDate: validDate,
+            financialYear: fy,
+            branchId: input.branchId || null,
+            costCentre: input.costCentre || null,
+            narration: input.narration,
+            referenceType: input.referenceType || 'MANUAL',
+            referenceId: input.referenceId || null,
+            sourceKey: input.sourceKey || null,
+            totalDebit,
+            totalCredit,
+            status: 'POSTED',
+            tdsAmount: Number(input.tdsAmount) || 0,
+            tdsSection: input.tdsSection || null,
+            createdBy: input.createdBy || 'System Auto-Post',
+            approvedBy: input.createdBy || 'System Auto-Post',
+            entries: {
+              create: resolvedLines.map((l) => ({
+                tenantId,
+                accountId: l.resolvedAccountId,
+                entryDate: validDate,
+                financialYear: fy,
+                branchId: input.branchId || null,
+                debitAmount: l.debit,
+                creditAmount: l.credit,
+                partyName: l.partyName || null,
+                narration: l.narration || input.narration
+              }))
+            }
+          },
+          include: { entries: true }
+        });
 
-      return voucher;
-    });
+        return voucher;
+      });
+    } catch (err: any) {
+      if (err?.code === 'P2002' && input.sourceKey) {
+        return this.prisma.accountingVoucher.findFirst({
+          where: { tenantId, sourceKey: input.sourceKey },
+          include: { entries: true }
+        });
+      }
+      throw err;
+    }
   }
 
   private resolveSettlementCode(paymentMethod?: string): string {
@@ -594,6 +605,17 @@ export class AccountingPostingService {
 
   async syncHistoricalTransactions(tenantId: string, force = false): Promise<number> {
     if (!force && this.backfilledTenants.has(tenantId)) return 0;
+    const inFlight = this.backfillPromises.get(tenantId);
+    if (inFlight) return inFlight;
+
+    const runPromise = this._runSyncHistoricalTransactions(tenantId).finally(() => {
+      this.backfillPromises.delete(tenantId);
+    });
+    this.backfillPromises.set(tenantId, runPromise);
+    return runPromise;
+  }
+
+  private async _runSyncHistoricalTransactions(tenantId: string): Promise<number> {
     await this.ensureInitialized(tenantId);
 
     let postedCount = 0;
@@ -611,7 +633,7 @@ export class AccountingPostingService {
 
     for (const inv of invoices) {
       const existing = await this.prisma.accountingVoucher.findFirst({
-        where: { tenantId, sourceKey: `INVOICE:${inv.id}` }
+        where: { tenantId, sourceKey: { in: [`INVOICE:${inv.id}`, `B2B_ORDER:${inv.id}`] } }
       });
       if (!existing) {
         await this.postSalesInvoice(tenantId, inv, inv.customer?.name || 'Walk-in Customer', false);

@@ -657,7 +657,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
         {/* 2. UNIVERSAL 10-CATEGORY SWITCHER                            */}
         {/* ------------------------------------------------------------- */}
         <div className="pt-2 border-t border-slate-100">
-          <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-thin">
+          <div className="flex flex-wrap items-center gap-2">
             {categories.map(cat => {
               const Icon = cat.icon;
               const isActive = activeCategory === cat.id;
@@ -693,7 +693,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
         {/* ------------------------------------------------------------- */}
         <div className="pt-3 border-t border-slate-100 flex flex-col md:flex-row items-center justify-between gap-3 flex-wrap">
           {/* Quick Date Range Filters */}
-          <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0">
+          <div className="flex flex-wrap items-center gap-1.5 w-full md:w-auto">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1 mr-1">
               <Calendar className="w-3.5 h-3.5" /> Date:
             </span>
@@ -781,7 +781,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
       {/* ============================================================= */}
       {activeCategory === 'wholesaler-b2b' && (
         <div className="space-y-4">
-          <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
             {[
               { id: 'fleet-dispatch', label: 'Fleet & Logistics Manifest' },
               { id: 'b2b-sales', label: 'B2B Sales Register' },
@@ -1100,7 +1100,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
       {/* ============================================================= */}
       {activeCategory === 'ca-audit' && (
         <div className="space-y-4">
-          <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
             {[
               { id: 'trading-account', label: 'Trading Account' },
               { id: 'profit-loss', label: 'Profit & Loss Statement' },
@@ -1291,7 +1291,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
       {/* ============================================================= */}
       {activeCategory === 'drug-registers' && (
         <div className="space-y-4">
-          <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
             {[
               { id: 'schedule-h1', label: 'Schedule H & H1 Register' },
               { id: 'schedule-x', label: 'Schedule X & NDPS Register' },
@@ -1469,7 +1469,7 @@ export const ReportsAnalyticsPage: React.FC = () => {
       {/* ============================================================= */}
       {activeCategory === 'inventory-audit' && (
         <div className="space-y-4">
-          <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
             {[
               { id: 'stock-valuation', label: 'Depot Stock Valuation' },
               { id: 'physical-audit', label: 'Physical Verification Sheet' },

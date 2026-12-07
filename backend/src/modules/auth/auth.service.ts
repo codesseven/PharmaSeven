@@ -189,6 +189,88 @@ export class AuthService {
           });
         }
       }
+
+      const existingWhCount = await this.prisma.warehouse.count({ where: { tenantId: wTenant.id } });
+      if (existingWhCount === 0) {
+        await this.prisma.warehouse.createMany({
+          data: [
+            {
+              tenantId: wTenant.id,
+              warehouseCode: 'WH-01',
+              name: 'Central Cold-Chain Depot (Pune)',
+              address: 'Plot 45, Market Yard Logistics Park, Gultekdi',
+              city: 'Pune',
+              state: 'Maharashtra',
+              pincode: '411037',
+              capacitySqFt: 12500,
+              managerName: 'Suresh Kulkarni',
+              managerPhone: '+91 98220 44110',
+              isMain: true,
+              isActive: true
+            },
+            {
+              tenantId: wTenant.id,
+              warehouseCode: 'WH-02',
+              name: 'Pimpri-Chinchwad Regional Hub',
+              address: 'MIDC Sector 7, Bhosari Depot Complex',
+              city: 'Pimpri-Chinchwad',
+              state: 'Maharashtra',
+              pincode: '411026',
+              capacitySqFt: 8000,
+              managerName: 'Prakash Deshmukh',
+              managerPhone: '+91 98220 44225',
+              isMain: false,
+              isActive: true
+            }
+          ]
+        });
+      }
+
+      const existingSmCount = await this.prisma.salesman.count({ where: { tenantId: wTenant.id } });
+      if (existingSmCount === 0) {
+        await this.prisma.salesman.createMany({
+          data: [
+            {
+              tenantId: wTenant.id,
+              name: 'Rajesh Shinde',
+              phone: '+91 98230 11201',
+              routeArea: 'Pune City & Kothrud Beat',
+              targetMonthlySales: 650000,
+              commissionPercent: 2.5,
+              isActive: true
+            },
+            {
+              tenantId: wTenant.id,
+              name: 'Amol Jadhav',
+              phone: '+91 98230 11202',
+              routeArea: 'PCMC, Chakan & Taluka Route',
+              targetMonthlySales: 520000,
+              commissionPercent: 2.25,
+              isActive: true
+            }
+          ]
+        });
+      }
+
+      const retailTenant = await this.prisma.tenant.findFirst({ where: { tenantCode: 'TNT-RETAIL-001' } });
+      if (retailTenant) {
+        const existingConnCount = await this.prisma.b2BConnection.count({
+          where: { distributorTenantId: wTenant.id, retailerTenantId: retailTenant.id }
+        });
+        if (existingConnCount === 0) {
+          await this.prisma.b2BConnection.create({
+            data: {
+              distributorTenantId: wTenant.id,
+              retailerTenantId: retailTenant.id,
+              status: 'ACTIVE',
+              requestedBy: 'SYSTEM_SEED',
+              creditLimit: 150000,
+              creditDays: 30,
+              outstandingBalance: 24500
+            }
+          });
+        }
+      }
     } catch (err: any) {
       console.warn('[AUTH] Wholesale demo workspace auto-provision notice:', err?.message || err);
     }
@@ -344,7 +426,9 @@ export class AuthService {
       candidates.length > 0 &&
       rawId === 'wholesale@pharmaseven.com' &&
       process.env.DISABLE_DEMO_ACCOUNTS !== 'true' &&
-      (!candidates[0].tenant.distributorProfile || !(await this.prisma.license.count({ where: { tenantId: candidates[0].tenantId } })))
+      (!candidates[0].tenant.distributorProfile ||
+        !(await this.prisma.license.count({ where: { tenantId: candidates[0].tenantId } })) ||
+        !(await this.prisma.warehouse.count({ where: { tenantId: candidates[0].tenantId } })))
     ) {
       await this.ensureWholesaleDemoWorkspace();
       candidates = await this.prisma.user.findMany({

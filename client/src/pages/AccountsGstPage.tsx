@@ -581,7 +581,7 @@ export const AccountsGstPage: React.FC<{ initialSection?: AccountsSectionId }> =
         </div>
 
         {/* 13-SECTION NAVIGATION PILLS */}
-        <div className="mt-3 pt-3 border-t border-slate-100 flex items-center gap-1.5 overflow-x-auto pb-1 print:hidden">
+        <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-1.5 print:hidden">
           {ACCOUNTS_SECTIONS.map((s) => {
             const Icon = s.icon;
             const active = section === s.id;

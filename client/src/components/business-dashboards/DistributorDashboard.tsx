@@ -185,6 +185,14 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
 
   // New Chemist Registration Modal
   const [isRegisterChemistModalOpen, setIsRegisterChemistModalOpen] = useState<boolean>(false);
+
+  // Inter-Depot Warehouse Stock Transfer Modal
+  const [isWarehouseTransferOpen, setIsWarehouseTransferOpen] = useState<boolean>(false);
+  const [transferSourceWh, setTransferSourceWh] = useState<string>('');
+  const [transferTargetWh, setTransferTargetWh] = useState<string>('');
+  const [transferMedName, setTransferMedName] = useState<string>('');
+  const [transferQty, setTransferQty] = useState<number>(25);
+  const [transferSubmitting, setTransferSubmitting] = useState<boolean>(false);
   const [newChemistForm, setNewChemistForm] = useState({
     businessName: '',
     ownerName: '',
@@ -358,7 +366,10 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
   }>>([]);
 
   const [actionSuccessMsg, setActionSuccessMsg] = useState<string>('');
-  const activeTenant = localStorage.getItem('tenant_id') || 'TNT-WHOL-2665';
+  const activeTenant =
+    localStorage.getItem('tenant_id') ||
+    sessionStorage.getItem('tenant_id') ||
+    'TNT-WHOLESALE-002';
 
   // Sync parked bills to localStorage
   useEffect(() => {
@@ -1179,16 +1190,63 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
         headers: {
           'Content-Type': 'application/json',
           'x-tenant-id': activeTenant
-        }
+        },
+        body: JSON.stringify({})
       });
       if (res.ok) {
         const data = await res.json();
         setActionSuccessMsg(`Invoice ${data.invoiceNumber} created!`);
-        setActiveTaxInvoiceOrder(data.order || orders.find(o => o.id === orderId));
+        const baseOrder = data.order || orders.find(o => o.id === orderId);
+        if (baseOrder) {
+          setActiveTaxInvoiceOrder({
+            ...baseOrder,
+            invoiceNumber: data.invoiceNumber || baseOrder.invoiceNumber,
+            items: Array.isArray(baseOrder.items) ? baseOrder.items : (Array.isArray(baseOrder.itemsJson) ? baseOrder.itemsJson : [])
+          });
+        }
         fetchDistributorData();
       }
     } catch (err) {
       console.error(err);
+    }
+  };
+
+  // Inter-Depot Warehouse Stock Transfer
+  const handleSubmitWarehouseTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!transferSourceWh || !transferTargetWh || transferSourceWh === transferTargetWh || !transferMedName || transferQty <= 0) {
+      alert('Please select distinct source/destination depots, a medicine SKU, and quantity greater than 0.');
+      return;
+    }
+    setTransferSubmitting(true);
+    try {
+      const res = await fetch(`/api/distributor/warehouse-transfer?tenantId=${activeTenant}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-tenant-id': activeTenant
+        },
+        body: JSON.stringify({
+          sourceWarehouseId: transferSourceWh,
+          targetWarehouseId: transferTargetWh,
+          medicineName: transferMedName,
+          quantity: transferQty
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setActionSuccessMsg(data.message || `Inter-depot transfer #${data.transferNumber || ''} recorded!`);
+        setTimeout(() => setActionSuccessMsg(''), 5000);
+        setIsWarehouseTransferOpen(false);
+        fetchDistributorData();
+      } else {
+        const err = await res.json().catch(() => null);
+        alert(err?.message || 'Unable to process depot transfer.');
+      }
+    } catch {
+      alert('Network error while transferring stock between depots.');
+    } finally {
+      setTransferSubmitting(false);
     }
   };
 
@@ -1239,34 +1297,36 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
 
       {/* Top Header Banner (Hidden on Wholesale POS for full-screen focus) */}
       {activeTab !== 'wholesale_pos' && (
-        <div className="bg-gradient-to-r from-[#003F46] via-[#004D55] to-[#008F91] text-white p-5 rounded-2xl shadow-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="px-2.5 py-0.5 bg-teal-500/20 text-teal-200 border border-teal-400/30 rounded-full text-[10px] font-bold uppercase tracking-wider">
-                Wholesale Pharma &amp; B2B Distribution Edition
+        <div className="bg-gradient-to-r from-[#003F46] via-[#004D55] to-[#008F91] text-white p-5 rounded-2xl shadow-lg flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3.5">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 mb-1">
+              <span className="px-2.5 py-0.5 bg-teal-500/20 text-teal-100 border border-teal-400/30 rounded-full text-[10px] font-bold uppercase tracking-wider whitespace-nowrap">
+                Wholesale Pharma &amp; B2B Edition
               </span>
-              <span className="text-xs text-teal-200 font-semibold">• Form 20B/21B &amp; Cold-Chain (2°C-8°C) Compliant</span>
+              <span className="text-xs text-teal-200 font-semibold whitespace-nowrap">
+                • Form 20B/21B &amp; Cold-Chain (2°C-8°C)
+              </span>
             </div>
-            <h1 className="text-lg font-bold">Wholesale B2B Distribution &amp; Central Depot Command</h1>
+            <h1 className="text-lg font-bold leading-snug">Wholesale B2B Distribution &amp; Central Depot Command</h1>
             <p className="text-xs text-teal-100/80 mt-0.5">
               Real-time chemist order fulfillment, multi-depot FEFO dispatch, e-Way bills &amp; B2B purchase ledger sync.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="px-3 py-1.5 bg-white/10 border border-white/20 rounded-xl flex items-center gap-1.5 text-[11px] font-mono font-bold text-teal-100">
+            <div className="px-2.5 py-1.5 bg-white/10 border border-white/20 rounded-xl flex items-center gap-1.5 text-[11px] font-mono font-bold text-teal-100 whitespace-nowrap">
               <Clock className="w-3.5 h-3.5 text-teal-300" />
               <span>{liveDateFormatted}</span>
               <span className="text-white">•</span>
               <span className="text-white font-black">{liveTimeFormatted}</span>
-              <span className="text-[9px] bg-emerald-500/30 text-emerald-200 px-1.5 py-0.2 rounded">LIVE</span>
+              <span className="text-[9px] bg-emerald-500/30 text-emerald-200 px-1 rounded">LIVE</span>
             </div>
 
             {onNavigate && (
               <button
                 type="button"
                 onClick={() => onNavigate('sales')}
-                className="px-3 py-2 bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                className="px-2.5 py-1.5 bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 title="View Wholesale Invoices & Process Sales Return"
               >
                 <RotateCcw className="w-3.5 h-3.5 text-amber-300" />
@@ -1280,7 +1340,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                 setLabelStudioSeedItem(null);
                 setIsLabelStudioOpen(true);
               }}
-              className="px-3 py-2 bg-slate-900/60 hover:bg-slate-900 border border-white/20 text-white font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer"
+              className="px-2.5 py-1.5 bg-slate-900/60 hover:bg-slate-900 border border-white/20 text-white font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               title="Open Advanced Barcode & 2D Sticker Print Studio"
             >
               <Printer className="w-3.5 h-3.5 text-teal-300" />
@@ -1288,31 +1348,34 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
             </button>
 
             <button
+              type="button"
               onClick={() => {
                 setIsConnectModalOpen(true);
                 searchRetailers('');
               }}
-              className="px-3.5 py-2 bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold rounded-xl text-xs transition-all flex items-center gap-2 cursor-pointer"
+              className="px-2.5 py-1.5 bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold rounded-xl text-xs transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <UserCheck className="w-4 h-4 text-teal-200" />
+              <UserCheck className="w-3.5 h-3.5 text-teal-200" />
               <span>Connect Chemist</span>
             </button>
 
             <button
+              type="button"
               onClick={() => {
                 setActiveTab('wholesale_pos');
                 setTimeout(() => posSearchInputRef.current?.focus(), 60);
               }}
-              className="px-4 py-2 bg-[#16B8B0] hover:bg-teal-400 text-slate-950 font-black rounded-xl text-xs shadow-md transition-all flex items-center gap-2 cursor-pointer"
+              className="px-3.5 py-1.5 bg-[#16B8B0] hover:bg-teal-400 text-slate-950 font-black rounded-xl text-xs shadow-md transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <PlusCircle className="w-4 h-4" />
               <span>Launch Wholesale POS (F2)</span>
             </button>
 
             <button
+              type="button"
               onClick={() => fetchDistributorData()}
               title="Refresh ERP Data"
-              className="p-2 bg-white/10 hover:bg-white/20 text-white rounded-xl transition-all cursor-pointer"
+              className="p-2 bg-white/10 hover:bg-white/20 text-white rounded-xl transition-all cursor-pointer shrink-0"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
@@ -1333,8 +1396,12 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
           return diff >= 0 && diff <= 90;
         }).length || Number(dashboardData?.kpis?.inventory?.nearExpiryBatches ?? 0);
         const lowStockCount = catalog.filter((c) => Number(c.availableStock ?? 0) <= 20).length || Number(dashboardData?.kpis?.inventory?.lowStockProducts ?? 0);
-        const pendingOrdersCount = orders.filter(o => o.status === 'PENDING' || o.status === 'PLACED' || o.status === 'ACCEPTED').length;
-        const stockVal = Number(dashboardData?.kpis?.inventory?.stockValuation ?? dashboardData?.kpis?.totalInventoryValue ?? 0);
+        const pendingOrdersCount = orders.filter(o => o.status === 'PENDING' || o.status === 'PLACED' || o.status === 'ACCEPTED' || o.status === 'INVOICED').length;
+        const computedCatalogValuation = catalog.reduce(
+          (sum, c) => sum + Number(c.purchasePrice || c.ptr || 0) * Number(c.availableStock || 0),
+          0
+        );
+        const stockVal = Number(dashboardData?.kpis?.inventory?.stockValuation ?? dashboardData?.kpis?.totalInventoryValue ?? 0) || computedCatalogValuation;
 
         return (
         <div className="space-y-5">
@@ -1424,8 +1491,10 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
               <div className="text-xl font-black text-amber-600 mt-2">
                 {nearExpiryCount} Expiring Batches
               </div>
-              <div className="text-[11px] text-amber-700 font-semibold mt-1">
-                {lowStockCount} Low Stock SKUs &bull; Inspect Batch Center →
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-amber-700 font-semibold mt-1">
+                <span>{lowStockCount} Low Stock SKUs</span>
+                <span>&bull;</span>
+                <span className="inline-flex items-center whitespace-nowrap">Inspect Batch Center →</span>
               </div>
             </div>
 
@@ -1643,11 +1712,11 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                 <div className="w-9 h-9 rounded-xl bg-teal-50 text-[#008F91] flex items-center justify-center font-bold border border-teal-200/60 shrink-0">
                   <Building2 className="w-4 h-4" />
                 </div>
-                <div className={posBuyerType === 'REGISTERED_RETAILER' ? 'min-w-0 flex-1 max-w-lg' : 'shrink-0'}>
-                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block leading-tight mb-0.5">
-                    {posBuyerType === 'REGISTERED_RETAILER' ? 'B2B Chemist / Buyer' : 'Walk-in B2B / Clinic'}
-                  </span>
-                  {posBuyerType === 'REGISTERED_RETAILER' ? (
+                {posBuyerType === 'REGISTERED_RETAILER' ? (
+                  <div className="min-w-0 flex-1 max-w-lg">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block leading-tight mb-0.5">
+                      B2B Chemist / Buyer
+                    </span>
                     <select
                       value={posSelectedRetailerId}
                       onChange={e => setPosSelectedRetailerId(e.target.value)}
@@ -1666,33 +1735,35 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                         );
                       })}
                     </select>
-                  ) : null}
-                </div>
-
-                {/* If Walk-in: Clean Inputs */}
-                {posBuyerType === 'WALKIN' && (
-                  <div className="flex items-center gap-2 flex-wrap flex-1">
-                    <input
-                      type="text"
-                      placeholder="Chemist / Clinic Name *"
-                      value={posWalkinName}
-                      onChange={e => setPosWalkinName(e.target.value)}
-                      className="py-1.5 px-2.5 border border-slate-300 rounded-lg font-bold text-xs text-slate-900 focus:border-[#008F91] w-48"
-                    />
-                    <input
-                      type="text"
-                      placeholder="GSTIN (15-digit)"
-                      value={posWalkinGstin}
-                      onChange={e => setPosWalkinGstin(e.target.value.toUpperCase())}
-                      className="py-1.5 px-2.5 border border-slate-300 rounded-lg font-mono text-xs text-slate-900 focus:border-[#008F91] w-36 uppercase"
-                    />
-                    <input
-                      type="text"
-                      placeholder="Drug License No *"
-                      value={posWalkinDl}
-                      onChange={e => setPosWalkinDl(e.target.value.toUpperCase())}
-                      className="py-1.5 px-2.5 border border-slate-300 rounded-lg font-mono text-xs text-slate-900 focus:border-[#008F91] w-36 uppercase"
-                    />
+                  </div>
+                ) : (
+                  <div className="min-w-0 flex-1">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block leading-tight mb-0.5">
+                      Walk-in B2B / Clinic
+                    </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <input
+                        type="text"
+                        placeholder="Chemist / Clinic Name *"
+                        value={posWalkinName}
+                        onChange={e => setPosWalkinName(e.target.value)}
+                        className="py-1.5 px-2.5 border border-slate-300 rounded-lg font-bold text-xs text-slate-900 focus:border-[#008F91] w-52 sm:w-56"
+                      />
+                      <input
+                        type="text"
+                        placeholder="GSTIN (15-digit)"
+                        value={posWalkinGstin}
+                        onChange={e => setPosWalkinGstin(e.target.value.toUpperCase())}
+                        className="py-1.5 px-2.5 border border-slate-300 rounded-lg font-mono text-xs text-slate-900 focus:border-[#008F91] w-44 uppercase"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Drug License No *"
+                        value={posWalkinDl}
+                        onChange={e => setPosWalkinDl(e.target.value.toUpperCase())}
+                        className="py-1.5 px-2.5 border border-slate-300 rounded-lg font-mono text-xs text-slate-900 focus:border-[#008F91] w-56 sm:w-64 uppercase"
+                      />
+                    </div>
                   </div>
                 )}
 
@@ -2218,10 +2289,14 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                           <div>
                             <div className="font-bold text-slate-900 line-clamp-1">{prod.name}</div>
                             <div className="text-[10px] text-slate-500 line-clamp-1">{prod.genericName || 'Formula'}</div>
-                            <div className="flex items-center gap-1.5 mt-1 text-[10px]">
+                            <div className="flex items-center justify-between gap-1.5 mt-1.5 text-[10px]">
                               <span className="font-mono font-bold text-slate-900">PTR: ₹{ptr.toFixed(2)}</span>
-                              <span className="text-slate-400 line-through">₹{mrp.toFixed(2)}</span>
-                              <span className="text-amber-700 font-bold ml-auto">{prod.scheme || '10+1'}</span>
+                              <span className="text-slate-400 line-through">MRP: ₹{mrp.toFixed(2)}</span>
+                            </div>
+                            <div className="mt-1">
+                              <span className="inline-block px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200/80 text-amber-800 font-bold text-[10px] truncate max-w-full">
+                                {prod.scheme || '10+1 Free'}
+                              </span>
                             </div>
                           </div>
 
@@ -2410,7 +2485,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                               type="button"
                               onClick={() => setPosPaymentMode(pm.id)}
                               className={`py-2 px-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-center ${
-                                (pm as any).fullWidth ? 'col-span-2' : ''
+                                (pm as any).fullWidth ? 'sm:col-span-2' : ''
                               } ${
                                 posPaymentMode === pm.id
                                   ? 'bg-[#003F46] text-white border-[#003F46] shadow-2xs'
@@ -2594,11 +2669,30 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
       {/* ========================================================================= */}
       {/* TAB 3: B2B ORDER DESK */}
       {/* ========================================================================= */}
-      {activeTab === 'orders' && (
+      {activeTab === 'orders' && (() => {
+        const filteredOrders = orders.filter(o => {
+          if (orderFilter !== 'ALL') {
+            if (orderFilter === 'PENDING') {
+              if (!['PENDING', 'PLACED', 'REVIEW'].includes(o.status)) return false;
+            } else if (orderFilter === 'PROCESSING') {
+              if (!['PROCESSING', 'INVOICED', 'STOCK_RESERVED', 'BATCH_ALLOCATED', 'PACKED'].includes(o.status)) return false;
+            } else if (o.status !== orderFilter) {
+              return false;
+            }
+          }
+          if (!orderSearchQuery) return true;
+          const q = orderSearchQuery.toLowerCase();
+          return (
+            (o.orderNumber && o.orderNumber.toLowerCase().includes(q)) ||
+            (o.retailerName && o.retailerName.toLowerCase().includes(q))
+          );
+        });
+
+        return (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-            <div className="flex items-center gap-2">
-              {['ALL', 'PENDING', 'ACCEPTED', 'PROCESSING', 'DISPATCHED', 'DELIVERED'].map(st => (
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {['ALL', 'PENDING', 'ACCEPTED', 'INVOICED', 'DISPATCHED', 'DELIVERED'].map(st => (
                 <button
                   key={st}
                   type="button"
@@ -2614,19 +2708,62 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
               ))}
             </div>
 
-            <div className="relative w-full sm:w-64">
-              <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Search Chemist or Order #..."
-                value={orderSearchQuery}
-                onChange={e => setOrderSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 border border-slate-200 rounded-xl text-xs focus:border-[#008F91] outline-hidden"
-              />
+            <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search Chemist or Order #..."
+                  value={orderSearchQuery}
+                  onChange={e => setOrderSearchQuery(e.target.value)}
+                  className="w-full pl-9 pr-3 py-1.5 border border-slate-200 rounded-xl text-xs focus:border-[#008F91] outline-hidden"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => fetchDistributorData()}
+                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer shrink-0"
+              >
+                Refresh
+              </button>
             </div>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            {filteredOrders.length === 0 ? (
+              <div className="p-10 text-center space-y-3">
+                <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                  <Boxes className="w-6 h-6" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-sm text-slate-900">No B2B chemist orders match this filter</h4>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Retail chemists linked to your depot ({businessId}) can place B2B replenishment orders, or you can bill directly at Wholesale POS.
+                  </p>
+                </div>
+                <div className="flex items-center justify-center gap-2 pt-1">
+                  {(orderFilter !== 'ALL' || orderSearchQuery) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrderFilter('ALL');
+                        setOrderSearchQuery('');
+                      }}
+                      className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
+                    >
+                      Show All Orders
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('wholesale_pos')}
+                    className="px-4 py-1.5 bg-[#008F91] hover:bg-teal-700 text-white rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    + Bill in Wholesale POS (F2)
+                  </button>
+                </div>
+              </div>
+            ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
@@ -2641,35 +2778,28 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {orders
-                    .filter(o => {
-                      if (orderFilter !== 'ALL' && o.status !== orderFilter) return false;
-                      if (!orderSearchQuery) return true;
-                      const q = orderSearchQuery.toLowerCase();
+                  {filteredOrders.map(order => {
+                      const rawDate = order.orderDate || order.createdAt;
+                      const formattedDate = rawDate && !Number.isNaN(Date.parse(rawDate)) ? new Date(rawDate).toLocaleDateString('en-IN') : '—';
                       return (
-                        (o.orderNumber && o.orderNumber.toLowerCase().includes(q)) ||
-                        (o.retailerName && o.retailerName.toLowerCase().includes(q))
-                      );
-                    })
-                    .map(order => (
                       <tr key={order.id} className="hover:bg-slate-50/60">
-                        <td className="p-3 font-mono font-bold text-teal-800">{order.orderNumber}</td>
+                        <td className="p-3 font-mono font-bold text-teal-800 whitespace-nowrap">{order.orderNumber}</td>
                         <td className="p-3">
                           <span className="font-bold text-slate-900 block">{order.retailerName}</span>
                           <span className="text-[10px] font-mono text-slate-500">GSTIN: {order.retailerGstin || '27AAACP0912K1Z8'}</span>
                         </td>
-                        <td className="p-3 text-slate-600">{new Date(order.createdAt).toLocaleDateString('en-IN')}</td>
-                        <td className="p-3 font-semibold text-slate-800">{order.items?.length || 3} Items</td>
-                        <td className="p-3 font-mono font-bold text-slate-900">
-                          ₹{Number(order.totalAmount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        <td className="p-3 text-slate-600 whitespace-nowrap">{formattedDate}</td>
+                        <td className="p-3 font-semibold text-slate-800 whitespace-nowrap">{order.items?.length || 0} Items</td>
+                        <td className="p-3 font-mono font-bold text-slate-900 whitespace-nowrap">
+                          ₹{Number(order.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </td>
                         <td className="p-3">
-                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                            order.status === 'DELIVERED'
+                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider whitespace-nowrap ${
+                            order.status === 'DELIVERED' || order.status === 'GRN_VERIFIED'
                               ? 'bg-emerald-100 text-emerald-800'
                               : order.status === 'DISPATCHED'
                               ? 'bg-blue-100 text-blue-800'
-                              : order.status === 'ACCEPTED'
+                              : order.status === 'ACCEPTED' || order.status === 'INVOICED'
                               ? 'bg-purple-100 text-purple-800'
                               : 'bg-amber-100 text-amber-800'
                           }`}>
@@ -2685,7 +2815,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                             >
                               View
                             </button>
-                            {order.status === 'PENDING' && (
+                            {['PENDING', 'PLACED', 'REVIEW'].includes(order.status) && (
                               <button
                                 type="button"
                                 onClick={() => handleAcceptOrder(order.id)}
@@ -2703,7 +2833,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                                 Invoice
                               </button>
                             )}
-                            {order.status === 'PROCESSING' && (
+                            {['PROCESSING', 'INVOICED', 'ACCEPTED'].includes(order.status) && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -2715,16 +2845,28 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                                 Dispatch
                               </button>
                             )}
+                            {order.invoiceNumber && (
+                              <button
+                                type="button"
+                                onClick={() => setActiveTaxInvoiceOrder(order)}
+                                className="px-2.5 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold cursor-pointer"
+                              >
+                                Tax Bill
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
-                    ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
+            )}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* TAB 4: RETAIL CHEMIST NETWORK */}
@@ -2853,27 +2995,27 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
               <div className="space-y-3">
                 {/* 4 Summary Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div className="bg-gradient-to-br from-rose-50 to-white p-4 rounded-2xl border border-rose-200 shadow-2xs space-y-1">
-                    <div className="flex items-center justify-between text-rose-800">
-                      <span className="text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-rose-600 animate-pulse"></span>
-                        TOTAL MARKET RECEIVABLES (DUE)
+                  <div className="bg-gradient-to-br from-rose-50 to-white p-4 rounded-2xl border border-rose-200 shadow-2xs flex flex-col justify-between space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-rose-800">
+                      <span className="text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-rose-600 animate-pulse shrink-0"></span>
+                        <span className="truncate">Market Receivables</span>
                       </span>
-                      <BookOpen className="w-4 h-4 text-rose-600" />
+                      <BookOpen className="w-4 h-4 text-rose-600 shrink-0" />
                     </div>
                     <div className="text-xl font-black font-mono text-rose-900">
                       ₹{totalMarketUdhar.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                     </div>
-                    <p className="text-[10px] text-rose-700/80">Active recovery balance from {dueChemistsCount} chemist partners</p>
+                    <p className="text-[10px] text-rose-700/80">Active recovery balance from {dueChemistsCount} chemist partner(s)</p>
                   </div>
 
-                  <div className="bg-gradient-to-br from-amber-50 to-white p-4 rounded-2xl border border-amber-200 shadow-2xs space-y-1">
-                    <div className="flex items-center justify-between text-amber-800">
-                      <span className="text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5">
-                        <Clock className="w-4 h-4 text-amber-600" />
-                        ACCOUNTS WITH DUE
+                  <div className="bg-gradient-to-br from-amber-50 to-white p-4 rounded-2xl border border-amber-200 shadow-2xs flex flex-col justify-between space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-amber-800">
+                      <span className="text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                        <span className="truncate">Accounts With Due</span>
                       </span>
-                      <span className="px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900 font-extrabold text-[10px]">
+                      <span className="px-2 py-0.5 rounded-full bg-amber-200/80 text-amber-900 font-extrabold text-[10px] shrink-0 whitespace-nowrap">
                         Recovery
                       </span>
                     </div>
@@ -2883,13 +3025,13 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                     <p className="text-[10px] text-amber-700/80">Pending payment clearing within terms</p>
                   </div>
 
-                  <div className="bg-gradient-to-br from-emerald-50 to-white p-4 rounded-2xl border border-emerald-200 shadow-2xs space-y-1">
-                    <div className="flex items-center justify-between text-emerald-800">
-                      <span className="text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                        ZERO DUE ACCOUNTS
+                  <div className="bg-gradient-to-br from-emerald-50 to-white p-4 rounded-2xl border border-emerald-200 shadow-2xs flex flex-col justify-between space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-emerald-800">
+                      <span className="text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span className="truncate">Zero Due Accounts</span>
                       </span>
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-200/80 text-emerald-900 font-extrabold text-[10px]">
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-200/80 text-emerald-900 font-extrabold text-[10px] shrink-0 whitespace-nowrap">
                         100% Paid
                       </span>
                     </div>
@@ -2899,13 +3041,13 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                     <p className="text-[10px] text-emerald-700/80">All dues cleared, maximum credit available</p>
                   </div>
 
-                  <div className="bg-gradient-to-br from-teal-50 to-white p-4 rounded-2xl border border-teal-200 shadow-2xs space-y-1">
-                    <div className="flex items-center justify-between text-teal-800">
-                      <span className="text-[11px] font-bold uppercase tracking-wider flex items-center gap-1.5">
-                        <ShieldCheck className="w-4 h-4 text-[#008F91]" />
-                        APPROVED CREDIT LIMIT
+                  <div className="bg-gradient-to-br from-teal-50 to-white p-4 rounded-2xl border border-teal-200 shadow-2xs flex flex-col justify-between space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-teal-800">
+                      <span className="text-[10px] font-bold uppercase tracking-wider flex items-center gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5 text-[#008F91] shrink-0" />
+                        <span className="truncate">Approved Credit Limit</span>
                       </span>
-                      <span className="px-2 py-0.5 rounded-full bg-teal-100 text-teal-900 font-bold text-[10px]">
+                      <span className="px-2 py-0.5 rounded-full bg-teal-100 text-teal-900 font-bold text-[10px] shrink-0 whitespace-nowrap">
                         Total Limit
                       </span>
                     </div>
@@ -2956,23 +3098,58 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
           })()}
 
           {/* Chemist Partners Grid */}
+          {(() => {
+            const filteredRetailers = retailers.filter(ret => {
+              const rBalance = Number(ret.outstandingBalance || 0);
+              if (chemistViewFilter === 'PENDING_DUE' && rBalance <= 0) return false;
+              if (chemistViewFilter === 'ZERO_DUE' && rBalance > 0) return false;
+              if (chemistNetworkSearch.trim()) {
+                const q = chemistNetworkSearch.trim().toLowerCase();
+                const name = (ret.retailerName || ret.businessName || '').toLowerCase();
+                const id = (ret.retailerTenantId || ret.businessId || ret.retailerId || ret.id || '').toLowerCase();
+                const phone = (ret.phone || '').toLowerCase();
+                const gstin = (ret.retailerGstin || ret.gstin || '').toLowerCase();
+                return name.includes(q) || id.includes(q) || phone.includes(q) || gstin.includes(q);
+              }
+              return true;
+            });
+
+            if (filteredRetailers.length === 0) {
+              return (
+                <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-3 shadow-xs">
+                  <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                    <Users className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-sm text-slate-900">No chemist partners match your filter</h4>
+                    <p className="text-xs text-slate-500 mt-1">Reset filters or register / connect a new Retail Chemist partner.</p>
+                  </div>
+                  <div className="flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setChemistViewFilter('ALL');
+                        setChemistNetworkSearch('');
+                      }}
+                      className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
+                    >
+                      Show All Chemists
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsRegisterChemistModalOpen(true)}
+                      className="px-4 py-1.5 bg-[#008F91] hover:bg-teal-700 text-white rounded-xl text-xs font-bold cursor-pointer"
+                    >
+                      + Register New B2B Chemist
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            return (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {retailers
-              .filter(ret => {
-                const rBalance = Number(ret.outstandingBalance || 0);
-                if (chemistViewFilter === 'PENDING_DUE' && rBalance <= 0) return false;
-                if (chemistViewFilter === 'ZERO_DUE' && rBalance > 0) return false;
-                if (chemistNetworkSearch.trim()) {
-                  const q = chemistNetworkSearch.trim().toLowerCase();
-                  const name = (ret.retailerName || ret.businessName || '').toLowerCase();
-                  const id = (ret.retailerTenantId || ret.businessId || ret.retailerId || ret.id || '').toLowerCase();
-                  const phone = (ret.phone || '').toLowerCase();
-                  const gstin = (ret.retailerGstin || ret.gstin || '').toLowerCase();
-                  return name.includes(q) || id.includes(q) || phone.includes(q) || gstin.includes(q);
-                }
-                return true;
-              })
-              .map(ret => {
+            {filteredRetailers.map(ret => {
               const rId = ret.retailerTenantId || ret.businessId || ret.retailerId || ret.id;
               const rName = ret.retailerName || ret.businessName || 'Verified Chemist Store';
               const rGstin = ret.retailerGstin || ret.gstin || '27AAACP0912K1Z8';
@@ -3130,28 +3307,52 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
               );
             })}
           </div>
+            );
+          })()}
         </div>
       )}
 
       {/* ========================================================================= */}
       {/* TAB 5: WHOLESALE CATALOG & PTR */}
       {/* ========================================================================= */}
-      {activeTab === 'catalog' && (
+      {activeTab === 'catalog' && (() => {
+        const filteredCatalog = catalog.filter(c => {
+          if (!catalogSearchQuery) return true;
+          const q = catalogSearchQuery.toLowerCase();
+          return (
+            c.name.toLowerCase().includes(q) ||
+            (c.genericName && c.genericName.toLowerCase().includes(q)) ||
+            (c.barcode && c.barcode.toLowerCase().includes(q))
+          );
+        });
+
+        return (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
-            <div>
+          <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+            <div className="min-w-0">
               <h3 className="font-bold text-sm text-slate-900">Wholesale Formulary &amp; PTR Price Master ({catalog.length} SKUs)</h3>
               <p className="text-xs text-slate-500">Price to Retailer (PTR), GST Rates, Active Wholesale Schemes &amp; Bulk Barcode Stickers</p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+              <div className="relative w-full sm:w-60">
+                <Search className="w-4 h-4 absolute left-3 top-2 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search Medicine or Formula..."
+                  value={catalogSearchQuery}
+                  onChange={e => setCatalogSearchQuery(e.target.value)}
+                  className="w-full pl-9 pr-3 py-1.5 border border-slate-200 rounded-xl text-xs focus:border-[#008F91] outline-hidden"
+                />
+              </div>
+
               <button
                 type="button"
                 onClick={() => {
                   setLabelStudioSeedItem(null);
                   setIsLabelStudioOpen(true);
                 }}
-                className="px-3 py-1.5 bg-[#008F91] hover:bg-[#007A7C] text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-1.5 bg-[#008F91] hover:bg-[#007A7C] text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>
@@ -3163,27 +3364,29 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigate('medicines')}
-                  className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <PlusCircle className="w-3.5 h-3.5 text-teal-300" />
                   <span>Full Medicine Master</span>
                 </button>
               )}
-
-              <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 absolute left-3 top-2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Search Medicine or Formula..."
-                  value={catalogSearchQuery}
-                  onChange={e => setCatalogSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-3 py-1.5 border border-slate-200 rounded-xl text-xs focus:border-[#008F91] outline-hidden"
-                />
-              </div>
             </div>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            {filteredCatalog.length === 0 ? (
+              <div className="p-10 text-center space-y-2.5">
+                <Pill className="w-9 h-9 text-slate-300 mx-auto" />
+                <h4 className="font-bold text-sm text-slate-800">No formulary medicines matching &ldquo;{catalogSearchQuery}&rdquo;</h4>
+                <button
+                  type="button"
+                  onClick={() => setCatalogSearchQuery('')}
+                  className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  Clear Search
+                </button>
+              </div>
+            ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
@@ -3211,17 +3414,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {catalog
-                    .filter(c => {
-                      if (!catalogSearchQuery) return true;
-                      const q = catalogSearchQuery.toLowerCase();
-                      return (
-                        c.name.toLowerCase().includes(q) ||
-                        (c.genericName && c.genericName.toLowerCase().includes(q)) ||
-                        (c.barcode && c.barcode.toLowerCase().includes(q))
-                      );
-                    })
-                    .map(item => (
+                  {filteredCatalog.map(item => (
                       <tr key={item.id} className={`hover:bg-slate-50/60 ${selectedCatalogIds.has(item.id) ? 'bg-teal-50/50' : ''}`}>
                         <td className="p-3 text-center">
                           <input
@@ -3284,64 +3477,115 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                 </tbody>
               </table>
             </div>
+            )}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* TAB 6: MULTI-DEPOT & FIELD FORCE */}
       {/* ========================================================================= */}
       {activeTab === 'warehouses' && (
         <div className="space-y-6">
-          <div>
-            <h3 className="font-bold text-sm text-slate-900 mb-3">Depot Warehouses &amp; Cold-Chain Vaults</h3>
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="font-bold text-sm text-slate-900">Depot Warehouses &amp; Cold-Chain Vaults ({warehouses.length})</h3>
+              <p className="text-xs text-slate-500">Multi-depot cold-chain storage monitoring, supervisor assignment, and inter-depot stock transfer</p>
+            </div>
+            {warehouses.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTransferSourceWh(warehouses[0]?.id || '');
+                  setTransferTargetWh(warehouses[1]?.id || '');
+                  setTransferMedName(catalog[0]?.name || '');
+                  setTransferQty(25);
+                  setIsWarehouseTransferOpen(true);
+                }}
+                className="px-3.5 py-2 bg-[#008F91] hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
+              >
+                <Truck className="w-3.5 h-3.5" />
+                <span>Transfer Stock Between Depots</span>
+              </button>
+            )}
+          </div>
+
+          {warehouses.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500 shadow-xs">
+              No depot warehouses configured yet.
+            </div>
+          ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {warehouses.map(wh => (
-                <div key={wh.id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3">
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h4 className="font-bold text-sm text-slate-900">{wh.name}</h4>
-                      <p className="text-xs text-slate-500">{wh.address || 'Industrial Hub, Pune'}</p>
+                <div key={wh.id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3 hover:border-teal-300 transition-all">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h4 className="font-bold text-sm text-slate-900">{wh.name}</h4>
+                        <span className="px-2 py-0.5 bg-slate-100 text-slate-700 font-mono text-[10px] font-bold rounded">
+                          {wh.warehouseCode || wh.code || 'WH-01'}
+                        </span>
+                        {wh.isMain && (
+                          <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-[10px] font-bold rounded-full">
+                            Primary Hub
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {wh.address || 'Market Yard Logistics Hub'}{wh.city ? `, ${wh.city}` : ''}{wh.state ? `, ${wh.state}` : ''}
+                      </p>
                     </div>
-                    <span className="px-2.5 py-1 bg-teal-50 text-teal-800 text-[10px] font-bold rounded-lg border border-teal-200">
+                    <span className="px-2.5 py-1 bg-teal-50 text-teal-800 text-[10px] font-bold rounded-lg border border-teal-200 shrink-0 whitespace-nowrap">
                       Cold-Chain: 2°C - 8°C
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs bg-slate-50 p-3 rounded-xl border border-slate-200">
                     <div>
-                      <span className="text-slate-400 block text-[10px]">Total Capacity</span>
-                      <span className="font-bold text-slate-800">{wh.capacity || '10,000 Boxes'}</span>
+                      <span className="text-slate-400 block text-[10px]">Storage Capacity</span>
+                      <span className="font-bold text-slate-800">
+                        {wh.capacitySqFt ? `${Number(wh.capacitySqFt).toLocaleString('en-IN')} Sq Ft` : (wh.capacity || '10,000 Boxes')}
+                      </span>
                     </div>
                     <div>
-                      <span className="text-slate-400 block text-[10px]">In-Charge</span>
-                      <span className="font-bold text-slate-800">{wh.inCharge || 'Pharmacist Supervisor'}</span>
+                      <span className="text-slate-400 block text-[10px]">Depot In-Charge</span>
+                      <span className="font-bold text-slate-800 block">{wh.managerName || wh.inCharge || 'Pharmacist Supervisor'}</span>
+                      {wh.managerPhone && <span className="text-[10px] font-mono text-slate-500">{wh.managerPhone}</span>}
                     </div>
                   </div>
                 </div>
               ))}
             </div>
-          </div>
+          )}
 
           <div>
-            <h3 className="font-bold text-sm text-slate-900 mb-3">Field Sales Representatives &amp; Chemist Beat Routes</h3>
+            <h3 className="font-bold text-sm text-slate-900 mb-3">Field Sales Representatives &amp; Chemist Beat Routes ({salesmen.length})</h3>
+            {salesmen.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500 shadow-xs">
+                No field sales representatives assigned yet.
+              </div>
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {salesmen.map(sm => (
-                <div key={sm.id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-2.5">
-                  <div className="flex items-center justify-between">
+                <div key={sm.id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-2.5 hover:border-teal-300 transition-all">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-sm text-slate-900">{sm.name}</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                      Beat: {sm.beatRoute || 'Route A'}
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 font-bold shrink-0">
+                      {sm.routeArea || sm.beatRoute || 'Route A'}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500">Phone: {sm.phone || '+91 98220 00112'}</p>
-                  <div className="flex justify-between text-xs pt-1 border-t border-slate-100 font-semibold">
-                    <span className="text-slate-500">Today's Target:</span>
-                    <span className="text-emerald-700">₹{Number(sm.target || 50000).toLocaleString('en-IN')}</span>
+                  <p className="text-xs text-slate-500 font-mono">Phone: {sm.phone || '+91 98220 00112'}</p>
+                  <div className="flex justify-between text-xs pt-2 border-t border-slate-100 font-semibold">
+                    <span className="text-slate-500">Monthly Target:</span>
+                    <span className="text-emerald-700 font-mono font-bold">
+                      ₹{Number(sm.targetMonthlySales ?? sm.target ?? 50000).toLocaleString('en-IN')}
+                    </span>
                   </div>
                 </div>
               ))}
             </div>
+            )}
           </div>
         </div>
       )}
@@ -4731,7 +4975,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                   className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5 transition-all"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>{isKhataPaymentDrawerOpen ? 'Close Form' : '+ Record Payment'}</span>
+                  <span>{isKhataPaymentDrawerOpen ? 'Close Form' : 'Record Payment'}</span>
                 </button>
 
                 <button
@@ -5086,6 +5330,99 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                 >
                   <CheckCheck className="w-4 h-4" />
                   <span>{processingPayment ? 'Processing Receipt...' : 'Confirm Receipt'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: INTER-DEPOT WAREHOUSE STOCK TRANSFER                               */}
+      {/* ========================================================================= */}
+      {isWarehouseTransferOpen && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div className="flex items-center gap-2">
+                <Truck className="w-5 h-5 text-[#008F91]" />
+                <h3 className="text-base font-bold text-slate-900">Inter-Depot Stock Transfer</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsWarehouseTransferOpen(false)}
+                className="text-slate-400 hover:text-slate-700 text-lg cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitWarehouseTransfer} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Source Depot</label>
+                <select
+                  value={transferSourceWh}
+                  onChange={e => setTransferSourceWh(e.target.value)}
+                  className="w-full p-2.5 border border-slate-200 rounded-xl font-bold bg-slate-50"
+                >
+                  {warehouses.map(w => (
+                    <option key={w.id} value={w.id}>{w.name} ({w.warehouseCode || w.code})</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Destination Depot</label>
+                <select
+                  value={transferTargetWh}
+                  onChange={e => setTransferTargetWh(e.target.value)}
+                  className="w-full p-2.5 border border-slate-200 rounded-xl font-bold bg-slate-50"
+                >
+                  {warehouses.map(w => (
+                    <option key={w.id} value={w.id}>{w.name} ({w.warehouseCode || w.code})</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Medicine SKU</label>
+                <select
+                  value={transferMedName}
+                  onChange={e => setTransferMedName(e.target.value)}
+                  className="w-full p-2.5 border border-slate-200 rounded-xl font-bold bg-slate-50"
+                >
+                  {catalog.map(c => (
+                    <option key={c.id} value={c.name}>{c.name} (Avail: {c.availableStock ?? 0})</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Transfer Quantity (Units/Boxes)</label>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={transferQty}
+                  onChange={e => setTransferQty(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-full p-2.5 border border-slate-200 rounded-xl font-mono font-bold"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsWarehouseTransferOpen(false)}
+                  className="px-4 py-2 border border-slate-200 rounded-xl font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={transferSubmitting}
+                  className="px-5 py-2 bg-[#008F91] hover:bg-teal-700 text-white rounded-xl font-bold shadow-md cursor-pointer disabled:opacity-50"
+                >
+                  {transferSubmitting ? 'Transferring...' : 'Confirm Depot Transfer'}
                 </button>
               </div>
             </form>

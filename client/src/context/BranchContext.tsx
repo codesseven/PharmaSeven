@@ -4,6 +4,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import type { Branch } from '../types';
 import { useRealtimeRefresh } from '../utils/realtimeClient';
+import { useAuth } from './AuthContext';
 
 export interface StockTransferItem {
   id: string;
@@ -45,6 +46,7 @@ const fallbackBranch: Branch = {
 const BranchContext = createContext<BranchContextType | undefined>(undefined);
 
 export const BranchProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isAuthenticated } = useAuth();
   const [branches, setBranches] = useState<Branch[]>([fallbackBranch]);
   const [currentBranch, setCurrentBranch] = useState<Branch>(fallbackBranch);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -53,6 +55,7 @@ export const BranchProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [transfers, setTransfers] = useState<StockTransferItem[]>([]);
 
   const refreshBranches = useCallback(async () => {
+    if (!isAuthenticated) return;
     try {
       setIsLoading(true);
       const res = await fetch('/api/branches');
@@ -93,6 +96,7 @@ export const BranchProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const refreshTransfers = useCallback(async () => {
+    if (!isAuthenticated) return;
     try {
       const res = await fetch('/api/branches/transfers');
       if (res.ok) {
@@ -104,12 +108,13 @@ export const BranchProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {
       // offline silent
     }
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     refreshBranches();
     refreshTransfers();
-  }, [refreshBranches, refreshTransfers]);
+  }, [isAuthenticated, refreshBranches, refreshTransfers]);
 
   useRealtimeRefresh(['branches', 'inventory', 'admin', 'subscription'], () => {
     void refreshBranches();

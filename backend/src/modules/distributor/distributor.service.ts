@@ -178,13 +178,24 @@ export class DistributorService {
     const dispatchedOrders = orders.filter(o => o.status === 'DISPATCHED');
     const deliveredOrders = orders.filter(o => o.status === 'DELIVERED' || o.status === 'GRN_VERIFIED');
 
-    // Sales metrics
-    const todayOrders = orders.filter(o => new Date(o.orderDate) >= startOfToday);
-    const monthOrders = orders.filter(o => new Date(o.orderDate) >= startOfMonth);
+    // Sales metrics (combine B2B Portal Orders + Wholesale POS Counter Invoices)
+    const [todayOrders, monthOrders, posInvoices] = [
+      orders.filter(o => new Date(o.orderDate) >= startOfToday),
+      orders.filter(o => new Date(o.orderDate) >= startOfMonth),
+      await this.prisma.invoice.findMany({ where: { tenantId: tenant.id } })
+    ];
 
-    const todaySales = todayOrders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
-    const monthSales = monthOrders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
-    const totalSales = orders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
+    const todayPosSales = posInvoices
+      .filter(i => new Date(i.date) >= startOfToday)
+      .reduce((sum, i) => sum + Number(i.grandTotal), 0);
+    const monthPosSales = posInvoices
+      .filter(i => new Date(i.date) >= startOfMonth)
+      .reduce((sum, i) => sum + Number(i.grandTotal), 0);
+    const totalPosSales = posInvoices.reduce((sum, i) => sum + Number(i.grandTotal), 0);
+
+    const todaySales = todayOrders.reduce((sum, o) => sum + Number(o.totalAmount), 0) + todayPosSales;
+    const monthSales = monthOrders.reduce((sum, o) => sum + Number(o.totalAmount), 0) + monthPosSales;
+    const totalSales = orders.reduce((sum, o) => sum + Number(o.totalAmount), 0) + totalPosSales;
 
     // Connected Retailers
     const connections = await this.prisma.b2BConnection.findMany({
@@ -325,8 +336,13 @@ export class DistributorService {
       // Wholesale Selling Price (PTR) typically 15-20% below MRP
       const ptr = Number(m.sellingPrice) || Math.round(mrp * 0.82 * 100) / 100;
 
-      // Find matching scheme
+      // Find matching scheme without duplicating buy+free text
       const scheme = schemes.find(s => s.medicineName.toLowerCase() === m.name.toLowerCase());
+      const schemeLabel = scheme
+        ? /\d+\s*\+\s*\d+/.test(scheme.schemeName)
+          ? scheme.schemeName
+          : `${scheme.schemeName} (${scheme.buyQuantity}+${scheme.freeQuantity})`
+        : 'Standard 10% Trade';
 
       return {
         id: m.id,
@@ -345,7 +361,7 @@ export class DistributorService {
         ptr, // Price to Retailer
         moq: 10, // Minimum order quantity
         availableStock: totalStock,
-        scheme: scheme ? `${scheme.schemeName} (${scheme.buyQuantity}+${scheme.freeQuantity})` : 'Standard 10% Trade',
+        scheme: schemeLabel,
         batches: activeBatches.map(b => ({
           batchNumber: b.batchNumber,
           expiryDate: b.expiryDate ? b.expiryDate.toISOString().slice(0, 10) : '2027-12-31',
@@ -630,6 +646,7 @@ export class DistributorService {
       retailerPhone: o.retailerPhone,
       retailerAddress: o.retailerAddress,
       orderDate: o.orderDate.toISOString(),
+      createdAt: o.orderDate.toISOString(),
       status: o.status,
       subTotal: Number(o.subTotal),
       taxAmount: Number(o.taxAmount),
@@ -702,8 +719,8 @@ export class DistributorService {
       data: {
         status: 'INVOICED',
         invoiceNumber,
-        itemsJson: invoiceData.items || order.itemsJson,
-        totalAmount: Number(invoiceData.totalAmount) || order.totalAmount
+        itemsJson: invoiceData?.items || order.itemsJson,
+        totalAmount: Number(invoiceData?.totalAmount) || order.totalAmount
       }
     });
 
@@ -720,7 +737,14 @@ export class DistributorService {
     return {
       success: true,
       invoiceNumber,
-      order: updatedOrder,
+      order: {
+        ...updatedOrder,
+        subTotal: Number(updatedOrder.subTotal),
+        taxableAmount: Number(updatedOrder.subTotal),
+        taxAmount: Number(updatedOrder.taxAmount),
+        totalAmount: Number(updatedOrder.totalAmount),
+        items: Array.isArray(updatedOrder.itemsJson) ? updatedOrder.itemsJson : []
+      },
       message: `Wholesale GST Invoice #${invoiceNumber} generated and delivered to retailer's ERP purchase ledger.`
     };
   }
@@ -1489,28 +1513,58 @@ export class DistributorService {
       });
     }
 
-    if (dto.stock !== undefined && med.batches[0]) {
-      await this.prisma.batch.update({
-        where: { id: med.batches[0].id },
-        data: { quantity: Math.max(0, Number(dto.stock)) }
-      });
+    if (dto.stock !== undefined) {
+      const targetQty = Math.max(0, Number(dto.stock) || 0);
+      if (med.batches[0]) {
+        await this.prisma.batch.update({
+          where: { id: med.batches[0].id },
+          data: { quantity: targetQty }
+        });
+      } else {
+        const branch = await this.prisma.branch.findFirst({
+          where: { tenantId: tenant.id },
+          orderBy: { isMainBranch: 'desc' }
+        });
+        if (branch) {
+          await this.prisma.batch.create({
+            data: {
+              tenantId: tenant.id,
+              medicineId: med.id,
+              branchId: branch.id,
+              batchNumber: `WS-${Date.now().toString().slice(-6)}`,
+              mfgDate: new Date(),
+              expiryDate: new Date(Date.now() + 730 * 86400000),
+              quantity: targetQty,
+              purchasePrice: med.purchasePrice,
+              mrp: med.mrp,
+              status: 'Safe'
+            }
+          });
+        }
+      }
     }
 
     if (dto.scheme) {
+      const cleanScheme = String(dto.scheme).trim();
+      const qtyMatch = cleanScheme.match(/(\d+)\s*\+\s*(\d+)/);
+      const buyQuantity = qtyMatch ? Number(qtyMatch[1]) : 10;
+      const freeQuantity = qtyMatch ? Number(qtyMatch[2]) : 1;
       const existingScheme = await this.prisma.wholesaleScheme.findFirst({
         where: { tenantId: tenant.id, medicineName: med.name }
       });
       if (existingScheme) {
         await this.prisma.wholesaleScheme.update({
           where: { id: existingScheme.id },
-          data: { schemeName: dto.scheme }
+          data: { schemeName: cleanScheme, buyQuantity, freeQuantity }
         });
       } else {
         await this.prisma.wholesaleScheme.create({
           data: {
             tenantId: tenant.id,
-            schemeName: dto.scheme,
+            schemeName: cleanScheme,
             medicineName: med.name,
+            buyQuantity,
+            freeQuantity,
             endDate: new Date(Date.now() + 90 * 86400000)
           }
         });
@@ -1670,6 +1724,10 @@ export class DistributorService {
         id: inv.id,
         date: inv.date.toISOString().slice(0, 10),
         type: 'DEBIT_INVOICE',
+        title: `Wholesale Invoice (${inv.paymentMethod})`,
+        notes: inv.paymentStatus === 'Paid' ? 'Settled Tax Invoice' : 'Credit / Partial Khata Billing',
+        refNumber: inv.invoiceNumber,
+        mode: inv.paymentMethod || 'Credit',
         reference: inv.invoiceNumber,
         description: `Wholesale Invoice (${inv.paymentMethod})`,
         debit: Number(inv.grandTotal),
@@ -1681,6 +1739,10 @@ export class DistributorService {
         id: ord.id,
         date: ord.orderDate.toISOString().slice(0, 10),
         type: 'B2B_ORDER',
+        title: `B2B Order ${ord.orderNumber}`,
+        notes: `Order Status: ${ord.status}`,
+        refNumber: ord.invoiceNumber || ord.orderNumber,
+        mode: 'B2B Order',
         reference: ord.invoiceNumber || ord.orderNumber,
         description: `B2B Order ${ord.orderNumber} (${ord.status})`,
         debit: Number(ord.totalAmount),
@@ -1693,6 +1755,10 @@ export class DistributorService {
         id: p.id,
         date: (d.paymentDate || p.createdAt.toISOString()).slice(0, 10),
         type: 'CREDIT_PAYMENT',
+        title: 'Payment Received',
+        notes: d.notes || `Settled via ${d.paymentMode || 'UPI'}`,
+        refNumber: d.receiptNumber || p.id.slice(0, 8),
+        mode: d.paymentMode || 'UPI',
         reference: d.receiptNumber || p.id.slice(0, 8),
         description: `Payment Received (${d.paymentMode || 'UPI'}) ${d.referenceNumber || ''}`,
         debit: 0,
@@ -1700,12 +1766,50 @@ export class DistributorService {
       });
     }
 
+    const netOutstanding = Number(conn?.outstandingBalance || 0);
+    const creditLimit = Number(conn?.creditLimit || 150000);
+    const totalRawNet = entries.reduce((acc, e) => acc + (Number(e.debit) || 0) - (Number(e.credit) || 0), 0);
+    const openingCarry = Math.max(0, Number((netOutstanding - totalRawNet).toFixed(2)));
+    if (openingCarry > 0) {
+      entries.push({
+        id: `OPEN-${ret.id}`,
+        date: (conn?.createdAt ? new Date(conn.createdAt) : new Date()).toISOString().slice(0, 10),
+        type: 'OPENING_BALANCE',
+        title: 'Opening Khata Balance',
+        notes: 'Carried forward B2B chemist receivable',
+        refNumber: 'OPEN-BAL',
+        mode: 'Credit Ledger',
+        reference: 'OPEN-BAL',
+        description: 'Opening Khata Balance',
+        debit: openingCarry,
+        credit: 0
+      });
+    }
+
+    const chronological = [...entries].sort((a, b) => a.date.localeCompare(b.date));
+    let runningBalance = 0;
+    const withBalances = chronological.map((entry) => {
+      runningBalance = Math.max(0, Number((runningBalance + (Number(entry.debit) || 0) - (Number(entry.credit) || 0)).toFixed(2)));
+      return { ...entry, balance: runningBalance };
+    });
+
+    const ledgerDesc = [...withBalances].reverse();
+    const totalDebit = Number(withBalances.reduce((s, e) => s + (Number(e.debit) || 0), 0).toFixed(2));
+    const totalCredit = Number(withBalances.reduce((s, e) => s + (Number(e.credit) || 0), 0).toFixed(2));
+
     return {
       retailerName: ret.businessName,
       retailerTenantCode: ret.tenantCode,
-      creditLimit: Number(conn?.creditLimit || 150000),
-      outstandingBalance: Number(conn?.outstandingBalance || 0),
-      entries: entries.sort((a, b) => b.date.localeCompare(a.date))
+      creditLimit,
+      outstandingBalance: netOutstanding,
+      summary: {
+        totalDebit,
+        totalCredit,
+        netOutstanding,
+        availableCredit: Math.max(0, creditLimit - netOutstanding)
+      },
+      ledger: ledgerDesc,
+      entries: ledgerDesc
     };
   }
 
