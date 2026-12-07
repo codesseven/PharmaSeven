@@ -1282,10 +1282,10 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
   const gstin = profileData?.tenant?.gstin || '27AABCM8234M1Z5';
 
   return (
-    <div className="space-y-6">
+    <div className={activeTab === 'wholesale_pos' ? 'flex flex-col gap-2 lg:flex-1 lg:min-h-0 lg:overflow-hidden' : 'space-y-6'}>
       {/* Action Success Toast */}
       {actionSuccessMsg && (
-        <div className="bg-emerald-600 text-white px-4 py-3 rounded-xl shadow-lg flex items-center justify-between animate-fade-in text-xs font-bold">
+        <div className={`bg-emerald-600 text-white px-4 ${activeTab === 'wholesale_pos' ? 'py-1.5 shrink-0' : 'py-3'} rounded-xl shadow-lg flex items-center justify-between animate-fade-in text-xs font-bold`}>
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4" />
             <span>{actionSuccessMsg}</span>
@@ -1361,7 +1361,8 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
             <button
               type="button"
               onClick={() => {
-                setActiveTab('wholesale_pos');
+                if (onNavigate) onNavigate('wholesale_pos');
+                else setActiveTab('wholesale_pos');
                 setTimeout(() => posSearchInputRef.current?.focus(), 60);
               }}
               className="px-3.5 py-1.5 bg-[#16B8B0] hover:bg-teal-400 text-slate-950 font-black rounded-xl text-xs shadow-md transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
@@ -1409,7 +1410,12 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
             <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-xs flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-black text-slate-500 uppercase tracking-wider px-1">Quick Suite Access:</span>
               {[
-                { label: 'Wholesale POS', icon: Receipt, tab: 'wholesale_pos', action: () => setActiveTab('wholesale_pos') },
+                {
+                  label: 'Wholesale POS',
+                  icon: Receipt,
+                  tab: 'wholesale_pos',
+                  action: () => (onNavigate ? onNavigate('wholesale_pos') : setActiveTab('wholesale_pos'))
+                },
                 { label: 'Sales & Returns', icon: RotateCcw, tab: 'sales' },
                 { label: 'Manufacturing Inwards', icon: Truck, tab: 'purchase' },
                 { label: 'Warehouse Stock', icon: Boxes, tab: 'inventory' },
@@ -1701,25 +1707,24 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
       {/* TAB 2: WHOLESALE POS COUNTER BILLING (ULTRA-FAST & STREAMLINED) */}
       {/* ========================================================================= */}
       {activeTab === 'wholesale_pos' && (
-        <div className="space-y-3.5 animate-fade-in">
-          {/* Top Clean Buyer Card & Desk Actions */}
-          <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col gap-2.5 text-xs">
-            {/* Row 1: Buyer Selector + Desk Actions */}
-            <div className="flex flex-col gap-2.5">
-              {/* Top: Chemist Identity Switcher (Never compressed by toolbar buttons) */}
-              <div className="flex items-center gap-2.5 flex-wrap flex-1 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-teal-50 text-[#008F91] flex items-center justify-center font-bold border border-teal-200/60 shrink-0">
-                  <Building2 className="w-4 h-4" />
+        <div className="flex flex-col gap-2 lg:flex-1 lg:min-h-0 lg:overflow-hidden animate-fade-in">
+          {/* Top Compact Buyer Card & Desk Actions (Single-Screen Header) */}
+          <div className="shrink-0 bg-white px-3 py-1.5 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col gap-1.5 text-xs">
+            {/* Row 1: Buyer Selector + Walk-in Toggle + Inline KYC/Credit Pills */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 flex-wrap flex-1 min-w-[260px]">
+                <div className="w-7 h-7 rounded-lg bg-teal-50 text-[#008F91] flex items-center justify-center font-bold border border-teal-200/60 shrink-0">
+                  <Building2 className="w-3.5 h-3.5" />
                 </div>
                 {posBuyerType === 'REGISTERED_RETAILER' ? (
-                  <div className="min-w-[220px] flex-1 max-w-xl">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block leading-tight mb-0.5 whitespace-nowrap">
-                      B2B Chemist / Buyer
+                  <div className="min-w-[200px] flex-1 max-w-md flex items-center gap-1.5">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider shrink-0 whitespace-nowrap">
+                      B2B Chemist:
                     </span>
                     <select
                       value={posSelectedRetailerId}
                       onChange={e => setPosSelectedRetailerId(e.target.value)}
-                      className="w-full font-bold text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 hover:border-[#008F91] focus:border-[#008F91] outline-hidden cursor-pointer truncate"
+                      className="w-full font-bold text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 hover:border-[#008F91] focus:border-[#008F91] outline-hidden cursor-pointer truncate"
                     >
                       <option value="">-- Select Registered Chemist --</option>
                       {retailers.map(r => {
@@ -1737,30 +1742,30 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                   </div>
                 ) : (
                   <div className="min-w-0 flex-1">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block leading-tight mb-0.5">
-                      Walk-in B2B / Clinic
-                    </span>
-                    <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider whitespace-nowrap">
+                        Walk-in:
+                      </span>
                       <input
                         type="text"
                         placeholder="Chemist / Clinic Name *"
                         value={posWalkinName}
                         onChange={e => setPosWalkinName(e.target.value)}
-                        className="py-1.5 px-2.5 border border-slate-300 rounded-lg font-bold text-xs text-slate-900 focus:border-[#008F91] w-52 sm:w-56"
+                        className="py-1 px-2 border border-slate-300 rounded-lg font-bold text-xs text-slate-900 focus:border-[#008F91] w-44 sm:w-48"
                       />
                       <input
                         type="text"
                         placeholder="GSTIN (15-digit)"
                         value={posWalkinGstin}
                         onChange={e => setPosWalkinGstin(e.target.value.toUpperCase())}
-                        className="py-1.5 px-2.5 border border-slate-300 rounded-lg font-mono text-xs text-slate-900 focus:border-[#008F91] w-44 uppercase"
+                        className="py-1 px-2 border border-slate-300 rounded-lg font-mono text-xs text-slate-900 focus:border-[#008F91] w-36 uppercase"
                       />
                       <input
                         type="text"
                         placeholder="Drug License No *"
                         value={posWalkinDl}
                         onChange={e => setPosWalkinDl(e.target.value.toUpperCase())}
-                        className="py-1.5 px-2.5 border border-slate-300 rounded-lg font-mono text-xs text-slate-900 focus:border-[#008F91] w-56 sm:w-64 uppercase"
+                        className="py-1 px-2 border border-slate-300 rounded-lg font-mono text-xs text-slate-900 focus:border-[#008F91] w-44 sm:w-48 uppercase"
                       />
                     </div>
                   </div>
@@ -1770,14 +1775,50 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setPosBuyerType(prev => (prev === 'REGISTERED_RETAILER' ? 'WALKIN' : 'REGISTERED_RETAILER'))}
-                  className="px-2.5 py-1.5 rounded-lg bg-teal-50/80 hover:bg-teal-100 border border-teal-200/80 text-xs text-[#008F91] font-bold cursor-pointer shrink-0 transition-colors"
+                  className="px-2 py-1 rounded-lg bg-teal-50/80 hover:bg-teal-100 border border-teal-200/80 text-[11px] text-[#008F91] font-bold cursor-pointer shrink-0 transition-colors whitespace-nowrap"
                 >
                   {posBuyerType === 'REGISTERED_RETAILER' ? '+ Walk-in Chemist' : '← Registered Chemist'}
                 </button>
               </div>
 
-              {/* Desk Quick Actions + Live Clock + Barcode / Sticker Tools */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+              {/* Inline Registered Chemist KYC & Credit Strip */}
+              {posBuyerType === 'REGISTERED_RETAILER' && (() => {
+                const selectedRetailer = retailers.find(x =>
+                  (x.retailerTenantId && x.retailerTenantId === posSelectedRetailerId) ||
+                  (x.businessId && x.businessId === posSelectedRetailerId) ||
+                  (x.retailerId && x.retailerId === posSelectedRetailerId) ||
+                  (x.id && x.id === posSelectedRetailerId)
+                );
+
+                if (!selectedRetailer) return null;
+
+                const gstin = selectedRetailer.retailerGstin || selectedRetailer.gstin || '27AAACP0912K1Z8';
+                const dl = selectedRetailer.retailerDl || selectedRetailer.dlNumber || '20B-MH-PUN-9912';
+                const due = Number(selectedRetailer.outstandingBalance || 0);
+                const limit = Number(selectedRetailer.creditLimit || 150000);
+                const avail = Number(selectedRetailer.availableCredit ?? (limit - due));
+
+                return (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="px-2 py-0.5 bg-slate-50 border border-slate-200 rounded-md font-mono text-slate-700 whitespace-nowrap">
+                      GST: <strong className="text-slate-900">{gstin}</strong>
+                    </span>
+                    <span className="px-2 py-0.5 bg-slate-50 border border-slate-200 rounded-md font-mono text-slate-700 whitespace-nowrap hidden xl:inline-flex">
+                      DL: <strong className="text-slate-900 ml-1">{dl}</strong>
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-md border font-bold font-mono whitespace-nowrap ${due > 0 ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}`}>
+                      Due: ₹{due.toLocaleString('en-IN')}
+                    </span>
+                    <span className="px-2 py-0.5 bg-teal-50/70 border border-teal-200/80 rounded-md text-[#003F46] font-bold font-mono whitespace-nowrap">
+                      Credit: ₹{avail.toLocaleString('en-IN')} / ₹{limit.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                );
+              })()}
+            </div>
+
+            {/* Row 2: Desk Quick Actions + Live Clock + Barcode / Sticker Tools */}
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
                 <div className="px-2 py-1 bg-teal-50 border border-teal-200 rounded-lg flex items-center gap-1 text-[11px] font-mono font-bold text-[#003F46]">
                   <Clock className="w-3 h-3 text-[#008F91]" />
                   <span>{liveDateFormatted}</span>
@@ -1858,58 +1899,22 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
               </div>
             </div>
 
-            {/* Row 2: Connected Chemist KYC & Credit Strip (Full Width, No Horizontal Clipping) */}
-            {posBuyerType === 'REGISTERED_RETAILER' && (() => {
-              const selectedRetailer = retailers.find(x =>
-                (x.retailerTenantId && x.retailerTenantId === posSelectedRetailerId) ||
-                (x.businessId && x.businessId === posSelectedRetailerId) ||
-                (x.retailerId && x.retailerId === posSelectedRetailerId) ||
-                (x.id && x.id === posSelectedRetailerId)
-              );
-
-              if (!selectedRetailer) return null;
-
-              const gstin = selectedRetailer.retailerGstin || selectedRetailer.gstin || '27AAACP0912K1Z8';
-              const dl = selectedRetailer.retailerDl || selectedRetailer.dlNumber || '20B-MH-PUN-9912';
-              const due = Number(selectedRetailer.outstandingBalance || 0);
-              const limit = Number(selectedRetailer.creditLimit || 150000);
-              const avail = Number(selectedRetailer.availableCredit ?? (limit - due));
-
-              return (
-                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
-                  <span className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-mono text-slate-700">
-                    GST: <strong className="text-slate-900">{gstin}</strong>
-                  </span>
-                  <span className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-mono text-slate-700">
-                    DL: <strong className="text-slate-900">{dl}</strong>
-                  </span>
-                  <span className={`px-2.5 py-1 rounded-lg border font-bold font-mono ${due > 0 ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}`}>
-                    Outstanding Due: ₹{due.toLocaleString('en-IN')}
-                  </span>
-                  <span className="px-2.5 py-1 bg-teal-50/70 border border-teal-200/80 rounded-lg text-[#003F46] font-bold font-mono">
-                    Available Credit: ₹{avail.toLocaleString('en-IN')} / ₹{limit.toLocaleString('en-IN')}
-                  </span>
-                </div>
-              );
-            })()}
-          </div>
-
           {/* Barcode / Scan Alert Flash Toast */}
           {scanAlert && (
-            <div className="bg-[#003F46] text-teal-100 border border-teal-400/40 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 animate-fade-in shadow-xs">
-              <Zap className="w-4 h-4 text-amber-400 shrink-0" />
+            <div className="shrink-0 bg-[#003F46] text-teal-100 border border-teal-400/40 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-2 animate-fade-in shadow-xs">
+              <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span>{scanAlert}</span>
             </div>
           )}
 
-          {/* Main 2-Column Split Layout */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          {/* Main 2-Column Split Layout (Fixed-Viewport Height-Locked on Desktop) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 lg:flex-1 lg:min-h-0 lg:overflow-hidden">
             {/* Left Column (8 of 12 = 67%): Fast Universal Search + Invoice Items Table + Fast Picks */}
-            <div className="lg:col-span-8 space-y-3">
+            <div className="lg:col-span-8 flex flex-col gap-2 lg:min-h-0 lg:h-full">
               {/* Universal Barcode & Medicine Search Bar */}
-              <div className="bg-white p-3 rounded-2xl border border-slate-200/90 shadow-xs space-y-2 relative">
+              <div className="shrink-0 bg-white p-2 rounded-2xl border border-slate-200/90 shadow-xs space-y-1.5 relative">
                 <div className="relative">
-                  <Barcode className="w-5 h-5 absolute left-3 top-2.5 text-slate-400" />
+                  <Barcode className="w-4 h-4 absolute left-3 top-2 text-slate-400" />
                   <input
                     ref={posSearchInputRef}
                     data-barcode-input="true"
@@ -1923,16 +1928,16 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                         handleBarcodeOrInstantAdd(posSearchTerm);
                       }
                     }}
-                    className="w-full pl-10 pr-28 py-2.5 border border-slate-300 rounded-xl text-xs font-semibold focus:border-[#008F91] focus:ring-2 focus:ring-[#008F91]/20 outline-hidden transition-all bg-slate-50/50 focus:bg-white"
+                    className="w-full pl-9 pr-24 py-1.5 border border-slate-300 rounded-xl text-xs font-semibold focus:border-[#008F91] focus:ring-2 focus:ring-[#008F91]/20 outline-hidden transition-all bg-slate-50/50 focus:bg-white"
                   />
-                  <div className="absolute right-2 top-2 flex items-center gap-1.5">
+                  <div className="absolute right-1.5 top-1 flex items-center gap-1">
                     <span className="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded text-[10px] font-mono font-bold border border-slate-200">
                       F2
                     </span>
                     <button
                       type="button"
                       onClick={() => handleBarcodeOrInstantAdd(posSearchTerm)}
-                      className="px-2.5 py-1 bg-[#008F91] hover:bg-teal-700 text-white rounded-lg text-xs font-bold cursor-pointer transition-all shadow-2xs"
+                      className="px-2 py-0.5 bg-[#008F91] hover:bg-teal-700 text-white rounded-lg text-[11px] font-bold cursor-pointer transition-all shadow-2xs"
                     >
                       + Add
                     </button>
@@ -2043,9 +2048,9 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                 )}
               </div>
 
-              {/* Invoice Items Table (The Hero Section!) */}
-              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
-                <div className="p-3.5 border-b border-slate-100 flex items-center justify-between">
+              {/* Invoice Items Table (Scrolls internally within fixed-height viewport) */}
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs flex-1 min-h-0 flex flex-col overflow-hidden">
+                <div className="px-3.5 py-2 border-b border-slate-100 flex items-center justify-between shrink-0">
                   <div className="flex items-center gap-2">
                     <Receipt className="w-4 h-4 text-[#008F91]" />
                     <h3 className="font-bold text-sm text-slate-900">
@@ -2062,9 +2067,9 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                 </div>
 
                 {posCart.length === 0 ? (
-                  <div className="p-8 text-center space-y-3">
-                    <div className="w-12 h-12 bg-slate-100 text-slate-400 rounded-2xl flex items-center justify-center mx-auto">
-                      <ShoppingBag className="w-6 h-6" />
+                  <div className="p-4 flex-1 flex flex-col items-center justify-center text-center space-y-2.5">
+                    <div className="w-10 h-10 bg-slate-100 text-slate-400 rounded-xl flex items-center justify-center mx-auto">
+                      <ShoppingBag className="w-5 h-5" />
                     </div>
                     <div>
                       <h4 className="font-bold text-sm text-slate-800">Your wholesale bill is empty</h4>
@@ -2072,7 +2077,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                         Scan a barcode or use the search bar above (Press F2) to add medicines to this bill.
                       </p>
                     </div>
-                    <div className="flex items-center justify-center gap-2 flex-wrap pt-1 text-xs">
+                    <div className="flex items-center justify-center gap-2 flex-wrap text-xs">
                       <span className="text-slate-400 text-[11px]">⚡ Fast Add:</span>
                       {catalog.slice(0, 3).map(p => (
                         <button
@@ -2087,9 +2092,9 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
+                  <div className="overflow-auto flex-1 min-h-0">
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                      <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 sticky top-0 z-10">
                         <tr>
                           <th className="p-3 w-8">#</th>
                           <th className="p-3">Medicine &amp; Salt</th>
@@ -2252,10 +2257,10 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
               </div>
 
               {/* Fast-Picks Shelf (⚡ Popular Depot SKUs) */}
-              <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 shadow-xs space-y-2.5">
+              <div className="shrink-0 bg-white p-2.5 rounded-2xl border border-slate-200/90 shadow-xs space-y-1.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
-                    <Zap className="w-4 h-4 text-amber-500" />
+                    <Zap className="w-3.5 h-3.5 text-amber-500" />
                     <span>Fast-Picks Depot Shelf</span>
                     <span className="text-[10px] text-slate-400 font-normal">(1-Click Counter Add)</span>
                   </div>
@@ -2264,7 +2269,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
                   {catalog
                     .filter(p => {
                       if (posCategoryFilter === 'ALL') return true;
@@ -2283,34 +2288,31 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                       return (
                         <div
                           key={prod.id}
-                          className="p-2.5 border border-slate-200/80 hover:border-teal-400 rounded-xl bg-slate-50/50 hover:bg-teal-50/20 transition-all flex flex-col justify-between space-y-2 text-xs"
+                          className="p-2 border border-slate-200/80 hover:border-teal-400 rounded-xl bg-slate-50/50 hover:bg-teal-50/20 transition-all flex flex-col justify-between space-y-1 text-xs"
                         >
                           <div>
                             <div className="font-bold text-slate-900 line-clamp-1">{prod.name}</div>
-                            <div className="text-[10px] text-slate-500 line-clamp-1">{prod.genericName || 'Formula'}</div>
-                            <div className="flex items-center justify-between gap-1.5 mt-1.5 text-[10px]">
-                              <span className="font-mono font-bold text-slate-900">PTR: ₹{ptr.toFixed(2)}</span>
-                              <span className="text-slate-400 line-through">MRP: ₹{mrp.toFixed(2)}</span>
-                            </div>
-                            <div className="mt-1">
-                              <span className="inline-block px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200/80 text-amber-800 font-bold text-[10px] truncate max-w-full">
-                                {prod.scheme || '10+1 Free'}
+                            <div className="flex items-center justify-between gap-1 mt-0.5 text-[10px]">
+                              <span className="font-mono font-bold text-slate-900 whitespace-nowrap">PTR: ₹{ptr.toFixed(0)}</span>
+                              <span className="text-slate-400 line-through whitespace-nowrap">₹{mrp.toFixed(0)}</span>
+                              <span className="px-1 py-0.2 rounded bg-amber-50 border border-amber-200/80 text-amber-800 font-bold text-[9px] truncate max-w-[72px]">
+                                {prod.scheme || '10+1'}
                               </span>
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-1.5 pt-1 border-t border-slate-200/60">
+                          <div className="flex items-center gap-1 pt-1 border-t border-slate-200/60">
                             <button
                               type="button"
                               onClick={() => handleOpenBatchPicker(prod)}
-                              className="px-2 py-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-[10px] font-bold cursor-pointer"
+                              className="px-1.5 py-0.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-md text-[10px] font-bold cursor-pointer"
                             >
                               Batches
                             </button>
                             <button
                               type="button"
                               onClick={() => handleAddProductToPosCart(prod)}
-                              className="flex-1 py-1 bg-[#008F91] hover:bg-teal-700 text-white rounded-lg text-[10px] font-bold cursor-pointer transition-all shadow-2xs text-center"
+                              className="flex-1 py-0.5 bg-[#008F91] hover:bg-teal-700 text-white rounded-md text-[10px] font-bold cursor-pointer transition-all shadow-2xs text-center"
                             >
                               + Quick Add
                             </button>
@@ -2323,14 +2325,14 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
             </div>
 
             {/* Right Column (4 of 12 = 33%): Wholesale Bill Summary & Checkout Dock */}
-            <div className="lg:col-span-4 space-y-3">
-              <div className="bg-white p-5 rounded-2xl border border-slate-200/90 shadow-xs space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="lg:col-span-4 flex flex-col lg:min-h-0 lg:h-full">
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs flex flex-col lg:h-full lg:min-h-0 overflow-hidden">
+                <div className="shrink-0 flex items-center justify-between border-b border-slate-100 px-3.5 py-2">
                   <div>
-                    <h3 className="font-bold text-base text-slate-900">Wholesale Bill Summary</h3>
-                    <p className="text-[11px] text-slate-400">Form 20B/21B Wholesale Compliance</p>
+                    <h3 className="font-bold text-sm text-slate-900 leading-tight">Wholesale Bill Summary</h3>
+                    <p className="text-[10px] text-slate-400">Form 20B/21B Wholesale Compliance</p>
                   </div>
-                  <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 font-bold border border-teal-200">
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 font-bold border border-teal-200">
                     Marg Engine
                   </span>
                 </div>
@@ -2377,286 +2379,259 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                   const isCreditBreached = posPaymentMode === 'CreditLedger' && grandTotal > availCredit;
 
                   return (
-                    <div className="space-y-3 text-xs">
-                      <div className="flex justify-between items-center text-slate-600">
-                        <span className="font-medium">Gross Line Subtotal:</span>
-                        <span className="font-mono font-bold text-slate-900 text-sm">₹{subTotal.toFixed(2)}</span>
-                      </div>
-
-                      {/* Cash Discount (CD%) Selector */}
-                      <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200/80 space-y-1.5">
-                        <div className="flex justify-between items-center text-[11px]">
-                          <span className="font-bold text-slate-700">Cash Discount (CD%):</span>
-                          <span className="font-mono text-emerald-700 font-bold">-₹{cashDiscountAmount.toFixed(2)}</span>
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
-                          {[0, 1, 2, 3].map(pct => (
-                            <button
-                              key={pct}
-                              type="button"
-                              onClick={() => setPosCashDiscountPercent(pct)}
-                              className={`py-1 text-[11px] font-bold rounded-lg border transition-all cursor-pointer text-center ${
-                                posCashDiscountPercent === pct
-                                  ? 'bg-[#008F91] text-white border-[#008F91] shadow-2xs'
-                                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                              }`}
-                            >
-                              {pct === 0 ? 'None' : `${pct}%`}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="flex justify-between items-center text-slate-700 font-semibold">
-                        <span>Taxable Subtotal:</span>
-                        <span className="font-mono font-bold text-slate-900">₹{taxableSubtotal.toFixed(2)}</span>
-                      </div>
-
-                      <div className="flex justify-between items-center text-emerald-700 font-bold">
-                        <span>Free Units Applied:</span>
-                        <span className="bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 text-emerald-800 text-[11px]">
-                          +{totalFreeUnits} Free Units
-                        </span>
-                      </div>
-
-                      {/* GST Split (Intra vs Inter) */}
-                      {isInterState ? (
+                    <>
+                      {/* Scrollable Breakdown & Calculator Region */}
+                      <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-2 space-y-1.5 text-xs">
                         <div className="flex justify-between items-center text-slate-600">
-                          <span>IGST (12% - Inter-State):</span>
-                          <span className="font-mono font-semibold">₹{totalGst.toFixed(2)}</span>
+                          <span className="font-medium">Gross Line Subtotal:</span>
+                          <span className="font-mono font-bold text-slate-900">₹{subTotal.toFixed(2)}</span>
                         </div>
-                      ) : (
-                        <>
-                          <div className="flex justify-between items-center text-slate-600">
-                            <span>CGST (6%):</span>
-                            <span className="font-mono font-semibold">₹{(totalGst / 2).toFixed(2)}</span>
-                          </div>
-                          <div className="flex justify-between items-center text-slate-600">
-                            <span>SGST (6%):</span>
-                            <span className="font-mono font-semibold">₹{(totalGst / 2).toFixed(2)}</span>
-                          </div>
-                        </>
-                      )}
 
-                      <div className="flex justify-between items-center text-slate-500 text-[11px]">
-                        <span>Round Off:</span>
-                        <span className="font-mono font-semibold">{roundOff >= 0 ? `+${roundOff.toFixed(2)}` : roundOff.toFixed(2)}</span>
-                      </div>
+                        {/* Cash Discount (CD%) Selector */}
+                        <div className="bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200/80 space-y-1">
+                          <div className="flex justify-between items-center text-[11px]">
+                            <span className="font-bold text-slate-700">Cash Discount (CD%):</span>
+                            <span className="font-mono text-emerald-700 font-bold">-₹{cashDiscountAmount.toFixed(2)}</span>
+                          </div>
+                          <div className="grid grid-cols-4 gap-1">
+                            {[0, 1, 2, 3].map(pct => (
+                              <button
+                                key={pct}
+                                type="button"
+                                onClick={() => setPosCashDiscountPercent(pct)}
+                                className={`py-0.5 text-[11px] font-bold rounded-md border transition-all cursor-pointer text-center ${
+                                  posCashDiscountPercent === pct
+                                    ? 'bg-[#008F91] text-white border-[#008F91] shadow-2xs'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                }`}
+                              >
+                                {pct === 0 ? 'None' : `${pct}%`}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
 
-                      {/* Highlighted Grand Total Display Box */}
-                      <div className="bg-gradient-to-r from-teal-50 to-emerald-50 p-3.5 rounded-xl border border-teal-200/90 flex items-center justify-between shadow-2xs">
-                        <div>
-                          <span className="text-[11px] uppercase font-bold text-teal-900 tracking-wider block">
-                            Grand Total (Payable)
+                        <div className="flex justify-between items-center text-slate-700 font-semibold">
+                          <span>Taxable Subtotal:</span>
+                          <span className="font-mono font-bold text-slate-900">₹{taxableSubtotal.toFixed(2)}</span>
+                        </div>
+
+                        <div className="flex justify-between items-center text-emerald-700 font-bold">
+                          <span>Free Units Applied:</span>
+                          <span className="bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 text-emerald-800 text-[10px]">
+                            +{totalFreeUnits} Free Units
                           </span>
-                          <span className="text-[10px] text-slate-500">
-                            Net B2B Tax Invoice Amount
-                          </span>
                         </div>
-                        <div className="text-2xl font-black text-[#003F46] font-mono tracking-tight">
-                          ₹{grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                        </div>
-                      </div>
 
-                      {/* Statutory E-Way Bill Notice if > 50,000 */}
-                      {grandTotal > 50000 && (
-                        <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 font-bold flex items-center gap-1.5">
-                          <Truck className="w-4 h-4 text-amber-600 shrink-0" />
-                          <span>Part-A e-Way Bill mandatory (Invoice &gt; ₹50,000)</span>
-                        </div>
-                      )}
-
-                      {/* Payment Method Selector */}
-                      <div className="space-y-1.5 pt-2 border-t border-slate-100">
-                        <label className="block font-bold text-slate-700 text-xs">
-                          Payment Mode <span className="text-[10px] font-normal text-slate-400">(F9 to cycle)</span>
-                        </label>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {[
-                            { id: 'Cash', label: '💵 Cash (F9)' },
-                            { id: 'UPI', label: '📱 UPI / QR' },
-                            { id: 'BankTransfer', label: '🏦 NEFT / RTGS' },
-                            { id: 'CreditLedger', label: '📖 Add to Khata (Credit)' },
-                            { id: 'Split', label: '⚡ Split Payment (Partial Cash + Khata)', fullWidth: true }
-                          ].map(pm => (
-                            <button
-                              key={pm.id}
-                              type="button"
-                              onClick={() => setPosPaymentMode(pm.id)}
-                              className={`py-2 px-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer text-center ${
-                                (pm as any).fullWidth ? 'sm:col-span-2' : ''
-                              } ${
-                                posPaymentMode === pm.id
-                                  ? 'bg-[#003F46] text-white border-[#003F46] shadow-2xs'
-                                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                              }`}
-                            >
-                              {pm.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Split Payment Calculator (Partial Cash + Balance to Khata) */}
-                      {posPaymentMode === 'Split' && (
-                        <div className="p-3 bg-teal-50/80 border border-teal-200 rounded-2xl space-y-2 text-xs">
-                          <div className="flex items-center justify-between font-bold text-teal-900">
-                            <span className="flex items-center gap-1">
-                              <Zap className="w-3.5 h-3.5 text-teal-700" />
-                              Split Billing (Partial Cash + Balance to Credit Khata)
-                            </span>
-                            <span className="font-mono font-black text-teal-800">Bill Total: ₹{grandTotal.toLocaleString('en-IN')}</span>
+                        {/* GST Split (Intra vs Inter) */}
+                        {isInterState ? (
+                          <div className="flex justify-between items-center text-slate-600">
+                            <span>IGST (12% - Inter-State):</span>
+                            <span className="font-mono font-semibold">₹{totalGst.toFixed(2)}</span>
                           </div>
-                          <div>
-                            <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                              Cash Received Now (₹):
-                            </label>
-                            <input
-                              type="number"
-                              min="0"
-                              max={grandTotal}
-                              value={posTenderedCash || ''}
-                              placeholder="e.g. 500"
-                              onChange={e => setPosTenderedCash(Number(e.target.value))}
-                              className="w-full px-3 py-1.5 bg-white border border-teal-300 rounded-xl font-mono font-bold text-sm text-slate-900 focus:outline-teal-600 shadow-2xs"
-                            />
+                        ) : (
+                          <div className="flex justify-between items-center text-slate-600 text-[11px]">
+                            <span>CGST (6%) + SGST (6%):</span>
+                            <span className="font-mono font-semibold">₹{(totalGst / 2).toFixed(2)} + ₹{(totalGst / 2).toFixed(2)}</span>
                           </div>
-                          <div className="bg-white/90 p-2.5 rounded-xl border border-teal-100 space-y-1 text-[11px] font-semibold text-slate-700">
-                            <div className="flex justify-between">
-                              <span>Added to Khata Balance:</span>
-                              <span className="font-bold text-rose-700 font-mono">
-                                ₹{Math.max(0, grandTotal - (Number(posTenderedCash) || 0)).toLocaleString('en-IN')}
+                        )}
+
+                        <div className="flex justify-between items-center text-slate-500 text-[11px]">
+                          <span>Round Off:</span>
+                          <span className="font-mono font-semibold">{roundOff >= 0 ? `+${roundOff.toFixed(2)}` : roundOff.toFixed(2)}</span>
+                        </div>
+
+                        {/* Statutory E-Way Bill Notice if > 50,000 */}
+                        {grandTotal > 50000 && (
+                          <div className="p-2 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 font-bold flex items-center gap-1.5">
+                            <Truck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            <span>Part-A e-Way Bill mandatory (&gt; ₹50,000)</span>
+                          </div>
+                        )}
+
+                        {/* Split Payment Calculator (Partial Cash + Balance to Khata) */}
+                        {posPaymentMode === 'Split' && (
+                          <div className="p-2.5 bg-teal-50/80 border border-teal-200 rounded-xl space-y-1.5 text-xs">
+                            <div className="flex items-center justify-between font-bold text-teal-900 text-[11px]">
+                              <span className="flex items-center gap-1">
+                                <Zap className="w-3 h-3 text-teal-700" />
+                                Split Billing (Cash + Khata)
                               </span>
+                              <span className="font-mono font-black text-teal-800">₹{grandTotal.toLocaleString('en-IN')}</span>
                             </div>
-                            {(() => {
-                              const selectedRet = retailers.find(x =>
-                                (x.retailerTenantId && x.retailerTenantId === posSelectedRetailerId) ||
-                                (x.businessId && x.businessId === posSelectedRetailerId) ||
-                                (x.retailerId && x.retailerId === posSelectedRetailerId) ||
-                                (x.id && x.id === posSelectedRetailerId)
-                              );
-                              if (!selectedRet) return null;
-                              const oldDue = Number(selectedRet.outstandingBalance || 0);
-                              const newClosing = oldDue + Math.max(0, grandTotal - (Number(posTenderedCash) || 0));
-                              return (
-                                <>
-                                  <div className="flex justify-between text-slate-500">
-                                    <span>Chemist Previous Due:</span>
-                                    <span className="font-mono">₹{oldDue.toLocaleString('en-IN')}</span>
-                                  </div>
-                                  <div className="flex justify-between text-slate-900 font-bold border-t border-slate-200 pt-1">
+                            <div>
+                              <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                                Cash Received Now (₹):
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                max={grandTotal}
+                                value={posTenderedCash || ''}
+                                placeholder="e.g. 500"
+                                onChange={e => setPosTenderedCash(Number(e.target.value))}
+                                className="w-full px-2.5 py-1 bg-white border border-teal-300 rounded-lg font-mono font-bold text-xs text-slate-900 focus:outline-teal-600 shadow-2xs"
+                              />
+                            </div>
+                            <div className="bg-white/90 p-2 rounded-lg border border-teal-100 space-y-0.5 text-[11px] font-semibold text-slate-700">
+                              <div className="flex justify-between">
+                                <span>Added to Khata:</span>
+                                <span className="font-bold text-rose-700 font-mono">
+                                  ₹{Math.max(0, grandTotal - (Number(posTenderedCash) || 0)).toLocaleString('en-IN')}
+                                </span>
+                              </div>
+                              {selectedRet && (() => {
+                                const oldDue = Number(selectedRet.outstandingBalance || 0);
+                                const newClosing = oldDue + Math.max(0, grandTotal - (Number(posTenderedCash) || 0));
+                                return (
+                                  <div className="flex justify-between text-slate-900 font-bold border-t border-slate-200 pt-0.5">
                                     <span>New Closing Due:</span>
                                     <span className="font-mono text-rose-800 font-black">
                                       ₹{newClosing.toLocaleString('en-IN')}
                                     </span>
                                   </div>
-                                </>
-                              );
-                            })()}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Full Khata Mode Breakdown */}
-                      {posPaymentMode === 'CreditLedger' && (() => {
-                        const selectedRet = retailers.find(x =>
-                          (x.retailerTenantId && x.retailerTenantId === posSelectedRetailerId) ||
-                          (x.businessId && x.businessId === posSelectedRetailerId) ||
-                          (x.retailerId && x.retailerId === posSelectedRetailerId) ||
-                          (x.id && x.id === posSelectedRetailerId)
-                        );
-                        if (!selectedRet) return null;
-                        const oldDue = Number(selectedRet.outstandingBalance || 0);
-                        return (
-                          <div className="p-2.5 bg-amber-50/80 border border-amber-200 rounded-xl space-y-1 text-xs">
-                            <div className="flex items-center justify-between font-bold text-amber-900">
-                              <span className="flex items-center gap-1">
-                                <BookOpen className="w-3.5 h-3.5 text-amber-700" />
-                                Full Invoice Added to Credit Khata:
-                              </span>
-                              <span className="font-mono font-bold text-amber-800">+₹{grandTotal.toLocaleString('en-IN')}</span>
-                            </div>
-                            <div className="flex justify-between text-[11px] text-slate-600">
-                              <span>Previous Due:</span>
-                              <span className="font-mono">₹{oldDue.toLocaleString('en-IN')}</span>
-                            </div>
-                            <div className="flex justify-between text-[11px] font-bold text-slate-900 border-t border-amber-200 pt-1">
-                              <span>New Closing Balance:</span>
-                              <span className="font-mono text-rose-800 font-black">
-                                ₹{(oldDue + grandTotal).toLocaleString('en-IN')}
-                              </span>
+                                );
+                              })()}
                             </div>
                           </div>
-                        );
-                      })()}
+                        )}
 
-                      {/* Chemist Credit Warning & Manager Override */}
-                      {isCreditBreached && (
-                        <div className="p-2.5 bg-rose-50 border border-rose-300 rounded-xl text-xs space-y-1.5 text-rose-900">
-                          <div className="flex items-center gap-1.5 font-bold">
-                            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-                            <span>Credit Limit Exceeded!</span>
+                        {/* Full Khata Mode Breakdown */}
+                        {posPaymentMode === 'CreditLedger' && selectedRet && (() => {
+                          const oldDue = Number(selectedRet.outstandingBalance || 0);
+                          return (
+                            <div className="p-2 bg-amber-50/80 border border-amber-200 rounded-xl space-y-0.5 text-[11px]">
+                              <div className="flex items-center justify-between font-bold text-amber-900">
+                                <span className="flex items-center gap-1">
+                                  <BookOpen className="w-3 h-3 text-amber-700" />
+                                  Added to Credit Khata:
+                                </span>
+                                <span className="font-mono font-bold text-amber-800">+₹{grandTotal.toLocaleString('en-IN')}</span>
+                              </div>
+                              <div className="flex justify-between font-bold text-slate-900">
+                                <span>New Closing Balance:</span>
+                                <span className="font-mono text-rose-800 font-black">
+                                  ₹{(oldDue + grandTotal).toLocaleString('en-IN')}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })()}
+
+                        {/* Chemist Credit Warning & Manager Override */}
+                        {isCreditBreached && (
+                          <div className="p-2 bg-rose-50 border border-rose-300 rounded-xl text-[11px] space-y-1 text-rose-900">
+                            <div className="flex items-center gap-1 font-bold">
+                              <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                              <span>Credit Limit Exceeded (Avail: ₹{availCredit.toLocaleString('en-IN')})</span>
+                            </div>
+                            <label className="flex items-center gap-1.5 cursor-pointer font-bold">
+                              <input
+                                type="checkbox"
+                                checked={posCreditOverride}
+                                onChange={e => setPosCreditOverride(e.target.checked)}
+                                className="w-3.5 h-3.5 text-[#008F91] rounded border-slate-300"
+                              />
+                              <span>Manager Override Authorized</span>
+                            </label>
                           </div>
-                          <p className="text-[11px] text-rose-800">
-                            Available Credit: <strong>₹{availCredit.toLocaleString('en-IN')}</strong> &bull; Bill: <strong>₹{grandTotal.toLocaleString('en-IN')}</strong>
-                          </p>
-                          <label className="flex items-center gap-2 cursor-pointer font-bold text-[11px] pt-0.5">
-                            <input
-                              type="checkbox"
-                              checked={posCreditOverride}
-                              onChange={e => setPosCreditOverride(e.target.checked)}
-                              className="w-4 h-4 text-[#008F91] rounded border-slate-300"
-                            />
-                            <span>Manager Override Authorized</span>
-                          </label>
-                        </div>
-                      )}
-
-                      {/* Invoice Print Format Selection */}
-                      <div className="flex items-center justify-between gap-2 pt-1 text-xs">
-                        <span className="font-semibold text-slate-600">Print Format:</span>
-                        <div className="inline-flex p-1 bg-slate-100 rounded-xl font-bold text-xs">
-                          <button
-                            type="button"
-                            onClick={() => setInvoicePrintFormat('A4')}
-                            className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
-                              invoicePrintFormat === 'A4'
-                                ? 'bg-white text-[#008F91] shadow-2xs'
-                                : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            A4 Tax Invoice
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setInvoicePrintFormat('THERMAL')}
-                            className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
-                              invoicePrintFormat === 'THERMAL'
-                                ? 'bg-white text-[#008F91] shadow-2xs'
-                                : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            80mm Thermal
-                          </button>
-                        </div>
+                        )}
                       </div>
 
-                      {/* Complete Sale Button */}
-                      <button
-                        type="button"
-                        onClick={handleCompleteWholesalePOS}
-                        disabled={posCart.length === 0 || (isCreditBreached && !posCreditOverride)}
-                        className="w-full mt-2 py-3 bg-[#008F91] hover:bg-[#007577] disabled:opacity-50 text-white rounded-xl font-black text-xs shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
-                      >
-                        <Receipt className="w-4 h-4" />
-                        <span>Complete Wholesale Sale &amp; Print (F10 / ↵)</span>
-                      </button>
+                      {/* Pinned Checkout Footer (Always Visible on Fixed Screen) */}
+                      <div className="shrink-0 px-3.5 pt-2 pb-2 border-t border-slate-100 bg-white space-y-2 text-xs">
+                        {/* Highlighted Grand Total Display Box */}
+                        <div className="bg-gradient-to-r from-teal-50 to-emerald-50 px-3 py-2 rounded-xl border border-teal-200/90 flex items-center justify-between shadow-2xs">
+                          <div>
+                            <span className="text-[10px] uppercase font-bold text-teal-900 tracking-wider block leading-tight">
+                              Grand Total (Payable)
+                            </span>
+                            <span className="text-[10px] text-slate-500 leading-tight">
+                              Net B2B Tax Invoice Amount
+                            </span>
+                          </div>
+                          <div className="text-xl font-black text-[#003F46] font-mono tracking-tight">
+                            ₹{grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          </div>
+                        </div>
 
-                      {/* Shortcuts Guide Footer */}
-                      <div className="text-center text-[11px] text-slate-400 pt-1 font-mono">
-                        F2 Search &bull; F4 Buyer &bull; F6 Hold &bull; F9 Pay &bull; F10 Bill
+                        {/* Payment Method Selector */}
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between">
+                            <label className="font-bold text-slate-700 text-[11px]">
+                              Payment Mode <span className="text-[10px] font-normal text-slate-400">(F9 to cycle)</span>
+                            </label>
+                          </div>
+                          <div className="grid grid-cols-6 gap-1.5">
+                            {[
+                              { id: 'Cash', label: '💵 Cash (F9)', span: 'col-span-2' },
+                              { id: 'UPI', label: '📱 UPI / QR', span: 'col-span-2' },
+                              { id: 'BankTransfer', label: '🏦 NEFT', span: 'col-span-2' },
+                              { id: 'CreditLedger', label: '📖 Add to Khata', span: 'col-span-3' },
+                              { id: 'Split', label: '⚡ Split (Cash+Khata)', span: 'col-span-3' }
+                            ].map(pm => (
+                              <button
+                                key={pm.id}
+                                type="button"
+                                onClick={() => setPosPaymentMode(pm.id)}
+                                className={`${pm.span} py-1.5 px-1.5 rounded-lg border text-[11px] font-bold transition-all cursor-pointer text-center truncate ${
+                                  posPaymentMode === pm.id
+                                    ? 'bg-[#003F46] text-white border-[#003F46] shadow-2xs'
+                                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                                }`}
+                              >
+                                {pm.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Invoice Print Format Selection */}
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-semibold text-slate-600">Print Format:</span>
+                          <div className="inline-flex p-0.5 bg-slate-100 rounded-lg font-bold">
+                            <button
+                              type="button"
+                              onClick={() => setInvoicePrintFormat('A4')}
+                              className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                                invoicePrintFormat === 'A4'
+                                  ? 'bg-white text-[#008F91] shadow-2xs'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              A4 Tax Invoice
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setInvoicePrintFormat('THERMAL')}
+                              className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                                invoicePrintFormat === 'THERMAL'
+                                  ? 'bg-white text-[#008F91] shadow-2xs'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              80mm Thermal
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Complete Sale Button */}
+                        <button
+                          type="button"
+                          onClick={handleCompleteWholesalePOS}
+                          disabled={posCart.length === 0 || (isCreditBreached && !posCreditOverride)}
+                          className="w-full py-2.5 bg-[#008F91] hover:bg-[#007577] disabled:opacity-50 text-white rounded-xl font-black text-xs shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <Receipt className="w-4 h-4" />
+                          <span>Complete Wholesale Sale &amp; Print (F10 / ↵)</span>
+                        </button>
+
+                        {/* Shortcuts Guide Footer */}
+                        <div className="text-center text-[10px] text-slate-400 font-mono leading-tight">
+                          F2 Search &bull; F4 Buyer &bull; F6 Hold &bull; F9 Pay &bull; F10 Bill
+                        </div>
                       </div>
-                    </div>
+                    </>
                   );
                 })()}
               </div>
@@ -3294,7 +3269,8 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                         type="button"
                         onClick={() => {
                           setPosSelectedRetailerId(rId);
-                          setActiveTab('wholesale_pos');
+                          if (onNavigate) onNavigate('wholesale_pos');
+                          else setActiveTab('wholesale_pos');
                         }}
                         className="px-2.5 py-1.5 bg-[#008F91] hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1 cursor-pointer shadow-xs transition-colors"
                       >
