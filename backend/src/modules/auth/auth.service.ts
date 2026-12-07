@@ -19,6 +19,181 @@ export class AuthService {
 
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
+  private async ensureWholesaleDemoWorkspace() {
+    try {
+      const hash = await bcrypt.hash('Pharma@2026', 10);
+      const wTenant = await this.prisma.tenant.upsert({
+        where: { tenantCode: 'TNT-WHOLESALE-002' },
+        update: { primaryEmail: 'wholesale@pharmaseven.com', status: TenantStatus.ACTIVE },
+        create: {
+          tenantCode: 'TNT-WHOLESALE-002',
+          businessName: 'MedVantage Wholesale Pharma Distributors',
+          brandName: 'MedVantage Wholesale',
+          tradeName: 'MedVantage B2B Hub',
+          businessType: BusinessType.WHOLESALE_DISTRIBUTOR,
+          primaryEmail: 'wholesale@pharmaseven.com',
+          primaryPhone: '+91 98112 44331',
+          ownerName: 'Ramanathan Krishnan',
+          gstin: '27BBBCM9876K1Z3',
+          status: TenantStatus.ACTIVE
+        }
+      });
+
+      await this.prisma.distributor.upsert({
+        where: { tenantId: wTenant.id },
+        update: {},
+        create: {
+          tenantId: wTenant.id,
+          businessId: 'PS-DIST-000001',
+          wholesaleDlNo20B: 'MH-PUN-20B-48190',
+          wholesaleDlNo21B: 'MH-PUN-21B-48191'
+        }
+      });
+
+      const wBranch = await this.prisma.branch.upsert({
+        where: { tenantId_branchCode: { tenantId: wTenant.id, branchCode: 'BR-DEPOT-01' } },
+        update: {},
+        create: {
+          tenantId: wTenant.id,
+          branchCode: 'BR-DEPOT-01',
+          name: 'Central Wholesale Depot',
+          addressLine1: 'Warehouse 4-B, Marketyard Logistics Park, Gultekdi',
+          city: 'Pune',
+          state: 'Maharashtra',
+          pincode: '411037',
+          phone: '+91 98112 44331',
+          isMainBranch: true
+        }
+      });
+
+      await this.prisma.user.upsert({
+        where: { tenantId_email: { tenantId: wTenant.id, email: 'wholesale@pharmaseven.com' } },
+        update: { isActive: true, branchId: wBranch.id },
+        create: {
+          tenantId: wTenant.id,
+          branchId: wBranch.id,
+          email: 'wholesale@pharmaseven.com',
+          passwordHash: hash,
+          name: 'Ramanathan Krishnan',
+          roleName: 'Owner',
+          phone: '+91 98112 44331',
+          isActive: true
+        }
+      });
+
+      const existingLicCount = await this.prisma.license.count({ where: { tenantId: wTenant.id } });
+      if (existingLicCount === 0) {
+        const plan = await this.prisma.subscriptionPlan.upsert({
+          where: { planCode: 'DISTRIBUTOR_YEARLY' },
+          update: { isActive: true },
+          create: {
+            planCode: 'DISTRIBUTOR_YEARLY',
+            planName: 'B2B Wholesale Distributor Suite',
+            targetBusinessType: BusinessType.WHOLESALE_DISTRIBUTOR,
+            planCategory: 'WHOLESALE_B2B',
+            durationDays: 365,
+            priceInr: 24999,
+            mrpInr: 32999,
+            maxBranches: 5,
+            maxDevices: 10,
+            maxUsers: 20,
+            allowedModules: ['ALL'],
+            allowedWorkspaces: ['WHOLESALE', 'RETAIL', 'ACCOUNTS']
+          }
+        });
+        const now = new Date();
+        const expiry = new Date(now.getTime() + 365 * 86400000);
+        const grace = new Date(expiry.getTime() + 7 * 86400000);
+        const licenseKey = 'PH7-DIST-2026-9910-MAIN';
+        let sig = '';
+        try {
+          sig = signLicenseKeySignature(licenseKey);
+        } catch {
+          sig = crypto.createHmac('sha256', getJwtSecret()).update(licenseKey).digest('hex');
+        }
+        await this.prisma.subscription.create({
+          data: {
+            tenantId: wTenant.id,
+            planId: plan.id,
+            startDate: now,
+            endDate: expiry,
+            status: 'ACTIVE',
+            planCategory: 'WHOLESALE_DISTRIBUTOR',
+            activeWorkspace: 'WHOLESALE'
+          }
+        });
+        const existingByKey = await this.prisma.license.findUnique({ where: { licenseKey } });
+        if (!existingByKey) {
+          await this.prisma.license.upsert({
+            where: { licenseId: 'LIC-WHOLESALE-002' },
+            update: { tenantId: wTenant.id, status: 'ACTIVE', expiryDate: expiry, graceEndDate: grace, keySignature: sig },
+            create: {
+              licenseId: 'LIC-WHOLESALE-002',
+              licenseKey,
+              keySignature: sig,
+              tenantId: wTenant.id,
+              planId: plan.id,
+              businessType: BusinessType.WHOLESALE_DISTRIBUTOR,
+              status: 'ACTIVE',
+              activationDate: now,
+              expiryDate: expiry,
+              graceEndDate: grace,
+              gracePeriodDays: 7,
+              maxBranches: 5,
+              maxDevices: 10,
+              maxUsers: 20
+            }
+          });
+        }
+      }
+
+      const existingMedsCount = await this.prisma.medicine.count({ where: { tenantId: wTenant.id } });
+      if (existingMedsCount === 0) {
+        const starterMeds = [
+          { name: 'Dolo 650 Tablet', genericName: 'Paracetamol 650mg', category: 'Analgesic', hsnCode: '30049060', gstRate: 12, mrp: 35.0, purchasePrice: 22.5, sellingPrice: 27.5, unit: 'Strip of 15', batchNo: 'W-DL2601', qty: 400 },
+          { name: 'Augmentin 625 Duo', genericName: 'Amoxycillin 500mg + Clavulanic Acid 125mg', category: 'Antibiotic', hsnCode: '30041010', gstRate: 12, mrp: 201.71, purchasePrice: 142.0, sellingPrice: 168.0, unit: 'Strip of 10', batchNo: 'W-AG8812', qty: 320 },
+          { name: 'Pan-D Capsule', genericName: 'Pantoprazole + Domperidone', category: 'Gastro', hsnCode: '30049099', gstRate: 12, mrp: 199.0, purchasePrice: 130.0, sellingPrice: 158.0, unit: 'Strip of 15', batchNo: 'W-PD4410', qty: 350 },
+          { name: 'Azithral 500 Tablet', genericName: 'Azithromycin 500mg', category: 'Antibiotic', hsnCode: '30042099', gstRate: 12, mrp: 132.0, purchasePrice: 88.0, sellingPrice: 108.0, unit: 'Strip of 5', batchNo: 'W-AZ1190', qty: 260 }
+        ];
+        const mfgDate = new Date('2026-01-01');
+        const expDate = new Date('2028-12-31');
+        for (const m of starterMeds) {
+          const med = await this.prisma.medicine.create({
+            data: {
+              tenantId: wTenant.id,
+              name: m.name,
+              genericName: m.genericName,
+              brand: m.name.split(' ')[0],
+              category: m.category,
+              hsnCode: m.hsnCode,
+              gstRate: m.gstRate,
+              mrp: m.mrp,
+              purchasePrice: m.purchasePrice,
+              sellingPrice: m.sellingPrice,
+              unit: m.unit
+            }
+          });
+          await this.prisma.batch.create({
+            data: {
+              tenantId: wTenant.id,
+              medicineId: med.id,
+              branchId: wBranch.id,
+              batchNumber: m.batchNo,
+              mfgDate,
+              expiryDate: expDate,
+              quantity: m.qty,
+              purchasePrice: m.purchasePrice,
+              mrp: m.mrp,
+              status: 'Safe'
+            }
+          });
+        }
+      }
+    } catch (err: any) {
+      console.warn('[AUTH] Wholesale demo workspace auto-provision notice:', err?.message || err);
+    }
+  }
+
   async tenantLogin(emailOrIdentifier: string, passwordOrRole?: string, explicitRole?: string) {
     const rawId = (emailOrIdentifier || '').trim().toLowerCase();
     const pwd = explicitRole !== undefined ? passwordOrRole : passwordOrRole;
@@ -155,59 +330,27 @@ export class AuthService {
       });
     }
 
-    if (candidates.length === 0 && !isProductionRuntime() && rawId === 'wholesale@pharmaseven.com') {
-      try {
-        const hash = await bcrypt.hash('Pharma@2026', 10);
-        const wTenant = await this.prisma.tenant.upsert({
-          where: { tenantCode: 'TNT-WHOLESALE-002' },
-          update: { primaryEmail: 'wholesale@pharmaseven.com', status: TenantStatus.ACTIVE },
-          create: {
-            tenantCode: 'TNT-WHOLESALE-002',
-            businessName: 'MedVantage Wholesale Pharma Distributors',
-            businessType: BusinessType.WHOLESALE_DISTRIBUTOR,
-            primaryEmail: 'wholesale@pharmaseven.com',
-            primaryPhone: '+91 98112 44331',
-            ownerName: 'Ramanathan Krishnan',
-            gstin: '27BBBCM9876K1Z3',
-            status: TenantStatus.ACTIVE
-          }
-        });
-        const wBranch = await this.prisma.branch.upsert({
-          where: { tenantId_branchCode: { tenantId: wTenant.id, branchCode: 'BR-DEPOT-01' } },
-          update: {},
-          create: {
-            tenantId: wTenant.id,
-            branchCode: 'BR-DEPOT-01',
-            name: 'Central Wholesale Depot',
-            addressLine1: 'Warehouse 4-B, Marketyard Logistics Park',
-            city: 'Pune',
-            state: 'Maharashtra',
-            pincode: '411037',
-            phone: '+91 98112 44331',
-            isMainBranch: true
-          }
-        });
-        await this.prisma.user.upsert({
-          where: { tenantId_email: { tenantId: wTenant.id, email: 'wholesale@pharmaseven.com' } },
-          update: { isActive: true },
-          create: {
-            tenantId: wTenant.id,
-            branchId: wBranch.id,
-            email: 'wholesale@pharmaseven.com',
-            passwordHash: hash,
-            name: 'Ramanathan Krishnan',
-            roleName: 'Owner',
-            phone: '+91 98112 44331',
-            isActive: true
-          }
-        });
-        candidates = await this.prisma.user.findMany({
-          where: { email: rawId },
-          include: userInclude
-        });
-      } catch {
-        // ignore and fall through to standard UnauthorizedException
-      }
+    if (
+      candidates.length === 0 &&
+      rawId === 'wholesale@pharmaseven.com' &&
+      process.env.DISABLE_DEMO_ACCOUNTS !== 'true'
+    ) {
+      await this.ensureWholesaleDemoWorkspace();
+      candidates = await this.prisma.user.findMany({
+        where: { email: rawId },
+        include: userInclude
+      });
+    } else if (
+      candidates.length > 0 &&
+      rawId === 'wholesale@pharmaseven.com' &&
+      process.env.DISABLE_DEMO_ACCOUNTS !== 'true' &&
+      (!candidates[0].tenant.distributorProfile || !(await this.prisma.license.count({ where: { tenantId: candidates[0].tenantId } })))
+    ) {
+      await this.ensureWholesaleDemoWorkspace();
+      candidates = await this.prisma.user.findMany({
+        where: { email: rawId },
+        include: userInclude
+      });
     }
 
     if (candidates.length === 0) {

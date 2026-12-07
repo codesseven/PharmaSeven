@@ -123,17 +123,28 @@ async function bootstrap() {
         'http://127.0.0.1:5000'
       ];
 
-  app.enableCors({
-    origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin) || process.env.NODE_ENV !== 'production') {
-        callback(null, true);
-      } else {
-        callback(new Error(`Origin '${origin}' rejected by PHARMA SEVEN production CORS policy.`), false);
+  app.enableCors((req: any, callback: (err: Error | null, options?: any) => void) => {
+    const origin = String(req?.headers?.origin || '').trim();
+    const requestHost = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').split(',')[0].trim();
+    let isSameOrigin = false;
+    if (origin && requestHost) {
+      try {
+        isSameOrigin = new URL(origin).host.toLowerCase() === requestHost.toLowerCase();
+      } catch {
+        isSameOrigin = false;
       }
-    },
-    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-    exposedHeaders: ['X-Trusted-Server-Epoch', 'X-Trusted-Server-Time-Utc', 'X-Trusted-Time-Source', 'Date'],
-    credentials: true,
+    }
+
+    if (!origin || isSameOrigin || allowedOrigins.includes(origin) || process.env.NODE_ENV !== 'production') {
+      callback(null, {
+        origin: true,
+        methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
+        exposedHeaders: ['X-Trusted-Server-Epoch', 'X-Trusted-Server-Time-Utc', 'X-Trusted-Time-Source', 'Date'],
+        credentials: true
+      });
+    } else {
+      callback(new Error(`Origin '${origin}' rejected by PHARMA SEVEN production CORS policy.`), { origin: false });
+    }
   });
 
   const candidateDists = [

@@ -114,16 +114,7 @@ export const AuthLoginPage: React.FC = () => {
       const result = await login(trimmedId, password, rememberMe);
       if (!result.success) {
         const msg = result.message || 'Invalid credentials. Please verify your email/phone and password.';
-        if (
-          trimmedId.toLowerCase() === 'wholesale@pharmaseven.com' &&
-          /no registered account found/i.test(msg)
-        ) {
-          setErrorMsg(
-            'Wholesale demo account (wholesale@pharmaseven.com) is not seeded on this remote server yet. Use Retail Chemist (admin@apexcare.com / Pharma@2026) or Create New Store.'
-          );
-        } else {
-          setErrorMsg(msg);
-        }
+        setErrorMsg(msg);
         setIsLoading(false);
       } else {
         setIsSuccess(true);
