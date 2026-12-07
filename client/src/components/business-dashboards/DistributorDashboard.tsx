@@ -1635,22 +1635,23 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
       {activeTab === 'wholesale_pos' && (
         <div className="space-y-3.5 animate-fade-in">
           {/* Top Clean Buyer Card & Desk Actions */}
-          <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
-            {/* Left: Chemist Identity & Compliance */}
-            <div className="flex items-center gap-3 flex-wrap flex-1 min-w-0">
-              <div className="flex items-center gap-2.5 shrink-0">
-                <div className="w-9 h-9 rounded-xl bg-teal-50 text-[#008F91] flex items-center justify-center font-bold border border-teal-200/60">
+          <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col gap-2.5 text-xs">
+            {/* Row 1: Buyer Selector + Desk Actions */}
+            <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-2.5">
+              {/* Left: Chemist Identity Switcher */}
+              <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap flex-1 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 text-[#008F91] flex items-center justify-center font-bold border border-teal-200/60 shrink-0">
                   <Building2 className="w-4 h-4" />
                 </div>
-                <div>
-                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">
+                <div className={posBuyerType === 'REGISTERED_RETAILER' ? 'min-w-0 flex-1 max-w-lg' : 'shrink-0'}>
+                  <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block leading-tight mb-0.5">
                     {posBuyerType === 'REGISTERED_RETAILER' ? 'B2B Chemist / Buyer' : 'Walk-in B2B / Clinic'}
                   </span>
                   {posBuyerType === 'REGISTERED_RETAILER' ? (
                     <select
                       value={posSelectedRetailerId}
                       onChange={e => setPosSelectedRetailerId(e.target.value)}
-                      className="font-bold text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 hover:border-[#008F91] focus:border-[#008F91] outline-hidden cursor-pointer max-w-xs sm:max-w-sm"
+                      className="w-full font-bold text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 hover:border-[#008F91] focus:border-[#008F91] outline-hidden cursor-pointer truncate"
                     >
                       <option value="">-- Select Registered Chemist --</option>
                       {retailers.map(r => {
@@ -1667,159 +1668,160 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                     </select>
                   ) : null}
                 </div>
-              </div>
 
-              {/* If Connected Chemist Selected: Clean KYC Strip */}
-              {posBuyerType === 'REGISTERED_RETAILER' && (() => {
-                const selectedRetailer = retailers.find(x =>
-                  (x.retailerTenantId && x.retailerTenantId === posSelectedRetailerId) ||
-                  (x.businessId && x.businessId === posSelectedRetailerId) ||
-                  (x.retailerId && x.retailerId === posSelectedRetailerId) ||
-                  (x.id && x.id === posSelectedRetailerId)
-                );
-
-                if (!selectedRetailer) return null;
-
-                const gstin = selectedRetailer.retailerGstin || selectedRetailer.gstin || '27AAACP0912K1Z8';
-                const dl = selectedRetailer.retailerDl || selectedRetailer.dlNumber || '20B-MH-PUN-9912';
-                const due = Number(selectedRetailer.outstandingBalance || 0);
-                const limit = Number(selectedRetailer.creditLimit || 150000);
-                const avail = Number(selectedRetailer.availableCredit ?? (limit - due));
-
-                return (
-                  <div className="flex items-center gap-2.5 px-3 py-1.5 bg-slate-50/80 border border-slate-200 rounded-xl text-xs whitespace-nowrap overflow-x-auto">
-                    <span className="font-mono text-slate-700">GST: <strong className="text-slate-900">{gstin}</strong></span>
-                    <span className="text-slate-300">•</span>
-                    <span className="font-mono text-slate-700">DL: <strong className="text-slate-900">{dl}</strong></span>
-                    <span className="text-slate-300">•</span>
-                    <span className={`px-2 py-0.5 rounded-md font-bold font-mono ${due > 0 ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>
-                      📖 Outstanding Due: ₹{due.toLocaleString('en-IN')}
-                    </span>
-                    <span className="text-slate-300">•</span>
-                    <span className="text-emerald-700 font-bold font-mono">
-                      Available Credit: ₹{avail.toLocaleString('en-IN')} / ₹{limit.toLocaleString('en-IN')}
-                    </span>
+                {/* If Walk-in: Clean Inputs */}
+                {posBuyerType === 'WALKIN' && (
+                  <div className="flex items-center gap-2 flex-wrap flex-1">
+                    <input
+                      type="text"
+                      placeholder="Chemist / Clinic Name *"
+                      value={posWalkinName}
+                      onChange={e => setPosWalkinName(e.target.value)}
+                      className="py-1.5 px-2.5 border border-slate-300 rounded-lg font-bold text-xs text-slate-900 focus:border-[#008F91] w-48"
+                    />
+                    <input
+                      type="text"
+                      placeholder="GSTIN (15-digit)"
+                      value={posWalkinGstin}
+                      onChange={e => setPosWalkinGstin(e.target.value.toUpperCase())}
+                      className="py-1.5 px-2.5 border border-slate-300 rounded-lg font-mono text-xs text-slate-900 focus:border-[#008F91] w-36 uppercase"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Drug License No *"
+                      value={posWalkinDl}
+                      onChange={e => setPosWalkinDl(e.target.value.toUpperCase())}
+                      className="py-1.5 px-2.5 border border-slate-300 rounded-lg font-mono text-xs text-slate-900 focus:border-[#008F91] w-36 uppercase"
+                    />
                   </div>
-                );
-              })()}
+                )}
 
-              {/* If Walk-in: Clean Inputs */}
-              {posBuyerType === 'WALKIN' && (
-                <div className="flex items-center gap-2 flex-wrap">
-                  <input
-                    type="text"
-                    placeholder="Chemist / Clinic Name *"
-                    value={posWalkinName}
-                    onChange={e => setPosWalkinName(e.target.value)}
-                    className="py-1 px-2.5 border border-slate-300 rounded-lg font-bold text-xs text-slate-900 focus:border-[#008F91] w-48"
-                  />
-                  <input
-                    type="text"
-                    placeholder="GSTIN (15-digit)"
-                    value={posWalkinGstin}
-                    onChange={e => setPosWalkinGstin(e.target.value.toUpperCase())}
-                    className="py-1 px-2.5 border border-slate-300 rounded-lg font-mono text-xs text-slate-900 focus:border-[#008F91] w-36 uppercase"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Drug License No *"
-                    value={posWalkinDl}
-                    onChange={e => setPosWalkinDl(e.target.value.toUpperCase())}
-                    className="py-1 px-2.5 border border-slate-300 rounded-lg font-mono text-xs text-slate-900 focus:border-[#008F91] w-36 uppercase"
-                  />
-                </div>
-              )}
-
-              {/* Toggle to Walkin / Chemist */}
-              <button
-                type="button"
-                onClick={() => setPosBuyerType(prev => (prev === 'REGISTERED_RETAILER' ? 'WALKIN' : 'REGISTERED_RETAILER'))}
-                className="text-xs text-[#008F91] hover:underline font-semibold cursor-pointer shrink-0"
-              >
-                {posBuyerType === 'REGISTERED_RETAILER' ? '+ Walk-in Chemist' : '← Registered Chemist'}
-              </button>
-            </div>
-
-            {/* Right: Desk Quick Actions + Live Clock + Barcode / Sticker Tools */}
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <div className="px-2.5 py-1 bg-teal-50 border border-teal-200 rounded-xl flex items-center gap-1.5 text-[11px] font-mono font-bold text-[#003F46]">
-                <Clock className="w-3.5 h-3.5 text-[#008F91]" />
-                <span>{liveDateFormatted}</span>
-                <span>•</span>
-                <span className="font-black">{liveTimeFormatted}</span>
-                <span className="text-[9px] bg-emerald-600 text-white px-1 py-0.2 rounded">LIVE</span>
-              </div>
-
-              <ScannerStatusBadge />
-
-              <button
-                type="button"
-                onClick={() => setIsCameraScannerOpen(true)}
-                className="px-2.5 py-1.5 text-xs text-[#003F46] bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-xl font-bold cursor-pointer flex items-center gap-1.5"
-                title="Scan barcode via Webcam / Camera"
-              >
-                <Camera className="w-3.5 h-3.5 text-[#008F91]" />
-                <span>Camera Scan</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setLabelStudioSeedItem(null);
-                  setIsLabelStudioOpen(true);
-                }}
-                className="px-2.5 py-1.5 text-xs text-white bg-slate-800 hover:bg-slate-900 rounded-xl font-bold cursor-pointer flex items-center gap-1.5"
-                title="Print Thermal / A4 Barcode & 2D QR Stickers"
-              >
-                <Printer className="w-3.5 h-3.5 text-teal-300" />
-                <span>Print Stickers</span>
-              </button>
-
-              {onNavigate && (
+                {/* Toggle to Walkin / Chemist */}
                 <button
                   type="button"
-                  onClick={() => onNavigate('sales')}
-                  className="px-2.5 py-1.5 text-xs text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl font-bold cursor-pointer flex items-center gap-1.5"
-                  title="Open Sales Register & Process Sales Return"
+                  onClick={() => setPosBuyerType(prev => (prev === 'REGISTERED_RETAILER' ? 'WALKIN' : 'REGISTERED_RETAILER'))}
+                  className="px-2.5 py-1.5 rounded-lg bg-teal-50/80 hover:bg-teal-100 border border-teal-200/80 text-xs text-[#008F91] font-bold cursor-pointer shrink-0 transition-colors"
                 >
-                  <RotateCcw className="w-3.5 h-3.5 text-[#008F91]" />
-                  <span>Sales Return</span>
+                  {posBuyerType === 'REGISTERED_RETAILER' ? '+ Walk-in Chemist' : '← Registered Chemist'}
                 </button>
-              )}
+              </div>
 
-              <button
-                type="button"
-                onClick={handleParkCurrentSale}
-                disabled={posCart.length === 0}
-                className="px-3 py-1.5 text-xs text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl font-bold cursor-pointer flex items-center gap-1.5 disabled:opacity-40 transition-all"
-                title="Hold current sale (F6)"
-              >
-                <PauseCircle className="w-3.5 h-3.5 text-amber-600" />
-                <span>Hold (F6)</span>
-              </button>
+              {/* Right: Desk Quick Actions + Live Clock + Barcode / Sticker Tools */}
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <div className="px-2 py-1 bg-teal-50 border border-teal-200 rounded-lg flex items-center gap-1 text-[11px] font-mono font-bold text-[#003F46]">
+                  <Clock className="w-3 h-3 text-[#008F91]" />
+                  <span>{liveDateFormatted}</span>
+                  <span>•</span>
+                  <span className="font-black">{liveTimeFormatted}</span>
+                  <span className="text-[9px] bg-emerald-600 text-white px-1 rounded">LIVE</span>
+                </div>
 
-              <button
-                type="button"
-                onClick={() => setIsParkedModalOpen(true)}
-                className="px-3 py-1.5 text-xs text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl font-bold cursor-pointer flex items-center gap-1.5 transition-all"
-              >
-                <span>Parked Bills</span>
-                {parkedBills.length > 0 && (
-                  <span className="px-1.5 py-0.2 bg-amber-500 text-white rounded-full text-[10px] font-black">
-                    {parkedBills.length}
-                  </span>
+                <ScannerStatusBadge />
+
+                <button
+                  type="button"
+                  onClick={() => setIsCameraScannerOpen(true)}
+                  className="px-2 py-1 text-[11px] text-[#003F46] bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg font-bold cursor-pointer flex items-center gap-1"
+                  title="Scan barcode via Webcam / Camera"
+                >
+                  <Camera className="w-3.5 h-3.5 text-[#008F91]" />
+                  <span>Camera Scan</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLabelStudioSeedItem(null);
+                    setIsLabelStudioOpen(true);
+                  }}
+                  className="px-2 py-1 text-[11px] text-white bg-slate-800 hover:bg-slate-900 rounded-lg font-bold cursor-pointer flex items-center gap-1"
+                  title="Print Thermal / A4 Barcode & 2D QR Stickers"
+                >
+                  <Printer className="w-3.5 h-3.5 text-teal-300" />
+                  <span>Print Stickers</span>
+                </button>
+
+                {onNavigate && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('sales')}
+                    className="px-2 py-1 text-[11px] text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg font-bold cursor-pointer flex items-center gap-1"
+                    title="Open Sales Register & Process Sales Return"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-[#008F91]" />
+                    <span>Sales Return</span>
+                  </button>
                 )}
-              </button>
 
-              <button
-                type="button"
-                onClick={() => setPosCart([])}
-                disabled={posCart.length === 0}
-                className="px-2.5 py-1.5 text-xs text-slate-400 hover:text-rose-600 font-bold cursor-pointer disabled:opacity-40 transition-colors"
-              >
-                Clear
-              </button>
+                <button
+                  type="button"
+                  onClick={handleParkCurrentSale}
+                  disabled={posCart.length === 0}
+                  className="px-2 py-1 text-[11px] text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg font-bold cursor-pointer flex items-center gap-1 disabled:opacity-40 transition-all"
+                  title="Hold current sale (F6)"
+                >
+                  <PauseCircle className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Hold (F6)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsParkedModalOpen(true)}
+                  className="px-2 py-1 text-[11px] text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg font-bold cursor-pointer flex items-center gap-1 transition-all"
+                >
+                  <span>Parked Bills</span>
+                  {parkedBills.length > 0 && (
+                    <span className="px-1.5 py-0.2 bg-amber-500 text-white rounded-full text-[10px] font-black">
+                      {parkedBills.length}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPosCart([])}
+                  disabled={posCart.length === 0}
+                  className="px-2 py-1 text-[11px] text-slate-500 hover:text-rose-600 font-bold cursor-pointer disabled:opacity-40 transition-colors"
+                >
+                  Clear
+                </button>
+              </div>
             </div>
+
+            {/* Row 2: Connected Chemist KYC & Credit Strip (Full Width, No Horizontal Clipping) */}
+            {posBuyerType === 'REGISTERED_RETAILER' && (() => {
+              const selectedRetailer = retailers.find(x =>
+                (x.retailerTenantId && x.retailerTenantId === posSelectedRetailerId) ||
+                (x.businessId && x.businessId === posSelectedRetailerId) ||
+                (x.retailerId && x.retailerId === posSelectedRetailerId) ||
+                (x.id && x.id === posSelectedRetailerId)
+              );
+
+              if (!selectedRetailer) return null;
+
+              const gstin = selectedRetailer.retailerGstin || selectedRetailer.gstin || '27AAACP0912K1Z8';
+              const dl = selectedRetailer.retailerDl || selectedRetailer.dlNumber || '20B-MH-PUN-9912';
+              const due = Number(selectedRetailer.outstandingBalance || 0);
+              const limit = Number(selectedRetailer.creditLimit || 150000);
+              const avail = Number(selectedRetailer.availableCredit ?? (limit - due));
+
+              return (
+                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-mono text-slate-700">
+                    GST: <strong className="text-slate-900">{gstin}</strong>
+                  </span>
+                  <span className="px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-mono text-slate-700">
+                    DL: <strong className="text-slate-900">{dl}</strong>
+                  </span>
+                  <span className={`px-2.5 py-1 rounded-lg border font-bold font-mono ${due > 0 ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}`}>
+                    Outstanding Due: ₹{due.toLocaleString('en-IN')}
+                  </span>
+                  <span className="px-2.5 py-1 bg-teal-50/70 border border-teal-200/80 rounded-lg text-[#003F46] font-bold font-mono">
+                    Available Credit: ₹{avail.toLocaleString('en-IN')} / ₹{limit.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Barcode / Scan Alert Flash Toast */}
