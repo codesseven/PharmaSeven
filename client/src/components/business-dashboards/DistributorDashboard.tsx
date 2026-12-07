@@ -578,10 +578,10 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
 
   // Add Product to Cart (FEFO Auto-Allocation or Increment)
   const handleAddProductToPosCart = (prod: any, chosenBatch?: any, qty = 10, free = 1, disc = 0) => {
-    const existing = posCart.find(c => c.name === prod.name && (!chosenBatch || c.batchNumber === chosenBatch.batchNumber));
-    if (existing) {
-      setPosCart(prev =>
-        prev.map(c =>
+    setPosCart(prev => {
+      const existing = prev.find(c => c.name === prod.name && (!chosenBatch || c.batchNumber === chosenBatch.batchNumber));
+      if (existing) {
+        return prev.map(c =>
           c.id === existing.id
             ? {
                 ...c,
@@ -589,16 +589,15 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                 freeQty: c.freeQty + (free || Math.floor((c.quantity + qty) / 10))
               }
             : c
-        )
-      );
-    } else {
+        );
+      }
       const primaryBatch = chosenBatch || (prod.batches && prod.batches.length > 0 ? prod.batches[0] : null);
       const batchNo = primaryBatch?.batchNumber || prod.batchNumber || `BAT-${Math.floor(100 + Math.random() * 900)}`;
       const expDate = primaryBatch?.expiryDate || '2027-12';
       const mrp = Number(primaryBatch?.mrp || prod.mrp || 200);
       const rate = Number(primaryBatch?.rate || prod.ptr || prod.purchasePrice || mrp * 0.82);
 
-      setPosCart(prev => [
+      return [
         ...prev,
         {
           id: `pos-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -617,8 +616,8 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
           gstPercent: Number(prod.gstRate || 12),
           hsnCode: prod.hsnCode || '30049099'
         }
-      ]);
-    }
+      ];
+    });
 
     setActionSuccessMsg(`Added ${prod.name} to Wholesale Cart`);
     setTimeout(() => setActionSuccessMsg(''), 3000);
@@ -1706,15 +1705,15 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
           {/* Top Clean Buyer Card & Desk Actions */}
           <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200/90 shadow-xs flex flex-col gap-2.5 text-xs">
             {/* Row 1: Buyer Selector + Desk Actions */}
-            <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-2.5">
-              {/* Left: Chemist Identity Switcher */}
-              <div className="flex items-center gap-2.5 flex-wrap sm:flex-nowrap flex-1 min-w-0">
+            <div className="flex flex-col gap-2.5">
+              {/* Top: Chemist Identity Switcher (Never compressed by toolbar buttons) */}
+              <div className="flex items-center gap-2.5 flex-wrap flex-1 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-teal-50 text-[#008F91] flex items-center justify-center font-bold border border-teal-200/60 shrink-0">
                   <Building2 className="w-4 h-4" />
                 </div>
                 {posBuyerType === 'REGISTERED_RETAILER' ? (
-                  <div className="min-w-0 flex-1 max-w-lg">
-                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block leading-tight mb-0.5">
+                  <div className="min-w-[220px] flex-1 max-w-xl">
+                    <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block leading-tight mb-0.5 whitespace-nowrap">
                       B2B Chemist / Buyer
                     </span>
                     <select
@@ -1777,8 +1776,8 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                 </button>
               </div>
 
-              {/* Right: Desk Quick Actions + Live Clock + Barcode / Sticker Tools */}
-              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {/* Desk Quick Actions + Live Clock + Barcode / Sticker Tools */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
                 <div className="px-2 py-1 bg-teal-50 border border-teal-200 rounded-lg flex items-center gap-1 text-[11px] font-mono font-bold text-[#003F46]">
                   <Clock className="w-3 h-3 text-[#008F91]" />
                   <span>{liveDateFormatted}</span>

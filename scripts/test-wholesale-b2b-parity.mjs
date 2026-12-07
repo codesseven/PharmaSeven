@@ -227,6 +227,7 @@ async function run() {
     assert.equal(wsPosCheck.hasLiveClock, true, 'Wholesale POS missing LIVE clock');
 
     // Add 2 items from Fast-Picks shelf -> open Print Stickers -> verify 2 items in Print Studio even across 1s ticks!
+    await cdp.waitFor(`Array.from(document.querySelectorAll('button')).filter(b => b.textContent.includes('+ Quick Add')).length >= 2`);
     await cdp.eval(`(() => {
       const addBtns = Array.from(document.querySelectorAll('button')).filter(b => b.textContent.includes('+ Quick Add'));
       if (addBtns[0]) addBtns[0].click();
