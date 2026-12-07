@@ -12,7 +12,7 @@
     "build": "npm --prefix client run build && npm --prefix backend run build",
     "typecheck": "npm --prefix client run typecheck && npm --prefix backend run typecheck",
     "lint": "npx eslint \"backend/src/**/*.ts\" \"client/src/**/*.{ts,tsx}\" \"electron/**/*.cjs\" \"scripts/*.mjs\"",
-    "migrate:check": "node scripts/check-prisma-migrations.mjs && npx --prefix backend prisma validate --schema=backend/prisma/schema.prisma",
+    "migrate:check": "node scripts/check-prisma-migrations.mjs",
     "test:ci": "node scripts/test-enterprise-updater-pipeline.mjs",
     "release:manifest": "node scripts/generate-release-manifest.mjs",
     "build:cloud": "npm --prefix client ci --include=dev && npm --prefix client run build && npm --prefix backend ci --include=dev && npm --prefix backend run prisma:generate && npm --prefix backend run build",

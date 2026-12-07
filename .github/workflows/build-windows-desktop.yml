@@ -12,10 +12,8 @@ on:
       - 'launcher/**'
       - 'client/src/**'
       - 'backend/src/**'
-      - 'scripts/sign-windows-exe.ps1'
+      - 'scripts/**'
       - '.github/workflows/build-windows-desktop.yml'
-  tags:
-    - 'v*'
   workflow_dispatch:
 
 permissions:

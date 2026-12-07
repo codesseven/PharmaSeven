@@ -2,6 +2,7 @@
 // Blocks destructive SQL (DROP TABLE, DROP COLUMN, TRUNCATE, bare DELETE) unless explicitly approved.
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const root = process.cwd();
 const migrationsDir = path.join(root, 'backend', 'prisma', 'migrations');
@@ -66,4 +67,27 @@ if (isCli) {
   }
   const syncResult = verifySchemaModelsAligned();
   console.log(`[MIGRATION-GUARD] PASSED — ${migResult.checkedFiles} SQL migration(s) safe, ${syncResult.pgCount} PostgreSQL/${syncResult.sqliteCount} SQLite models aligned.`);
+
+  const backendDir = path.join(root, 'backend');
+  const prismaBin = process.platform === 'win32'
+    ? path.join(backendDir, 'node_modules', '.bin', 'prisma.cmd')
+    : path.join(backendDir, 'node_modules', '.bin', 'prisma');
+  const fallbackPgUrl = (process.env.DATABASE_URL || '').trim() || 'postgresql://validator:validator@127.0.0.1:5432/pharmaseven_validate';
+  const fallbackSqliteUrl = (process.env.SQLITE_DATABASE_URL || '').trim() || 'file:./prisma/validator.db';
+  const validateEnv = {
+    ...process.env,
+    DATABASE_URL: fallbackPgUrl,
+    SQLITE_DATABASE_URL: fallbackSqliteUrl
+  };
+
+  const schemas = ['prisma/schema.prisma', 'prisma/schema.sqlite.prisma'];
+  for (const schemaRel of schemas) {
+    if (!fs.existsSync(path.join(backendDir, schemaRel))) continue;
+    execFileSync(prismaBin, ['validate', `--schema=${schemaRel}`], {
+      cwd: backendDir,
+      env: validateEnv,
+      stdio: 'inherit',
+      shell: process.platform === 'win32'
+    });
+  }
 }
