@@ -99,8 +99,20 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
   const { storeProfile } = useAuth();
 
   // Active View Tab
-  const [activeTab, setActiveTab] = useState<'suppliers' | 'orders' | 'payments'>('suppliers');
+  const [activeTab, setActiveTab] = useState<'suppliers' | 'discover' | 'orders' | 'payments'>('suppliers');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
+
+  // Pincode Wholesaler Discovery & Direct B2B Auto-Order State
+  const [discoveredDistributors, setDiscoveredDistributors] = useState<any[]>([]);
+  const [discoverPincode, setDiscoverPincode] = useState<string>('');
+  const [discoverQuery, setDiscoverQuery] = useState<string>('');
+  const [discoverLoading, setDiscoverLoading] = useState<boolean>(false);
+  const [directB2bDistributor, setDirectB2bDistributor] = useState<any | null>(null);
+  const [directB2bCatalog, setDirectB2bCatalog] = useState<DistributorCatalogItem[]>([]);
+  const [directB2bCart, setDirectB2bCart] = useState<any[]>([]);
+  const [directB2bSearch, setDirectB2bSearch] = useState<string>('');
+  const [directB2bNotes, setDirectB2bNotes] = useState<string>('Direct B2B Wholesale Order via PharmaSeven Retail');
+  const [submittingDirectB2b, setSubmittingDirectB2b] = useState<boolean>(false);
 
   // Core State
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -400,6 +412,163 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
   }, [purchaseOrders]);
 
 
+  const handleDiscoverDistributors = async (pinOverride?: string, qOverride?: string) => {
+    try {
+      setDiscoverLoading(true);
+      const pin = pinOverride !== undefined ? pinOverride : discoverPincode;
+      const q = qOverride !== undefined ? qOverride : discoverQuery;
+      const res = await fetch(
+        `/api/b2b/retailer/distributors?pincode=${encodeURIComponent(pin.trim())}&q=${encodeURIComponent(q.trim())}`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) setDiscoveredDistributors(data);
+      }
+    } catch (err) {
+      console.error('Error discovering distributors by pincode:', err);
+    } finally {
+      setDiscoverLoading(false);
+    }
+  };
+
+  const handleConnectDiscoveredDistributor = async (dist: any) => {
+    try {
+      const res = await fetch('/api/distributor/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          distributorCodeOrId: dist.distributorCode || dist.id,
+          autoAccept: true
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setConnections(prev => [data.connection, ...prev.filter(c => c.id !== data.connection.id)]);
+        setDiscoveredDistributors(prev =>
+          prev.map(d => (d.id === dist.id ? { ...d, connectionStatus: 'CONNECTED' } : d))
+        );
+        showToast(`🤝 ${data.message}`);
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleOpenDirectB2bModal = async (dist: any, autoFillLowStock = false) => {
+    setDirectB2bDistributor(dist);
+    setDirectB2bSearch('');
+    setDirectB2bNotes(
+      autoFillLowStock
+        ? 'Automated Low-Stock Replenishment Order via PharmaSeven'
+        : 'Direct Wholesale Purchase Order via PharmaSeven Retail'
+    );
+    try {
+      const catRes = await fetch(`/api/b2b/retailer/catalog?distributorId=${encodeURIComponent(dist.distributorCode || dist.id)}`);
+      if (catRes.ok) {
+        const catData = await catRes.json();
+        if (Array.isArray(catData)) setDirectB2bCatalog(catData);
+      }
+
+      if (autoFillLowStock) {
+        const planRes = await fetch('/api/b2b/retailer/auto-order-plan', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            distributorTenantId: dist.id,
+            lowStockItems: analytics.lowStockMedicines
+          })
+        });
+        if (planRes.ok) {
+          const plan = await planRes.json();
+          setDirectB2bCart(Array.isArray(plan.items) ? plan.items : []);
+        }
+      } else {
+        setDirectB2bCart([]);
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleAddDirectB2bItem = (catItem: DistributorCatalogItem) => {
+    setDirectB2bCart(prev => {
+      const existing = prev.find(i => i.name.toLowerCase() === catItem.name.toLowerCase());
+      if (existing) {
+        return prev.map(i => {
+          if (i.name.toLowerCase() === catItem.name.toLowerCase()) {
+            const q = Number(i.quantity) + 10;
+            return {
+              ...i,
+              quantity: q,
+              freeQty: calculateFreeScheme(q, i.scheme),
+              amount: Math.round(q * i.rate * 100) / 100
+            };
+          }
+          return i;
+        });
+      }
+      const q = Math.max(catItem.minOrderQty || 10, 10);
+      return [
+        ...prev,
+        {
+          medicineId: catItem.id,
+          name: catItem.name,
+          genericName: catItem.genericName || '',
+          quantity: q,
+          freeQty: calculateFreeScheme(q, catItem.scheme),
+          rate: Number(catItem.wholesaleRate) || 0,
+          mrp: Number(catItem.mrp) || 0,
+          gstPercent: Number(catItem.gstRate) || 12,
+          scheme: catItem.scheme || '10 + 1 Free',
+          amount: Math.round(q * (Number(catItem.wholesaleRate) || 0) * 100) / 100
+        }
+      ];
+    });
+  };
+
+  const handleSubmitDirectB2bOrder = async (isAutoOrder = false) => {
+    if (!directB2bDistributor || directB2bCart.length === 0) {
+      alert('Add at least 1 medicine item to send a B2B wholesale order.');
+      return;
+    }
+    setSubmittingDirectB2b(true);
+    try {
+      const subTotal = Math.round(directB2bCart.reduce((s, i) => s + Number(i.quantity) * Number(i.rate), 0) * 100) / 100;
+      const taxAmount = Math.round(directB2bCart.reduce((s, i) => s + Number(i.quantity) * Number(i.rate) * ((Number(i.gstPercent) || 12) / 100), 0) * 100) / 100;
+      const totalAmount = Math.round((subTotal + taxAmount) * 100) / 100;
+
+      const res = await fetch('/api/b2b/retailer/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          distributorTenantId: directB2bDistributor.id,
+          subTotal,
+          taxAmount,
+          totalAmount,
+          notes: directB2bNotes,
+          isAutoOrder,
+          autoConnect: true,
+          items: directB2bCart
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setDirectB2bDistributor(null);
+        setDirectB2bCart([]);
+        showToast(`🚀 Direct B2B Order #${data.orderNumber} sent to ${directB2bDistributor.businessName}! Live on Wholesaler Orders Desk.`);
+        loadAllData(true);
+      } else {
+        const err = await res.json().catch(() => null);
+        alert(err?.message || 'Failed to transmit B2B order.');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Network error placing B2B order.');
+    } finally {
+      setSubmittingDirectB2b(false);
+    }
+  };
+
   // -------------------------------------------------------------
   // Partner Handshake: Connect to Distributor by ID
   // -------------------------------------------------------------
@@ -641,6 +810,36 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
     };
 
     try {
+      // Also mirror order directly into PharmaSeven B2B Order inbox when supplier maps to a connected Wholesaler
+      const matchedConn = connections.find(c =>
+        c.distributorName?.toLowerCase() === selectedSupplierForOrder.name?.toLowerCase() ||
+        c.distributorCode === (selectedSupplierForOrder as any).distributorCode ||
+        c.distributorId === selectedSupplierForOrder.id
+      );
+      if (matchedConn) {
+        fetch('/api/b2b/retailer/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            distributorTenantId: matchedConn.distributorId,
+            subTotal: orderTotals.subtotal,
+            taxAmount: orderTotals.totalGst,
+            totalAmount: orderTotals.grandTotal,
+            notes: orderNotes,
+            items: orderItems.map(it => ({
+              medicineId: it.medicineId,
+              name: it.medicineName,
+              quantity: it.quantity,
+              freeQty: it.freeQuantity,
+              rate: it.purchasePrice,
+              mrp: it.mrp,
+              gstPercent: it.gstRate,
+              amount: Math.round(it.quantity * it.purchasePrice * 100) / 100
+            }))
+          })
+        }).catch(() => {});
+      }
+
       const res = await fetch('/api/purchase-orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -960,6 +1159,16 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
 
         <div className="flex items-center gap-2 flex-wrap">
           <button
+            onClick={() => {
+              setActiveTab('discover');
+              handleDiscoverDistributors();
+            }}
+            className="px-4 py-2 bg-[#003F46] hover:bg-teal-900 text-white text-xs font-black rounded-xl shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
+          >
+            <MapPin className="w-4 h-4 text-[#16B8B0]" />
+            <span>Find Wholesalers (Pincode)</span>
+          </button>
+          <button
             onClick={() => handleOpenOrderModal()}
             className="px-4 py-2 bg-[#FF8A00] hover:bg-[#e67c00] text-white text-xs font-black rounded-xl shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
           >
@@ -967,7 +1176,10 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
             <span>+ Create Stock Order</span>
           </button>
           <button
-            onClick={() => setIsConnectModalOpen(true)}
+            onClick={() => {
+              setIsConnectModalOpen(true);
+              handleDiscoverDistributors();
+            }}
             className="px-3.5 py-2 bg-white hover:bg-slate-50 text-[#003F46] border border-slate-200 text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Share2 className="w-4 h-4 text-[#008F91]" />
@@ -1043,6 +1255,21 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
           >
             <Building2 className="w-3.5 h-3.5 text-[#008F91]" />
             <span>Certified Suppliers ({suppliers.length})</span>
+          </button>
+
+          <button
+            onClick={() => {
+              setActiveTab('discover');
+              if (discoveredDistributors.length === 0) handleDiscoverDistributors();
+            }}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              activeTab === 'discover'
+                ? 'bg-white text-[#003F46] shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Find Wholesalers (Pincode)</span>
           </button>
 
 
@@ -1250,6 +1477,197 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* ============================================================= */}
+      {/* TAB 1B: FIND WHOLESALERS BY PINCODE & DIRECT AUTO-ORDER        */}
+      {/* ============================================================= */}
+      {activeTab === 'discover' && (
+        <div className="space-y-4">
+          <div className="bg-gradient-to-r from-[#003F46] to-[#005962] text-white p-5 rounded-2xl shadow-md space-y-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-black flex items-center gap-2">
+                  <MapPin className="w-5 h-5 text-[#16B8B0]" />
+                  <span>Discover PharmaSeven Wholesale Distributors by Pincode</span>
+                </h2>
+                <p className="text-xs text-teal-100 mt-0.5">
+                  Search any 6-digit Pincode or City to browse live wholesale PTR rates, schemes &amp; send direct B2B or low-stock auto-orders.
+                </p>
+              </div>
+              {storeProfile.pincode && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDiscoverPincode(storeProfile.pincode || '411037');
+                    handleDiscoverDistributors(storeProfile.pincode || '411037', discoverQuery);
+                  }}
+                  className="px-3 py-1.5 bg-[#16B8B0] hover:bg-teal-400 text-slate-950 font-black rounded-xl text-xs cursor-pointer shrink-0"
+                >
+                  Use My Store Pincode ({storeProfile.pincode})
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="relative sm:w-52">
+                <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  maxLength={6}
+                  placeholder="Enter Pincode (e.g. 411037)"
+                  value={discoverPincode}
+                  onChange={e => setDiscoverPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleDiscoverDistributors();
+                    }
+                  }}
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-white text-slate-900 text-xs font-mono font-bold outline-hidden"
+                />
+              </div>
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  placeholder="Filter by Wholesaler Name, City, PharmaSeven ID or GSTIN..."
+                  value={discoverQuery}
+                  onChange={e => setDiscoverQuery(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleDiscoverDistributors();
+                    }
+                  }}
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-white text-slate-900 text-xs font-semibold outline-hidden"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => handleDiscoverDistributors()}
+                className="px-5 py-2 bg-[#FF8A00] hover:bg-[#e67c00] text-white rounded-xl text-xs font-black cursor-pointer shrink-0"
+              >
+                {discoverLoading ? 'Searching...' : 'Search Wholesalers'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDiscoverPincode('');
+                  setDiscoverQuery('');
+                  handleDiscoverDistributors('', '');
+                }}
+                className="px-3.5 py-2 bg-white/10 hover:bg-white/20 border border-white/20 text-white rounded-xl text-xs font-bold cursor-pointer shrink-0"
+              >
+                Show All
+              </button>
+            </div>
+          </div>
+
+          {discoverLoading ? (
+            <div className="bg-white p-10 rounded-2xl border border-slate-200 text-center text-xs text-slate-500">
+              Searching PharmaSeven verified wholesale depots...
+            </div>
+          ) : discoveredDistributors.length === 0 ? (
+            <div className="bg-white p-10 rounded-2xl border border-slate-200 text-center space-y-2 text-xs">
+              <p className="font-bold text-slate-700">No wholesale distributors found for pincode &quot;{discoverPincode || 'All'}&quot;.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setDiscoverPincode('');
+                  setDiscoverQuery('');
+                  handleDiscoverDistributors('', '');
+                }}
+                className="px-4 py-2 bg-[#008F91] text-white rounded-xl font-bold cursor-pointer"
+              >
+                Show All Verified Wholesalers
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {discoveredDistributors.map(dist => (
+                <div key={dist.id} className="bg-white p-5 rounded-2xl border border-slate-200 hover:border-[#008F91] shadow-xs flex flex-col justify-between space-y-3">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="px-2 py-0.5 bg-[#003F46] text-teal-100 rounded-md font-mono text-[10px] font-bold">
+                        {dist.distributorCode}
+                      </span>
+                      {dist.pincodeMatch === 'EXACT_PINCODE' ? (
+                        <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[10px] font-black border border-emerald-200">
+                          ✓ Exact Pincode ({dist.pincode})
+                        </span>
+                      ) : dist.pincodeMatch === 'NEARBY_PIN' ? (
+                        <span className="px-2 py-0.5 bg-sky-100 text-sky-800 rounded-full text-[10px] font-bold">
+                          Nearby PIN ({dist.pincode})
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 bg-slate-100 text-slate-700 rounded-full text-[10px] font-mono font-bold">
+                          PIN: {dist.pincode || '411037'}
+                        </span>
+                      )}
+                    </div>
+
+                    <div>
+                      <h3 className="font-black text-sm text-slate-900">{dist.businessName}</h3>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        {dist.city}{dist.state ? `, ${dist.state}` : ''} &bull; {dist.phone}
+                      </p>
+                    </div>
+
+                    <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200/80 space-y-1 text-[11px]">
+                      <div className="flex justify-between font-mono">
+                        <span className="text-slate-500">GSTIN:</span>
+                        <strong className="text-slate-800">{dist.gstin}</strong>
+                      </div>
+                      <div className="flex justify-between font-mono">
+                        <span className="text-slate-500">20B / 21B:</span>
+                        <strong className="text-teal-800 truncate max-w-[170px]">{dist.dlNo20B}</strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Live Catalog SKUs:</span>
+                        <strong className="text-[#008F91]">{dist.skuCount || 0} Medicines Ready</strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-100 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenDirectB2bModal(dist, false)}
+                        className="flex-1 py-2 px-3 bg-[#008F91] hover:bg-teal-700 text-white rounded-xl text-xs font-black cursor-pointer flex items-center justify-center gap-1.5"
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5" />
+                        <span>Browse PTR &amp; Order</span>
+                      </button>
+                      {dist.connectionStatus === 'CONNECTED' ? (
+                        <span className="px-2.5 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-[11px] font-bold shrink-0">
+                          ✓ Linked
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleConnectDiscoveredDistributor(dist)}
+                          className="px-3 py-2 bg-teal-50 hover:bg-teal-100 text-[#003F46] border border-teal-200 rounded-xl text-xs font-bold cursor-pointer shrink-0"
+                        >
+                          Connect
+                        </button>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenDirectB2bModal(dist, true)}
+                      className="w-full py-1.5 px-3 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-[11px] font-bold cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <Zap className="w-3.5 h-3.5 text-[#FF8A00]" />
+                      <span>⚡ Auto-Order Low-Stock ({analytics.lowStockCount}) to This Wholesaler</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -1704,6 +2122,25 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
                   Simulates immediate distributor approval so you can browse live stock right away.
                 </span>
               </div>
+
+              {discoveredDistributors.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase">Nearby / Verified Wholesalers (Click to Select):</span>
+                  <div className="max-h-28 overflow-y-auto space-y-1">
+                    {discoveredDistributors.slice(0, 4).map(d => (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => setConnectDistributorCodeInput(d.distributorCode)}
+                        className="w-full p-2 bg-slate-50 hover:bg-teal-50 border border-slate-200 rounded-lg text-left flex items-center justify-between text-[11px] cursor-pointer"
+                      >
+                        <span className="font-bold text-slate-800">{d.businessName} ({d.city} - {d.pincode || '411037'})</span>
+                        <span className="font-mono font-bold text-[#008F91]">{d.distributorCode}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
                 <button
@@ -2499,6 +2936,193 @@ export const SuppliersPage: React.FC<SuppliersPageProps> = ({ onNavigate }) => {
                 <button type="submit" className="px-4 py-2 bg-[#008F91] text-white rounded-xl font-bold cursor-pointer">Save Supplier</button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================= */}
+      {/* MODAL: DIRECT B2B ORDER TO PHARMASEVEN WHOLESALER (LIVE PTR)   */}
+      {/* ============================================================= */}
+      {directB2bDistributor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-4xl w-full border border-slate-200 overflow-hidden flex flex-col max-h-[92dvh] modal-responsive-panel">
+            <div className="px-6 py-4 bg-[#003F46] text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <ShoppingBag className="w-5 h-5 text-[#16B8B0]" />
+                <div>
+                  <h3 className="font-black text-sm">Direct B2B Order &rarr; {directB2bDistributor.businessName}</h3>
+                  <p className="text-[11px] text-teal-200">
+                    ID: {directB2bDistributor.distributorCode} &bull; {directB2bDistributor.city} (PIN: {directB2bDistributor.pincode || '411037'}) &bull; Live Wholesale PTR
+                  </p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setDirectB2bDistributor(null)} className="text-slate-300 hover:text-white cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 text-xs flex-1">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    placeholder="Search distributor PTR catalog (medicine, generic, scheme)..."
+                    value={directB2bSearch}
+                    onChange={e => setDirectB2bSearch(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl font-semibold outline-hidden"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleOpenDirectB2bModal(directB2bDistributor, true)}
+                  className="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white font-black rounded-xl cursor-pointer shrink-0 flex items-center gap-1.5"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>Auto-Fill Low-Stock ({analytics.lowStockCount})</span>
+                </button>
+              </div>
+
+              {/* Wholesaler Live Catalog Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-56 overflow-y-auto pr-1">
+                {directB2bCatalog
+                  .filter(c => {
+                    if (!directB2bSearch.trim()) return true;
+                    const ql = directB2bSearch.toLowerCase();
+                    return (
+                      c.name.toLowerCase().includes(ql) ||
+                      (c.genericName || '').toLowerCase().includes(ql)
+                    );
+                  })
+                  .slice(0, 18)
+                  .map(item => (
+                    <div key={item.id} className="p-2.5 bg-slate-50 hover:bg-teal-50/40 border border-slate-200 rounded-xl flex flex-col justify-between gap-1.5">
+                      <div>
+                        <div className="font-bold text-slate-900 line-clamp-1">{item.name}</div>
+                        <div className="text-[10px] text-slate-500 line-clamp-1">{item.genericName}</div>
+                      </div>
+                      <div className="flex items-center justify-between pt-1 border-t border-slate-200/70">
+                        <div>
+                          <span className="font-mono font-black text-[#008F91]">PTR ₹{Number(item.wholesaleRate).toFixed(2)}</span>
+                          <span className="text-[10px] text-amber-800 bg-amber-50 px-1.5 py-0.2 rounded ml-1 font-bold">{item.scheme || '10+1'}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleAddDirectB2bItem(item)}
+                          className="px-2.5 py-1 bg-[#008F91] hover:bg-teal-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                        >
+                          + Add
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+
+              {/* Direct B2B Cart Table */}
+              <div className="border border-slate-200 rounded-2xl overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                    <tr>
+                      <th className="p-2.5">Medicine</th>
+                      <th className="p-2.5 text-center">Order Qty</th>
+                      <th className="p-2.5 text-center">Free Scheme</th>
+                      <th className="p-2.5 text-right">PTR (₹)</th>
+                      <th className="p-2.5 text-right">Amount (₹)</th>
+                      <th className="p-2.5 text-right">Remove</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {directB2bCart.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="p-5 text-center text-slate-400">
+                          Click + Add on medicines above or click Auto-Fill Low-Stock to populate your B2B order.
+                        </td>
+                      </tr>
+                    ) : (
+                      directB2bCart.map((it, idx) => (
+                        <tr key={`${it.medicineId}-${idx}`}>
+                          <td className="p-2.5 font-bold text-slate-900">
+                            {it.name}
+                            {it.matchedInCatalog === false && (
+                              <span className="ml-1.5 text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded">Requested SKU</span>
+                            )}
+                          </td>
+                          <td className="p-2.5 text-center">
+                            <input
+                              type="number"
+                              min="1"
+                              value={it.quantity}
+                              onChange={e => {
+                                const q = Math.max(1, Number(e.target.value) || 1);
+                                setDirectB2bCart(prev =>
+                                  prev.map((row, rIdx) =>
+                                    rIdx === idx
+                                      ? { ...row, quantity: q, freeQty: calculateFreeScheme(q, row.scheme), amount: Math.round(q * row.rate * 100) / 100 }
+                                      : row
+                                  )
+                                );
+                              }}
+                              className="w-16 text-center py-1 border border-slate-200 rounded-lg font-mono font-bold"
+                            />
+                          </td>
+                          <td className="p-2.5 text-center text-emerald-700 font-bold">+{it.freeQty || 0} Free</td>
+                          <td className="p-2.5 text-right font-mono">₹{Number(it.rate).toFixed(2)}</td>
+                          <td className="p-2.5 text-right font-mono font-black text-slate-900">
+                            ₹{(Number(it.quantity) * Number(it.rate)).toFixed(2)}
+                          </td>
+                          <td className="p-2.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => setDirectB2bCart(prev => prev.filter((_, rIdx) => rIdx !== idx))}
+                              className="text-rose-500 hover:text-rose-700 font-bold cursor-pointer"
+                            >
+                              ✕
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Delivery / Order Note for Wholesaler</label>
+                <input
+                  type="text"
+                  value={directB2bNotes}
+                  onChange={e => setDirectB2bNotes(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                />
+              </div>
+            </div>
+
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 text-xs">
+              <div>
+                <span className="text-slate-500 font-semibold">Est. Order Total (incl. GST): </span>
+                <span className="text-lg font-black text-[#003F46] font-mono">
+                  ₹{Math.round(directB2bCart.reduce((s, i) => s + Number(i.quantity) * Number(i.rate) * (1 + (Number(i.gstPercent) || 12) / 100), 0) * 100 / 100).toLocaleString('en-IN')}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDirectB2bDistributor(null)}
+                  className="px-4 py-2 border border-slate-200 rounded-xl font-bold text-slate-700 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={submittingDirectB2b || directB2bCart.length === 0}
+                  onClick={() => handleSubmitDirectB2bOrder(false)}
+                  className="px-5 py-2 bg-[#008F91] hover:bg-teal-700 disabled:opacity-50 text-white rounded-xl font-black cursor-pointer flex items-center gap-1.5"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{submittingDirectB2b ? 'Sending...' : 'Send Direct B2B Order to Wholesaler'}</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

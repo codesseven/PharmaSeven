@@ -146,9 +146,79 @@ export const InventoryPage: React.FC = () => {
   const [transferQty, setTransferQty] = useState(10);
   const [isTransferring, setIsTransferring] = useState(false);
 
-  // 3. Purchase Order / Reorder Modal
+  // 3. Purchase Order / Reorder Modal (with Pincode Direct Wholesaler Auto-Order)
   const [isReorderModalOpen, setIsReorderModalOpen] = useState(false);
   const [reorderSupplierName, setReorderSupplierName] = useState('MedSource Pharma Distributors');
+  const [reorderPincodeQuery, setReorderPincodeQuery] = useState('');
+  const [reorderWholesalers, setReorderWholesalers] = useState<any[]>([]);
+  const [selectedReorderDistributorId, setSelectedReorderDistributorId] = useState('');
+  const [sendingDirectReorder, setSendingDirectReorder] = useState(false);
+
+  const loadReorderWholesalers = async (pin?: string) => {
+    try {
+      const qPin = pin !== undefined ? pin : reorderPincodeQuery;
+      const res = await fetch(`/api/b2b/retailer/distributors?pincode=${encodeURIComponent(qPin.trim())}`);
+      if (res.ok) {
+        const list = await res.json();
+        if (Array.isArray(list)) {
+          setReorderWholesalers(list);
+          if (list.length > 0 && !selectedReorderDistributorId) {
+            setSelectedReorderDistributorId(list[0].id);
+            setReorderSupplierName(list[0].businessName);
+          }
+        }
+      }
+    } catch {
+      // keep existing
+    }
+  };
+
+  const handleSendDirectAutoOrderToWholesaler = async () => {
+    const targetDist = reorderWholesalers.find(w => w.id === selectedReorderDistributorId) || reorderWholesalers[0];
+    if (!targetDist) {
+      showToast('Select or search a PharmaSeven Wholesaler by Pincode first.', 'warn');
+      return;
+    }
+    if (reorderPendingList.length === 0) return;
+    setSendingDirectReorder(true);
+    try {
+      const itemsPayload = reorderPendingList.map(item => {
+        const qty = Math.max(10, item.minLevel * 2 - item.currentStock);
+        return {
+          medicineId: item.id,
+          name: item.name,
+          quantity: qty,
+          freeQty: Math.floor(qty / 10),
+          rate: Number(item.costPrice) || 100,
+          mrp: Number(item.mrp) || 140,
+          gstPercent: Number((item as any).gstRate) || 12,
+          amount: Math.round(qty * (Number(item.costPrice) || 100) * 100) / 100
+        };
+      });
+      const res = await fetch('/api/b2b/retailer/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          distributorTenantId: targetDist.id,
+          isAutoOrder: true,
+          autoConnect: true,
+          notes: `Auto-Replenishment Reorder (${itemsPayload.length} Low-Stock SKUs) from Inventory`,
+          items: itemsPayload
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setIsReorderModalOpen(false);
+        showToast(`🚀 Auto-Order #${data.orderNumber} sent directly to ${targetDist.businessName}!`, 'success');
+      } else {
+        showToast('Could not send direct wholesaler order.', 'warn');
+      }
+    } catch {
+      showToast('Network error sending auto-order.', 'warn');
+    } finally {
+      setSendingDirectReorder(false);
+    }
+  };
 
   // 4. Barcode Label Print Modal
   const [barcodeLabelItem, setBarcodeLabelItem] = useState<InventoryItem | null>(null);
@@ -624,7 +694,10 @@ export const InventoryPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
           {/* 1. Generate Supplier Reorder PO */}
           <button
-            onClick={() => setIsReorderModalOpen(true)}
+            onClick={() => {
+              setIsReorderModalOpen(true);
+              void loadReorderWholesalers();
+            }}
             className="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer"
             title="Generate Purchase Order for all Low Stock medicines"
           >
@@ -1505,6 +1578,47 @@ export const InventoryPage: React.FC = () => {
             </div>
 
             <div className="p-6 space-y-4 text-xs overflow-y-auto">
+              {/* Pincode Wholesaler Lookup for Direct Auto-Order */}
+              <div className="p-3 bg-teal-50/80 border border-teal-200 rounded-xl space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <span className="font-black text-[#003F46]">Find &amp; Select PharmaSeven Wholesaler (By Pincode)</span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      maxLength={6}
+                      placeholder="Pincode (e.g. 411037)"
+                      value={reorderPincodeQuery}
+                      onChange={e => setReorderPincodeQuery(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      className="w-32 px-2.5 py-1 bg-white border border-teal-300 rounded-lg font-mono font-bold text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => loadReorderWholesalers(reorderPincodeQuery)}
+                      className="px-2.5 py-1 bg-[#003F46] hover:bg-teal-900 text-white rounded-lg font-bold text-[11px] cursor-pointer"
+                    >
+                      Find PIN
+                    </button>
+                  </div>
+                </div>
+                {reorderWholesalers.length > 0 && (
+                  <select
+                    value={selectedReorderDistributorId}
+                    onChange={e => {
+                      const d = reorderWholesalers.find(x => x.id === e.target.value);
+                      setSelectedReorderDistributorId(e.target.value);
+                      if (d) setReorderSupplierName(d.businessName);
+                    }}
+                    className="w-full px-3 py-2 bg-white border border-teal-300 rounded-lg font-bold text-slate-900"
+                  >
+                    {reorderWholesalers.map(w => (
+                      <option key={w.id} value={w.id}>
+                        {w.businessName} — {w.city} (PIN: {w.pincode || '411037'}) [{w.distributorCode}]
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Target Distributor / Vendor</label>
@@ -1574,7 +1688,16 @@ export const InventoryPage: React.FC = () => {
               <span className="text-xs text-slate-500 font-bold">
                 Total Low Items: {reorderPendingList.length}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap justify-end">
+                <button
+                  type="button"
+                  disabled={sendingDirectReorder || reorderWholesalers.length === 0 || reorderPendingList.length === 0}
+                  onClick={handleSendDirectAutoOrderToWholesaler}
+                  className="px-4 py-2 bg-[#FF8A00] hover:bg-[#e67c00] disabled:opacity-50 text-white rounded-xl text-xs font-black shadow-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Zap className="w-4 h-4" />
+                  <span>{sendingDirectReorder ? 'Sending Auto-Order...' : 'Direct Auto-Order to Wholesaler'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={handleShareWhatsAppPO}

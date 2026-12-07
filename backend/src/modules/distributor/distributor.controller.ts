@@ -65,6 +65,15 @@ export class DistributorController {
     return this.distributorService.getConnectedRetailers(tid);
   }
 
+  @Get('retailers/lookup')
+  async lookupRetailerById(
+    @Req() req: any,
+    @Query('idOrCode') idOrCode: string
+  ) {
+    const tid = this.getEffectiveTenant(req);
+    return this.distributorService.lookupRetailerByIdOrCode(tid, idOrCode);
+  }
+
   @Get('retailers/search')
   async searchRetailers(
     @Req() req: any,
@@ -78,10 +87,20 @@ export class DistributorController {
   @HttpCode(HttpStatus.OK)
   async connectRetailer(
     @Req() req: any,
-    @Body() body: { distributorTenantId?: string; retailerTenantId: string; creditLimit?: number; creditDays?: number }
+    @Body() body: { distributorTenantId?: string; retailerTenantId: string; creditLimit?: number; creditDays?: number; pricingCategory?: string }
   ) {
     const distId = this.getEffectiveTenant(req);
-    return this.distributorService.connectRetailer(distId, body.retailerTenantId, body.creditLimit, body.creditDays);
+    return this.distributorService.connectRetailer(distId, body.retailerTenantId, body.creditLimit, body.creditDays, body.pricingCategory);
+  }
+
+  @Put('retailers/:id/connection')
+  async updateRetailerConnection(
+    @Req() req: any,
+    @Param('id') retailerId: string,
+    @Body() body: { creditLimit?: number; creditDays?: number; pricingCategory?: string; status?: string }
+  ) {
+    const tid = this.getEffectiveTenant(req);
+    return this.distributorService.updateRetailerConnection(tid, retailerId, body);
   }
 
   @Post('retailers/register')
@@ -148,6 +167,16 @@ export class DistributorController {
   ) {
     const tid = this.getEffectiveTenant(req);
     return this.distributorService.respondConnectionRequest(tid, reqId, 'REJECTED', {});
+  }
+
+  @Get('discover')
+  async discoverDistributors(
+    @Req() req: any,
+    @Query('pincode') pincode?: string,
+    @Query('q') q?: string
+  ) {
+    const tid = this.getEffectiveTenant(req);
+    return this.distributorService.discoverDistributorsByPincode(tid, { pincode, q });
   }
 
   @Get('connections')
@@ -280,6 +309,26 @@ export class RetailerB2BController {
     const tid = req?.tenantId || req?.user?.tenantId || req?.tenantCode;
     if (!tid) throw new UnauthorizedException('Tenant context missing from verified session.');
     return tid;
+  }
+
+  @Get('distributors')
+  async discoverDistributors(
+    @Req() req: any,
+    @Query('pincode') pincode?: string,
+    @Query('q') q?: string
+  ) {
+    const tid = this.getEffectiveTenant(req);
+    return this.distributorService.discoverDistributorsByPincode(tid, { pincode, q });
+  }
+
+  @Post('auto-order-plan')
+  @HttpCode(HttpStatus.OK)
+  async buildAutoOrderPlan(
+    @Req() req: any,
+    @Body() body: { distributorTenantId?: string; lowStockItems?: any[] }
+  ) {
+    const tid = this.getEffectiveTenant(req);
+    return this.distributorService.buildAutoOrderPlan(tid, body || {});
   }
 
   @Get('catalog')

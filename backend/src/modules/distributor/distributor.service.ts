@@ -387,6 +387,7 @@ export class DistributorService {
             tenantCode: true,
             businessName: true,
             ownerName: true,
+            ownerUserCode: true,
             primaryPhone: true,
             primaryEmail: true,
             gstin: true,
@@ -455,6 +456,7 @@ export class DistributorService {
               tenantCode: true,
               businessName: true,
               ownerName: true,
+              ownerUserCode: true,
               primaryPhone: true,
               primaryEmail: true,
               gstin: true,
@@ -491,8 +493,11 @@ export class DistributorService {
       const branch = c.retailer?.branches?.[0];
       const dl = pProfile?.drugLicence20B || pProfile?.drugLicence21B || 'MH-MZ4-20B-182947';
       const dl21B = pProfile?.drugLicence21B || 'MH-MZ4-21B-182948';
-      const gstin = c.retailer?.gstin || '27AAACP0912K1Z8';
-      const address = branch ? `${branch.addressLine1 || ''}, ${branch.city || ''} ${branch.state || ''}`.trim() : 'Shop No. 4, MG Road, Pune';
+      const isManualAccount =
+        c.retailer?.ownerUserCode === 'MANUAL_CHEMIST' ||
+        String(c.retailer?.primaryEmail || '').endsWith('@offline.pharmaseven.local');
+      const gstin = c.retailer?.gstin || (isManualAccount ? 'Unregistered (URD)' : '27AAACP0912K1Z8');
+      const address = branch ? `${branch.addressLine1 || ''}, ${branch.city || ''} ${branch.state || ''} ${branch.pincode || ''}`.trim() : 'Shop No. 4, MG Road, Pune';
       const creditLimit = Number(c.creditLimit || 150000);
       const outstandingBalance = Number(c.outstandingBalance || 0);
       const availableCredit = Math.max(0, creditLimit - outstandingBalance);
@@ -508,7 +513,7 @@ export class DistributorService {
         ownerName: c.retailer?.ownerName || 'Rajesh Sharma, R.Ph',
         phone: c.retailer?.primaryPhone || '+91 98220 12345',
         retailerPhone: c.retailer?.primaryPhone || '+91 98220 12345',
-        email: c.retailer?.primaryEmail || 'chemist@pharmaseven.com',
+        email: isManualAccount ? '' : (c.retailer?.primaryEmail || 'chemist@pharmaseven.com'),
         gstin,
         retailerGstin: gstin,
         dlNumber: dl,
@@ -519,75 +524,182 @@ export class DistributorService {
         retailerAddress: address,
         city: branch?.city || 'Pune',
         state: branch?.state || 'Maharashtra',
+        pincode: branch?.pincode || '',
+        isManualAccount,
         status: c.status || 'ACTIVE',
         creditLimit,
         creditDays: c.creditDays || 30,
         outstandingBalance,
         availableCredit,
-        pricingCategory: c.pricingCategory || 'STANDARD',
+        pricingCategory: c.pricingCategory || 'Standard B2B',
         connectedSince: c.createdAt?.toISOString ? c.createdAt.toISOString().slice(0, 10) : '2026-01-15'
       };
     });
   }
 
-  async searchRetailersForConnection(tenantCodeOrId: string, rawQuery: string) {
+  private formatSearchedRetailer(r: any, conn?: any) {
+    const branch = r.branches?.[0];
+    const pProfile = r.pharmacyProfile;
+    const isManualAccount =
+      r.ownerUserCode === 'MANUAL_CHEMIST' ||
+      String(r.primaryEmail || '').endsWith('@offline.pharmaseven.local');
+    const dl20B = pProfile?.drugLicence20B || '';
+    const dl21B = pProfile?.drugLicence21B || '';
+    return {
+      id: r.id,
+      businessId: r.tenantCode,
+      tenantCode: r.tenantCode,
+      businessName: r.businessName,
+      ownerName: r.ownerName,
+      phone: r.primaryPhone,
+      email: isManualAccount ? '' : r.primaryEmail,
+      gstin: r.gstin || (isManualAccount ? 'Unregistered (URD)' : ''),
+      dlNo20B: dl20B,
+      dlNo21B: dl21B,
+      dlNo: [dl20B, dl21B].filter(Boolean).join(', ') || 'Verified MSPC License',
+      address: branch?.addressLine1 || '',
+      city: branch?.city || '',
+      state: branch?.state || '',
+      pincode: branch?.pincode || '',
+      isManualAccount,
+      verificationStatus: r.status === 'ACTIVE' ? 'VERIFIED_ACTIVE' : (r.status || 'TRIAL'),
+      connectionStatus: conn ? conn.status : 'NOT_CONNECTED',
+      connectionId: conn ? conn.id : null,
+      creditLimit: conn ? Number(conn.creditLimit) : 150000,
+      creditDays: conn ? Number(conn.creditDays) : 30,
+      pricingCategory: conn ? conn.pricingCategory : 'Standard B2B'
+    };
+  }
+
+  async lookupRetailerByIdOrCode(tenantCodeOrId: string, idOrCode: string) {
     const tenant = await this.resolveTenant(tenantCodeOrId);
-    if (!tenant) return [];
+    if (!tenant) throw new NotFoundException('Distributor not found');
 
-    const q = (rawQuery || '').trim();
+    const q = (idOrCode || '').trim();
+    if (!q) throw new BadRequestException('Please enter a PharmaSeven Retailer ID, GSTIN, Email, or Mobile.');
 
-    // Query retail pharmacies
-    const retailers = await this.prisma.tenant.findMany({
+    const ql = q.toLowerCase();
+    const candidates = await this.prisma.tenant.findMany({
       where: {
-        businessType: 'RETAIL_PHARMACY',
-        ...(q ? {
-          OR: [
-            { businessName: { contains: q, mode: 'insensitive' } },
-            { tenantCode: { contains: q, mode: 'insensitive' } },
-            { ownerName: { contains: q, mode: 'insensitive' } },
-            { primaryPhone: { contains: q } },
-            { gstin: { contains: q, mode: 'insensitive' } }
-          ]
-        } : {})
+        businessType: { in: ['RETAIL_PHARMACY', 'HOSPITAL_PHARMACY', 'GENERIC_PHARMACY'] }
       },
       select: {
         id: true,
         tenantCode: true,
         businessName: true,
         ownerName: true,
+        ownerUserCode: true,
         primaryPhone: true,
         primaryEmail: true,
         gstin: true,
-        status: true
+        status: true,
+        pharmacyProfile: {
+          select: { drugLicence20B: true, drugLicence21B: true, pharmacistInCharge: true }
+        },
+        branches: {
+          select: { addressLine1: true, city: true, state: true, pincode: true, isMainBranch: true },
+          take: 2
+        }
       },
-      take: 20
+      take: 250
     });
 
-    // Check connection status with each
+    const match = candidates.find(r =>
+      r.id.toLowerCase() === ql ||
+      r.tenantCode.toLowerCase() === ql ||
+      (r.gstin && r.gstin.toLowerCase() === ql) ||
+      (r.primaryEmail && r.primaryEmail.toLowerCase() === ql) ||
+      (r.primaryPhone && r.primaryPhone.replace(/\D/g, '') === q.replace(/\D/g, '') && q.replace(/\D/g, '').length >= 8)
+    );
+
+    if (!match) {
+      return { found: false, message: `No PharmaSeven Pharmacy found for "${q}". You can create a Manual Chemist Account below.` };
+    }
+
+    const conn = await this.prisma.b2BConnection.findUnique({
+      where: {
+        distributorTenantId_retailerTenantId: {
+          distributorTenantId: tenant.id,
+          retailerTenantId: match.id
+        }
+      }
+    });
+
+    return {
+      found: true,
+      retailer: this.formatSearchedRetailer(match, conn)
+    };
+  }
+
+  async searchRetailersForConnection(tenantCodeOrId: string, rawQuery: string) {
+    const tenant = await this.resolveTenant(tenantCodeOrId);
+    if (!tenant) return [];
+
+    const q = (rawQuery || '').trim().toLowerCase();
+
+    const retailers = await this.prisma.tenant.findMany({
+      where: {
+        businessType: { in: ['RETAIL_PHARMACY', 'HOSPITAL_PHARMACY', 'GENERIC_PHARMACY'] }
+      },
+      select: {
+        id: true,
+        tenantCode: true,
+        businessName: true,
+        ownerName: true,
+        ownerUserCode: true,
+        primaryPhone: true,
+        primaryEmail: true,
+        gstin: true,
+        status: true,
+        pharmacyProfile: {
+          select: { drugLicence20B: true, drugLicence21B: true }
+        },
+        branches: {
+          select: { addressLine1: true, city: true, state: true, pincode: true },
+          take: 1
+        }
+      },
+      take: 200
+    });
+
     const existingConnections = await this.prisma.b2BConnection.findMany({
       where: { distributorTenantId: tenant.id }
     });
     const connectionMap = new Map(existingConnections.map(c => [c.retailerTenantId, c]));
 
-    return retailers.map(r => {
-      const conn = connectionMap.get(r.id);
-      return {
-        id: r.id,
-        businessId: r.tenantCode,
-        businessName: r.businessName,
-        ownerName: r.ownerName,
-        phone: r.primaryPhone,
-        email: r.primaryEmail,
-        gstin: r.gstin || 'Verified MSPC Pharmacy',
-        verificationStatus: r.status === 'ACTIVE' ? 'VERIFIED_ACTIVE' : 'PENDING_REVIEW',
-        connectionStatus: conn ? conn.status : 'NOT_CONNECTED',
-        connectionId: conn ? conn.id : null,
-        creditLimit: conn ? Number(conn.creditLimit) : 100000
-      };
+    const filtered = retailers.filter(r => {
+      if (!q) return true;
+      const b = r.branches?.[0];
+      const dl = `${r.pharmacyProfile?.drugLicence20B || ''} ${r.pharmacyProfile?.drugLicence21B || ''}`.toLowerCase();
+      return (
+        r.tenantCode.toLowerCase().includes(q) ||
+        r.businessName.toLowerCase().includes(q) ||
+        r.ownerName.toLowerCase().includes(q) ||
+        (r.primaryPhone || '').toLowerCase().includes(q) ||
+        (r.primaryEmail || '').toLowerCase().includes(q) ||
+        (r.gstin || '').toLowerCase().includes(q) ||
+        (b?.city || '').toLowerCase().includes(q) ||
+        (b?.pincode || '').toLowerCase().includes(q) ||
+        dl.includes(q)
+      );
     });
+
+    filtered.sort((a, b) => {
+      const aExact = a.tenantCode.toLowerCase() === q ? 1 : 0;
+      const bExact = b.tenantCode.toLowerCase() === q ? 1 : 0;
+      return bExact - aExact;
+    });
+
+    return filtered.slice(0, 30).map(r => this.formatSearchedRetailer(r, connectionMap.get(r.id)));
   }
 
-  async connectRetailer(distributorTenantId: string, retailerTenantId: string, creditLimit = 100000, creditDays = 30) {
+  async connectRetailer(
+    distributorTenantId: string,
+    retailerTenantId: string,
+    creditLimit = 100000,
+    creditDays = 30,
+    pricingCategory = 'Standard B2B'
+  ) {
     const dist = await this.resolveTenant(distributorTenantId);
     if (!dist) throw new NotFoundException('Distributor not found');
 
@@ -604,7 +716,8 @@ export class DistributorService {
       update: {
         status: 'ACTIVE',
         creditLimit: Number(creditLimit) || 100000,
-        creditDays: Number(creditDays) || 30
+        creditDays: Number(creditDays) || 30,
+        pricingCategory: pricingCategory || 'Standard B2B'
       },
       create: {
         distributorTenantId: dist.id,
@@ -612,14 +725,48 @@ export class DistributorService {
         status: 'ACTIVE',
         requestedBy: 'DISTRIBUTOR',
         creditLimit: Number(creditLimit) || 100000,
-        creditDays: Number(creditDays) || 30
+        creditDays: Number(creditDays) || 30,
+        pricingCategory: pricingCategory || 'Standard B2B'
       }
     });
 
     return {
       success: true,
-      message: `B2B Network Connection established between ${dist.businessName} and ${ret.businessName}.`,
+      message: `B2B Network Connection established between ${dist.businessName} and ${ret.businessName} (${ret.tenantCode}).`,
       connection
+    };
+  }
+
+  async updateRetailerConnection(distributorTenantId: string, retailerIdOrCode: string, dto: any) {
+    const dist = await this.resolveTenant(distributorTenantId);
+    if (!dist) throw new NotFoundException('Distributor not found');
+
+    const ret = await this.resolveTenant(retailerIdOrCode);
+    const conn = await this.prisma.b2BConnection.findFirst({
+      where: {
+        distributorTenantId: dist.id,
+        OR: [
+          { id: /^[0-9a-f-]{36}$/i.test(retailerIdOrCode) ? retailerIdOrCode : undefined },
+          ...(ret ? [{ retailerTenantId: ret.id }] : [])
+        ]
+      }
+    });
+    if (!conn) throw new NotFoundException('Connected chemist record not found');
+
+    const updated = await this.prisma.b2BConnection.update({
+      where: { id: conn.id },
+      data: {
+        ...(dto.creditLimit !== undefined ? { creditLimit: Number(dto.creditLimit) || 0 } : {}),
+        ...(dto.creditDays !== undefined ? { creditDays: Number(dto.creditDays) || 30 } : {}),
+        ...(dto.pricingCategory !== undefined ? { pricingCategory: String(dto.pricingCategory) } : {}),
+        ...(dto.status !== undefined ? { status: String(dto.status) } : {})
+      }
+    });
+
+    return {
+      success: true,
+      message: 'Chemist connection & credit terms updated.',
+      connection: updated
     };
   }
 
@@ -749,62 +896,338 @@ export class DistributorService {
     };
   }
 
-  // 7. Retailer-Side B2B Operations (Browse Marketplace, Place Order, GRN Verification)
+  // 7. Retailer-Side B2B Operations (Discover by Pincode, Browse Catalog, Direct Auto-Order, GRN Verification)
+  async discoverDistributorsByPincode(retailerCodeOrId: string, params: { pincode?: string; q?: string }) {
+    const ret = await this.resolveTenant(retailerCodeOrId);
+    const pinFilter = (params.pincode || '').replace(/\D/g, '').trim();
+    const q = (params.q || '').trim().toLowerCase();
+
+    const distTenants = await this.prisma.tenant.findMany({
+      where: { businessType: 'WHOLESALE_DISTRIBUTOR' },
+      include: {
+        distributorProfile: true,
+        branches: { take: 1 },
+        _count: { select: { medicines: true } }
+      },
+      take: 100
+    });
+
+    const existingConns = ret
+      ? await this.prisma.b2BConnection.findMany({ where: { retailerTenantId: ret.id } })
+      : [];
+    const connMap = new Map(existingConns.map(c => [c.distributorTenantId, c]));
+
+    const mapped = distTenants
+      .map(d => {
+        const dp = d.distributorProfile;
+        const br = d.branches?.[0];
+        const distPin = (dp?.warehousePincode || br?.pincode || '').trim();
+        const distCity = dp?.warehouseCity || br?.city || '';
+        const distState = dp?.warehouseState || br?.state || '';
+        const distAddr = dp?.warehouseAddress || br?.addressLine1 || '';
+        const conn = connMap.get(d.id);
+
+        let pincodeMatch: 'EXACT_PINCODE' | 'NEARBY_PIN' | 'ALL' = 'ALL';
+        if (pinFilter && distPin) {
+          if (distPin === pinFilter) pincodeMatch = 'EXACT_PINCODE';
+          else if (pinFilter.length >= 3 && distPin.startsWith(pinFilter.slice(0, 3))) pincodeMatch = 'NEARBY_PIN';
+        }
+
+        const matchesPin =
+          !pinFilter ||
+          distPin.includes(pinFilter) ||
+          (pinFilter.length >= 3 && distPin.startsWith(pinFilter.slice(0, 3)));
+
+        const matchesQuery =
+          !q ||
+          d.businessName.toLowerCase().includes(q) ||
+          d.tenantCode.toLowerCase().includes(q) ||
+          (dp?.businessId || '').toLowerCase().includes(q) ||
+          distCity.toLowerCase().includes(q) ||
+          distPin.toLowerCase().includes(q) ||
+          (d.gstin || '').toLowerCase().includes(q);
+
+        if (!matchesPin || !matchesQuery) return null;
+
+        return {
+          id: d.id,
+          distributorId: d.id,
+          distributorCode: d.tenantCode,
+          businessId: dp?.businessId || d.tenantCode,
+          businessName: d.businessName,
+          ownerName: d.ownerName,
+          phone: d.primaryPhone,
+          email: d.primaryEmail,
+          gstin: d.gstin || '27AABCM8234M1Z5',
+          dlNo20B: dp?.wholesaleDlNo20B || dp?.wholesaleDlNo || 'MH-20B-WHL-29104',
+          dlNo21B: dp?.wholesaleDlNo21B || 'MH-21B-WHL-29105',
+          address: distAddr,
+          city: distCity,
+          state: distState,
+          pincode: distPin,
+          pincodeMatch,
+          skuCount: d._count?.medicines || 0,
+          defaultCreditDays: dp?.defaultCreditDays || 30,
+          verificationStatus: dp?.verificationStatus || 'APPROVED',
+          connectionStatus: conn ? (conn.status === 'ACTIVE' ? 'CONNECTED' : conn.status) : 'NOT_CONNECTED',
+          creditLimit: conn ? Number(conn.creditLimit) : 150000,
+          creditDays: conn ? Number(conn.creditDays) : (dp?.defaultCreditDays || 30)
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+    const rank = (m: 'EXACT_PINCODE' | 'NEARBY_PIN' | 'ALL') =>
+      m === 'EXACT_PINCODE' ? 0 : m === 'NEARBY_PIN' ? 1 : 2;
+    mapped.sort((a, b) => rank(a.pincodeMatch) - rank(b.pincodeMatch) || b.skuCount - a.skuCount);
+
+    return mapped;
+  }
+
   async getRetailerMarketplaceCatalog(retailerTenantId: string, distributorId?: string) {
     const ret = await this.resolveTenant(retailerTenantId);
     if (!ret) throw new NotFoundException('Retailer not found');
 
-    // Find active connections
-    const connections = await this.prisma.b2BConnection.findMany({
-      where: { retailerTenantId: ret.id, status: 'ACTIVE' },
-      include: { distributor: true }
-    });
+    let targetDistIds: string[] = [];
+    if (distributorId) {
+      const dist = await this.resolveTenant(distributorId);
+      if (dist) targetDistIds = [dist.id];
+    }
 
-    const activeDistIds = connections.map(c => c.distributorTenantId);
-    if (activeDistIds.length === 0) return [];
+    if (targetDistIds.length === 0) {
+      const connections = await this.prisma.b2BConnection.findMany({
+        where: { retailerTenantId: ret.id, status: 'ACTIVE' }
+      });
+      targetDistIds = connections.map(c => c.distributorTenantId);
+    }
 
-    const targetDistIds = distributorId ? [distributorId] : activeDistIds;
+    // If retailer has no active connections yet and didn't specify distributorId, show verified distributors' catalog
+    if (targetDistIds.length === 0) {
+      const fallbackDists = await this.prisma.tenant.findMany({
+        where: { businessType: 'WHOLESALE_DISTRIBUTOR' },
+        select: { id: true },
+        take: 3
+      });
+      targetDistIds = fallbackDists.map(d => d.id);
+    }
 
-    const medicines = await this.prisma.medicine.findMany({
-      where: { tenantId: { in: targetDistIds } },
-      include: {
-        batches: { where: { quantity: { gt: 0 } }, take: 1 },
-        tenant: { select: { id: true, businessName: true, tenantCode: true } }
-      },
-      take: 40
-    });
+    if (targetDistIds.length === 0) return [];
 
-    return medicines.map(m => {
-      const mrp = Number(m.batches[0]?.mrp || m.mrp);
-      const ptr = Number(m.sellingPrice) || Math.round(mrp * 0.82);
+    const aggregated: any[] = [];
+    for (const did of targetDistIds) {
+      const dist = await this.prisma.tenant.findUnique({
+        where: { id: did },
+        include: { distributorProfile: true, branches: { take: 1 } }
+      });
+      if (!dist) continue;
+
+      const products = await this.getWholesaleProducts(dist.id);
+      const distPin = dist.distributorProfile?.warehousePincode || dist.branches?.[0]?.pincode || '';
+      const distCity = dist.distributorProfile?.warehouseCity || dist.branches?.[0]?.city || '';
+
+      for (const p of products) {
+        aggregated.push({
+          id: p.id,
+          medicineId: p.id,
+          name: p.name,
+          brand: p.brand || p.name.split(' ')[0],
+          genericName: p.genericName,
+          composition: p.genericName,
+          manufacturer: p.manufacturer || 'Leading Indian Pharma',
+          packSize: p.packSize || '10x10',
+          mrp: Number(p.mrp) || 0,
+          retailerPrice: Number(p.ptr) || 0,
+          wholesaleRate: Number(p.ptr) || 0,
+          gstRate: Number(p.gstRate) || 12,
+          scheme: p.scheme || '10 + 1 Free',
+          moq: p.moq || 10,
+          distributorId: dist.id,
+          distributorName: dist.businessName,
+          distributorCode: dist.tenantCode,
+          distributorCity: distCity,
+          distributorPincode: distPin,
+          batchNumber: p.batches?.[0]?.batchNumber,
+          expiryDate: p.batches?.[0]?.expiryDate,
+          availableStock: p.availableStock || 150
+        });
+      }
+    }
+
+    return aggregated.slice(0, 120);
+  }
+
+  async buildAutoOrderPlan(retailerCodeOrId: string, body: { distributorTenantId?: string; lowStockItems?: any[] }) {
+    const ret = await this.resolveTenant(retailerCodeOrId);
+    if (!ret) throw new NotFoundException('Retailer not found');
+
+    let dist: any = null;
+    if (body.distributorTenantId) {
+      dist = await this.resolveTenant(body.distributorTenantId);
+    }
+    if (!dist) {
+      const conn = await this.prisma.b2BConnection.findFirst({
+        where: { retailerTenantId: ret.id, status: 'ACTIVE' },
+        include: { distributor: true }
+      });
+      dist = conn?.distributor || (await this.prisma.tenant.findFirst({ where: { businessType: 'WHOLESALE_DISTRIBUTOR' } }));
+    }
+    if (!dist) throw new NotFoundException('No wholesale distributor found for auto-order.');
+
+    const catalog = await this.getWholesaleProducts(dist.id);
+    let lowItems: Array<{ name: string; genericName?: string; currentStock: number; minLevel: number }> = [];
+
+    if (Array.isArray(body.lowStockItems) && body.lowStockItems.length > 0) {
+      lowItems = body.lowStockItems.map(x => ({
+        name: String(x.name || x.medicineName || ''),
+        genericName: x.genericName,
+        currentStock: Number(x.currentStock ?? 0),
+        minLevel: Number(x.minLevel ?? x.reorderThreshold ?? 20)
+      }));
+    } else {
+      const meds = await this.prisma.medicine.findMany({
+        where: { tenantId: ret.id },
+        include: { batches: { select: { quantity: true } } },
+        take: 150
+      });
+      lowItems = meds
+        .map(m => ({
+          name: m.name,
+          genericName: m.genericName,
+          currentStock: m.batches.reduce((s, b) => s + Number(b.quantity || 0), 0),
+          minLevel: Number((m as any).minStockLevel || 20)
+        }))
+        .filter(x => x.currentStock <= x.minLevel);
+    }
+
+    const planItems = lowItems.map(li => {
+      const nLower = li.name.toLowerCase();
+      const firstWord = nLower.split(' ')[0];
+      const match =
+        catalog.find((p: any) => p.name.toLowerCase() === nLower) ||
+        catalog.find((p: any) => firstWord && p.name.toLowerCase().includes(firstWord)) ||
+        (li.genericName
+          ? catalog.find((p: any) => (p.genericName || '').toLowerCase().includes(li.genericName!.toLowerCase()))
+          : undefined);
+
+      const qty = Math.max(match?.moq || 10, li.minLevel * 2 - li.currentStock);
+      const ptr = Number(match?.ptr || 120);
+      const gstPercent = Number(match?.gstRate || 12);
+      const scheme = match?.scheme || '10 + 1 Free';
       return {
-        id: m.id,
-        name: m.name,
-        brand: m.brand || m.name.split(' ')[0],
-        genericName: m.genericName,
-        composition: m.composition || m.genericName,
-        manufacturer: m.manufacturer || 'Cadila / Cipla / Sun Pharma',
-        packSize: (m as any).packSize || m.unit || '10x10',
-        mrp,
-        retailerPrice: ptr,
-        scheme: '10 + 1 FREE (Buy 10 Get 1 Free)',
-        moq: 10,
-        distributorId: m.tenant.id,
-        distributorName: m.tenant.businessName,
-        distributorCode: m.tenant.tenantCode,
-        availableStock: m.batches[0]?.quantity || 150
+        medicineId: match?.id || `AUTO-${li.name.replace(/\W+/g, '').slice(0, 8)}`,
+        name: match?.name || li.name,
+        genericName: match?.genericName || li.genericName || '',
+        matchedInCatalog: Boolean(match),
+        currentStock: li.currentStock,
+        quantity: qty,
+        freeQty: Math.floor(qty / 10),
+        rate: ptr,
+        mrp: Number(match?.mrp || Math.round(ptr * 1.25)),
+        gstPercent,
+        scheme,
+        amount: Math.round(qty * ptr * 100) / 100
       };
     });
+
+    const subTotal = Math.round(planItems.reduce((s, i) => s + i.amount, 0) * 100) / 100;
+    const taxAmount = Math.round(planItems.reduce((s, i) => s + (i.amount * i.gstPercent) / 100, 0) * 100) / 100;
+    const totalAmount = Math.round((subTotal + taxAmount) * 100) / 100;
+
+    return {
+      distributor: {
+        id: dist.id,
+        tenantCode: dist.tenantCode,
+        businessName: dist.businessName
+      },
+      items: planItems,
+      subTotal,
+      taxAmount,
+      totalAmount
+    };
   }
 
   async placeRetailerB2BOrder(retailerTenantId: string, orderData: any) {
-    const ret = await this.resolveTenant(retailerTenantId);
+    const ret = await this.prisma.tenant.findFirst({
+      where: {
+        OR: [
+          { tenantCode: retailerTenantId },
+          ...(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(retailerTenantId)
+            ? [{ id: retailerTenantId }]
+            : [])
+        ]
+      },
+      include: { branches: { take: 1 } }
+    });
     if (!ret) throw new NotFoundException('Retailer not found');
 
-    const dist = await this.resolveTenant(orderData.distributorTenantId);
+    const distTarget = String(orderData.distributorTenantId || orderData.distributorId || orderData.distributorCode || '').trim();
+    let dist = await this.resolveTenant(distTarget);
+    if (!dist && distTarget) {
+      const dp = await this.prisma.distributor.findFirst({
+        where: { businessId: { equals: distTarget, mode: 'insensitive' } },
+        include: { tenant: true }
+      });
+      dist = dp?.tenant || null;
+    }
     if (!dist) throw new NotFoundException('Distributor not found');
 
-    const orderNumber = `B2B-ORD-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+    // Ensure B2BConnection exists between retailer and pincode/selected distributor
+    if (orderData.autoConnect !== false) {
+      await this.prisma.b2BConnection.upsert({
+        where: {
+          distributorTenantId_retailerTenantId: {
+            distributorTenantId: dist.id,
+            retailerTenantId: ret.id
+          }
+        },
+        update: {},
+        create: {
+          distributorTenantId: dist.id,
+          retailerTenantId: ret.id,
+          status: 'ACTIVE',
+          requestedBy: 'RETAILER',
+          creditLimit: 150000,
+          creditDays: 30
+        }
+      });
+    }
+
+    const rawItems = Array.isArray(orderData.items) ? orderData.items : [];
+    const normalizedItems = rawItems.map((it: any) => {
+      const qty = Number(it.quantity ?? it.qty) || 1;
+      const rate = Number(it.rate ?? it.purchasePrice ?? it.wholesaleRate) || 0;
+      const gstPercent = Number(it.gstPercent ?? it.gstRate) || 12;
+      const amount = Number(it.amount) || Math.round(qty * rate * 100) / 100;
+      return {
+        ...it,
+        name: it.name || it.medicineName || 'Medicine',
+        quantity: qty,
+        freeQty: Number(it.freeQty ?? it.freeQuantity ?? Math.floor(qty / 10)),
+        rate,
+        gstPercent,
+        amount
+      };
+    });
+
+    const computedSubTotal = normalizedItems.reduce((s: number, it: any) => s + Number(it.amount || 0), 0);
+    const computedTax = normalizedItems.reduce(
+      (s: number, it: any) => s + (Number(it.amount || 0) * (Number(it.gstPercent) || 12)) / 100,
+      0
+    );
+    const subTotal = Number(orderData.subTotal) > 0 ? Number(orderData.subTotal) : Math.round(computedSubTotal * 100) / 100;
+    const taxAmount = Number(orderData.taxAmount) >= 0 && orderData.taxAmount !== undefined
+      ? Number(orderData.taxAmount)
+      : Math.round(computedTax * 100) / 100;
+    const discountAmount = Number(orderData.discountAmount) || 0;
+    const totalAmount = Number(orderData.totalAmount) > 0
+      ? Number(orderData.totalAmount)
+      : Math.round((subTotal + taxAmount - discountAmount) * 100) / 100;
+
+    const br = ret.branches?.[0];
+    const retAddress = br
+      ? [br.addressLine1, br.city, br.state, br.pincode].filter(Boolean).join(', ')
+      : 'Verified PharmaSeven Store';
+
+    const orderNumber = `B2B-ORD-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
     const order = await this.prisma.b2BOrder.create({
       data: {
@@ -813,15 +1236,19 @@ export class DistributorService {
         retailerTenantId: ret.id,
         retailerName: ret.businessName,
         retailerGstin: ret.gstin || '27AABCS1429K1Z5',
-        retailerAddress: '12, Apollo Clinic Complex, FC Road, Pune',
+        retailerAddress: orderData.deliveryAddress || retAddress,
         retailerPhone: ret.primaryPhone,
         status: 'PLACED',
-        subTotal: Number(orderData.subTotal) || 0,
-        taxAmount: Number(orderData.taxAmount) || 0,
-        discountAmount: Number(orderData.discountAmount) || 0,
-        totalAmount: Number(orderData.totalAmount) || 0,
-        itemsJson: orderData.items || [],
-        notes: orderData.notes || 'Urgent delivery requested for regular pharmacy counter'
+        subTotal,
+        taxAmount,
+        discountAmount,
+        totalAmount,
+        itemsJson: normalizedItems,
+        notes:
+          orderData.notes ||
+          (orderData.isAutoOrder
+            ? `Auto-Replenishment Order (${normalizedItems.length} SKUs) via PharmaSeven Retail`
+            : 'Direct B2B Wholesale Order via PharmaSeven Retail')
       }
     });
 
@@ -830,7 +1257,7 @@ export class DistributorService {
       data: {
         tenantId: dist.id,
         title: `New B2B Order #${orderNumber}`,
-        message: `${ret.businessName} has placed a new B2B wholesale order for ₹${order.totalAmount}.`,
+        message: `${ret.businessName} (${ret.tenantCode}) placed a direct B2B order for ₹${totalAmount.toLocaleString('en-IN')}.`,
         type: 'INFO'
       }
     });
@@ -839,6 +1266,7 @@ export class DistributorService {
       success: true,
       orderNumber,
       order,
+      distributorName: dist.businessName,
       message: `B2B Order #${orderNumber} placed with ${dist.businessName} successfully.`
     };
   }
@@ -1580,30 +2008,37 @@ export class DistributorService {
 
     let retailer: any = null;
     if (dto.retailerTenantId) {
-      retailer = await this.prisma.tenant.findFirst({
-        where: { OR: [{ tenantCode: dto.retailerTenantId }, { id: dto.retailerTenantId }] }
-      });
+      retailer = await this.resolveTenant(String(dto.retailerTenantId).trim());
     }
-    if (!retailer && dto.email) {
-      retailer = await this.prisma.tenant.findUnique({ where: { primaryEmail: dto.email.toLowerCase() } });
+    if (!retailer && dto.email && String(dto.email).trim()) {
+      retailer = await this.prisma.tenant.findUnique({ where: { primaryEmail: String(dto.email).trim().toLowerCase() } });
     }
 
+    const isManual = !retailer;
     if (!retailer) {
-      const tenantCode = `TNT-RET-${Math.floor(1000 + Math.random() * 9000)}`;
+      const tenantCode = `MAN-CHM-${Math.floor(1000 + Math.random() * 9000)}`;
+      const uniqueSuffix = `${Date.now()}.${Math.floor(100 + Math.random() * 900)}`;
+      const emailVal = (dto.email || '').trim()
+        ? String(dto.email).trim().toLowerCase()
+        : `chemist.${uniqueSuffix}@offline.pharmaseven.local`;
+      const gstClean = (dto.gstin || '').trim().toUpperCase();
+      const dlVal = (dto.dlNo || '').trim() || 'UNREGISTERED-MANUAL';
+
       retailer = await this.prisma.tenant.create({
         data: {
           tenantCode,
           businessName: dto.businessName,
           businessType: 'RETAIL_PHARMACY',
-          primaryEmail: (dto.email || `chemist.${Date.now()}@pharmaseven.com`).toLowerCase(),
+          primaryEmail: emailVal,
           primaryPhone: dto.phone,
           ownerName: dto.ownerName || dto.businessName,
-          gstin: dto.gstin || null,
+          ownerUserCode: 'MANUAL_CHEMIST',
+          gstin: gstClean && gstClean !== 'URD' ? gstClean : null,
           status: 'ACTIVE',
           pharmacyProfile: {
             create: {
-              drugLicence20B: dto.dlNo || 'MH-20B-REGISTERED',
-              drugLicence21B: dto.dlNo || 'MH-21B-REGISTERED',
+              drugLicence20B: dlVal,
+              drugLicence21B: dlVal,
               pharmacistInCharge: dto.ownerName || dto.businessName
             }
           },
@@ -1611,7 +2046,7 @@ export class DistributorService {
             create: {
               branchCode: 'BR-001',
               name: `${dto.businessName} Main`,
-              addressLine1: dto.address || 'Main Road',
+              addressLine1: dto.address || 'Local Market Road',
               city: dto.city || 'Pune',
               state: dto.state || 'Maharashtra',
               pincode: dto.pincode || '411001',
@@ -1633,7 +2068,8 @@ export class DistributorService {
       update: {
         status: 'ACTIVE',
         creditLimit: Number(dto.creditLimit) || 150000,
-        creditDays: Number(dto.creditDays) || 30
+        creditDays: Number(dto.creditDays) || 30,
+        pricingCategory: dto.pricingCategory || 'Standard B2B'
       },
       create: {
         distributorTenantId: dist.id,
@@ -1642,13 +2078,17 @@ export class DistributorService {
         requestedBy: 'DISTRIBUTOR',
         creditLimit: Number(dto.creditLimit) || 150000,
         creditDays: Number(dto.creditDays) || 30,
+        pricingCategory: dto.pricingCategory || 'Standard B2B',
         outstandingBalance: 0
       }
     });
 
     return {
       success: true,
-      message: `Chemist partner ${retailer.businessName} (${retailer.tenantCode}) registered and connected!`,
+      isManual,
+      message: isManual
+        ? `Manual offline chemist account created for ${retailer.businessName} (${retailer.tenantCode}) and linked!`
+        : `PharmaSeven chemist ${retailer.businessName} (${retailer.tenantCode}) synced & connected!`,
       connection: conn,
       retailer
     };
@@ -1996,18 +2436,40 @@ export class DistributorService {
   }
 
   async getCatalogBySupplierOrDistributor(supplierOrDistId: string) {
-    // Try resolving directly as distributor tenant, else fallback to first active distributor
-    let dist = await this.prisma.tenant.findFirst({
-      where: {
-        businessType: 'WHOLESALE_DISTRIBUTOR',
-        OR: [
-          { tenantCode: supplierOrDistId },
-          ...(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(supplierOrDistId)
-            ? [{ id: supplierOrDistId }]
-            : [])
-        ]
+    // 1. Resolve directly as distributor tenant or distributor.businessId
+    let dist = await this.resolveTenant(supplierOrDistId);
+    if (dist && dist.businessType !== 'WHOLESALE_DISTRIBUTOR') dist = null;
+
+    if (!dist) {
+      const dp = await this.prisma.distributor.findFirst({
+        where: { businessId: { equals: supplierOrDistId, mode: 'insensitive' } },
+        include: { tenant: true }
+      });
+      dist = dp?.tenant || null;
+    }
+
+    // 2. Fallback: look up matching Supplier by ID (UUID or SUP-001) and match distributor by GSTIN/name
+    if (!dist) {
+      const sup = await this.prisma.supplier.findFirst({
+        where: {
+          OR: [
+            ...(/^[0-9a-f-]{36}$/i.test(supplierOrDistId) ? [{ id: supplierOrDistId }] : []),
+            { name: { contains: supplierOrDistId } }
+          ]
+        }
+      });
+      if (sup?.gstin) {
+        dist = await this.prisma.tenant.findFirst({
+          where: { businessType: 'WHOLESALE_DISTRIBUTOR', gstin: sup.gstin }
+        });
       }
-    });
+      if (!dist) {
+        dist = await this.prisma.tenant.findFirst({
+          where: { businessType: 'WHOLESALE_DISTRIBUTOR' }
+        });
+      }
+    }
+
     if (!dist) return [];
 
     const products = await this.getWholesaleProducts(dist.id);
@@ -2033,13 +2495,18 @@ export class DistributorService {
 
   async getRetailerB2BOrders(retailerCodeOrId: string) {
     const ret = await this.prisma.tenant.findFirst({
-      where: { OR: [{ tenantCode: retailerCodeOrId }, { id: /^[0-9a-f-]{36}$/i.test(retailerCodeOrId) ? retailerCodeOrId : undefined }] }
+      where: {
+        OR: [
+          { tenantCode: retailerCodeOrId },
+          ...(/^[0-9a-f-]{36}$/i.test(retailerCodeOrId) ? [{ id: retailerCodeOrId }] : [])
+        ]
+      }
     });
     if (!ret) return [];
 
     const orders = await this.prisma.b2BOrder.findMany({
       where: { retailerTenantId: ret.id },
-      include: { distributor: true },
+      include: { distributor: { include: { distributorProfile: true, branches: { take: 1 } } } },
       orderBy: { orderDate: 'desc' }
     });
 
@@ -2048,6 +2515,10 @@ export class DistributorService {
       orderNumber: o.orderNumber,
       distributorTenantId: o.distributorTenantId,
       distributorName: o.distributor?.businessName || 'Distributor',
+      distributorCode: o.distributor?.tenantCode || '',
+      distributorGstin: o.distributor?.gstin || '',
+      distributorCity: o.distributor?.distributorProfile?.warehouseCity || o.distributor?.branches?.[0]?.city || '',
+      distributorPincode: o.distributor?.distributorProfile?.warehousePincode || o.distributor?.branches?.[0]?.pincode || '',
       retailerTenantId: o.retailerTenantId,
       retailerName: o.retailerName,
       orderDate: o.orderDate.toISOString(),
@@ -2060,6 +2531,7 @@ export class DistributorService {
       transporterName: o.transporterName,
       vehicleNumber: o.vehicleNumber,
       lrNumber: o.lrNumber,
+      notes: o.notes,
       items: Array.isArray(o.itemsJson) ? o.itemsJson : []
     }));
   }

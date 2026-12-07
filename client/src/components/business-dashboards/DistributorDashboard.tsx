@@ -150,11 +150,21 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
 
   // Search & Connect Retailers Modal
   const [isConnectModalOpen, setIsConnectModalOpen] = useState<boolean>(false);
+  const [connectModalTab, setConnectModalTab] = useState<'PHARMASEVEN' | 'MANUAL'>('PHARMASEVEN');
   const [retailerSearchQuery, setRetailerSearchQuery] = useState<string>('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [searchingRetailers, setSearchingRetailers] = useState<boolean>(false);
+  const [lookupPreviewRetailer, setLookupPreviewRetailer] = useState<any | null>(null);
+  const [lookupErrorMsg, setLookupErrorMsg] = useState<string>('');
   const [connectCreditLimit, setConnectCreditLimit] = useState<number>(150000);
   const [connectCreditDays, setConnectCreditDays] = useState<number>(30);
+  const [connectPricingCategory, setConnectPricingCategory] = useState<string>('Standard B2B');
+  const [editingConnectionChemist, setEditingConnectionChemist] = useState<any | null>(null);
+  const [editConnLimit, setEditConnLimit] = useState<number>(150000);
+  const [editConnDays, setEditConnDays] = useState<number>(30);
+  const [editConnTier, setEditConnTier] = useState<string>('Standard B2B');
+  const [editConnStatus, setEditConnStatus] = useState<string>('ACTIVE');
+  const [savingConnEdit, setSavingConnEdit] = useState<boolean>(false);
 
   // Chemist Master Profile & History Modal
   const [selectedChemistForProfile, setSelectedChemistForProfile] = useState<any | null>(null);
@@ -203,8 +213,9 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
     state: 'Maharashtra',
     pincode: '411037',
     dlNo: '20B-MH-PUN-9912, 21B-MH-PUN-9913',
-    gstin: '27AABCS1429K1Z5',
+    gstin: '',
     retailerTenantId: '',
+    pricingCategory: 'Standard B2B',
     creditLimit: 150000,
     creditDays: 30
   });
@@ -461,7 +472,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
       }
 
       // If an overlay modal is open, do not trigger background hotkeys
-      if (isBatchModalOpen || isParkedModalOpen || activeTaxInvoiceOrder || selectedOrder || isDispatchModalOpen || isConnectModalOpen || isNewOrderModalOpen || isRegisterChemistModalOpen || selectedChemistForProfile || approvalModalRequest) {
+      if (isBatchModalOpen || isParkedModalOpen || activeTaxInvoiceOrder || selectedOrder || isDispatchModalOpen || isConnectModalOpen || isNewOrderModalOpen || isRegisterChemistModalOpen || selectedChemistForProfile || approvalModalRequest || editingConnectionChemist) {
         return;
       }
 
@@ -882,13 +893,69 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
   const searchRetailers = async (q: string) => {
     try {
       setSearchingRetailers(true);
+      setLookupErrorMsg('');
       const res = await fetch(`/api/distributor/retailers/search?tenantId=${activeTenant}&q=${encodeURIComponent(q)}`);
       if (res.ok) {
         const data = await res.json();
         setSearchResults(data);
+        const qClean = q.trim().toLowerCase();
+        const exact = Array.isArray(data)
+          ? data.find((r: any) =>
+              (r.businessId || '').toLowerCase() === qClean ||
+              (r.tenantCode || '').toLowerCase() === qClean ||
+              (r.gstin || '').toLowerCase() === qClean
+            )
+          : null;
+        if (exact) setLookupPreviewRetailer(exact);
       }
     } catch (err) {
       console.error(err);
+    } finally {
+      setSearchingRetailers(false);
+    }
+  };
+
+  // Exact PharmaSeven ID Lookup -> auto-fetch complete Chemist Profile
+  const handleLookupPharmaSevenId = async (idOrCode: string, autoFillRegisterForm = false) => {
+    const query = idOrCode.trim();
+    if (!query) {
+      setLookupErrorMsg('Enter PharmaSeven Store ID (e.g. PS-RET-000001), GSTIN, or Mobile.');
+      return;
+    }
+    try {
+      setSearchingRetailers(true);
+      setLookupErrorMsg('');
+      const res = await fetch(`/api/distributor/retailers/lookup?tenantId=${activeTenant}&idOrCode=${encodeURIComponent(query)}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.found && data.retailer) {
+          setLookupPreviewRetailer(data.retailer);
+          if (autoFillRegisterForm) {
+            setNewChemistForm(prev => ({
+              ...prev,
+              retailerTenantId: data.retailer.businessId || data.retailer.tenantCode || query.toUpperCase(),
+              businessName: data.retailer.businessName || prev.businessName,
+              ownerName: data.retailer.ownerName || prev.ownerName,
+              phone: data.retailer.phone || prev.phone,
+              email: data.retailer.email || prev.email,
+              address: data.retailer.address || prev.address,
+              city: data.retailer.city || prev.city,
+              state: data.retailer.state || prev.state,
+              pincode: data.retailer.pincode || prev.pincode,
+              gstin: data.retailer.gstin && !data.retailer.gstin.includes('URD') ? data.retailer.gstin : prev.gstin,
+              dlNo: data.retailer.dlNo || prev.dlNo
+            }));
+            setActionSuccessMsg(`⚡ Fetched live PharmaSeven account for ${data.retailer.businessName} (${data.retailer.businessId})!`);
+            setTimeout(() => setActionSuccessMsg(''), 5000);
+          }
+        } else {
+          setLookupPreviewRetailer(null);
+          setLookupErrorMsg(data.message || `No PharmaSeven account found for "${query}". Create a Manual Chemist Account.`);
+        }
+      }
+    } catch (err) {
+      console.error(err);
+      setLookupErrorMsg('Unable to look up PharmaSeven ID right now.');
     } finally {
       setSearchingRetailers(false);
     }
@@ -907,17 +974,49 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
           distributorTenantId: activeTenant,
           retailerTenantId: retTenantId,
           creditLimit: connectCreditLimit,
-          creditDays: connectCreditDays
+          creditDays: connectCreditDays,
+          pricingCategory: connectPricingCategory
         })
       });
       if (res.ok) {
         const data = await res.json();
-        setActionSuccessMsg(data.message || 'B2B Retailer Connection activated successfully!');
+        setActionSuccessMsg(`✅ ${data.message || 'B2B Retailer Connection activated & data synced!'}`);
+        setTimeout(() => setActionSuccessMsg(''), 7000);
         setIsConnectModalOpen(false);
+        setLookupPreviewRetailer(null);
         fetchDistributorData();
       }
     } catch (err) {
       console.error(err);
+    }
+  };
+
+  const handleSaveConnectionTerms = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingConnectionChemist) return;
+    setSavingConnEdit(true);
+    try {
+      const targetId = editingConnectionChemist.retailerTenantId || editingConnectionChemist.businessId || editingConnectionChemist.id;
+      const res = await fetch(`/api/distributor/retailers/${encodeURIComponent(targetId)}/connection?tenantId=${activeTenant}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'x-tenant-id': activeTenant },
+        body: JSON.stringify({
+          creditLimit: editConnLimit,
+          creditDays: editConnDays,
+          pricingCategory: editConnTier,
+          status: editConnStatus
+        })
+      });
+      if (res.ok) {
+        setActionSuccessMsg(`✅ Updated credit terms & pricing tier for ${editingConnectionChemist.businessName || editingConnectionChemist.retailerName}!`);
+        setTimeout(() => setActionSuccessMsg(''), 6000);
+        setEditingConnectionChemist(null);
+        fetchDistributorData();
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setSavingConnEdit(false);
     }
   };
 
@@ -942,7 +1041,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
     }
   };
 
-  // Register New B2B Chemist Partner
+  // Register New B2B Chemist Partner (Supports PharmaSeven Sync OR Manual Offline Account)
   const handleRegisterChemistSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newChemistForm.businessName.trim() || !newChemistForm.phone.trim()) {
@@ -965,6 +1064,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
         setActionSuccessMsg(`✅ ${data.message || 'B2B Chemist partner registered successfully!'}`);
         setTimeout(() => setActionSuccessMsg(''), 7000);
         setIsRegisterChemistModalOpen(false);
+        setIsConnectModalOpen(false);
         setNewChemistForm({
           businessName: '',
           ownerName: '',
@@ -975,8 +1075,9 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
           state: 'Maharashtra',
           pincode: '411037',
           dlNo: '20B-MH-PUN-9912, 21B-MH-PUN-9913',
-          gstin: '27AABCS1429K1Z5',
+          gstin: '',
           retailerTenantId: '',
+          pricingCategory: 'Standard B2B',
           creditLimit: 150000,
           creditDays: 30
         });
@@ -1349,6 +1450,9 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
             <button
               type="button"
               onClick={() => {
+                setConnectModalTab('PHARMASEVEN');
+                setLookupPreviewRetailer(null);
+                setLookupErrorMsg('');
                 setIsConnectModalOpen(true);
                 searchRetailers('');
               }}
@@ -2866,25 +2970,44 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
+              <div className="px-3 py-1.5 bg-teal-50 border border-teal-200 rounded-xl text-[11px] flex items-center gap-2">
+                <span className="text-slate-500 font-semibold">My Wholesale ID:</span>
+                <span className="font-mono font-black text-[#003F46]">{activeTenant}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(activeTenant);
+                    setActionSuccessMsg(`📋 Copied Wholesale PharmaSeven ID "${activeTenant}" — share with chemists for 1-click connect!`);
+                    setTimeout(() => setActionSuccessMsg(''), 4000);
+                  }}
+                  className="px-2 py-0.5 bg-white hover:bg-teal-100 text-[#008F91] border border-teal-200 rounded-md font-bold cursor-pointer"
+                >
+                  Copy ID
+                </button>
+              </div>
+
               <button
                 type="button"
                 onClick={() => setIsRegisterChemistModalOpen(true)}
                 className="px-4 py-2 bg-[#008F91] hover:bg-teal-700 text-white rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1.5 shadow-xs transition-colors"
               >
                 <UserPlus className="w-4 h-4" />
-                <span>+ Register New B2B Chemist</span>
+                <span>+ Register / Manual Chemist</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => {
+                  setConnectModalTab('PHARMASEVEN');
+                  setLookupPreviewRetailer(null);
+                  setLookupErrorMsg('');
                   setIsConnectModalOpen(true);
                   searchRetailers('');
                 }}
                 className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1.5 transition-colors"
               >
                 <UserCheck className="w-4 h-4 text-slate-600" />
-                <span>🔗 Connect by Retailer ID</span>
+                <span>🔗 Connect by PharmaSeven ID</span>
               </button>
             </div>
           </div>
@@ -3138,16 +3261,32 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                     <div className="flex items-start justify-between">
                       <div>
                         <h4 className="font-bold text-sm text-slate-900">{rName}</h4>
-                        <div className="flex items-center gap-1.5 mt-0.5">
+                        <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                           <span className="text-[10px] font-mono font-bold text-teal-800 bg-teal-50 px-1.5 py-0.2 rounded border border-teal-200" title="Retailer Linked Tenant ID">
                             ID: {rId}
                           </span>
-                          <span className="text-[11px] text-slate-500">{ret.city || 'Pune'}, {ret.state || 'Maharashtra'}</span>
+                          {ret.isManualAccount ? (
+                            <span className="text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 px-1.5 py-0.2 rounded">
+                              Manual / Offline
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.2 rounded">
+                              PharmaSeven Synced
+                            </span>
+                          )}
+                          <span className="text-[11px] text-slate-500">
+                            {ret.city || 'Pune'}{ret.pincode ? ` (${ret.pincode})` : ''}
+                          </span>
                         </div>
                       </div>
-                      <span className="text-[10px] bg-emerald-100 text-emerald-800 font-extrabold px-2 py-0.5 rounded-full shrink-0">
-                        ✓ Form 20/21
-                      </span>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <span className="text-[10px] bg-emerald-100 text-emerald-800 font-extrabold px-2 py-0.5 rounded-full">
+                          ✓ Form 20/21
+                        </span>
+                        <span className="text-[10px] text-slate-500 font-semibold">
+                          {ret.pricingCategory || 'Standard B2B'}
+                        </span>
+                      </div>
                     </div>
 
                     {/* KHATABOOK PROMINENT UDHAR STATUS BADGE */}
@@ -3275,6 +3414,21 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                         className="px-2.5 py-1.5 bg-[#008F91] hover:bg-teal-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1 cursor-pointer shadow-xs transition-colors"
                       >
                         <span>POS Bill &rarr;</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingConnectionChemist(ret);
+                          setEditConnLimit(Number(ret.creditLimit || 150000));
+                          setEditConnDays(Number(ret.creditDays || 30));
+                          setEditConnTier(ret.pricingCategory || 'Standard B2B');
+                          setEditConnStatus(ret.status || 'ACTIVE');
+                        }}
+                        className="sm:col-span-2 px-2.5 py-1.5 bg-slate-50 hover:bg-teal-50 text-slate-700 hover:text-[#008F91] border border-slate-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        <span>Adjust Credit Limit / Tier / Hold Status</span>
                       </button>
                     </div>
                   </div>
@@ -4260,85 +4414,371 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
       {/* ========================================================================= */}
       {isConnectModalOpen && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
+          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <UserCheck className="w-5 h-5 text-[#008F91]" />
-                <h3 className="text-base font-bold text-slate-900">Connect New Retail Chemist</h3>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Connect Chemist Partner</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Sync a PharmaSeven Retailer automatically by ID, or create a manual offline account for non-PharmaSeven buyers
+                  </p>
+                </div>
               </div>
               <button onClick={() => setIsConnectModalOpen(false)} className="text-slate-400 hover:text-slate-700 text-lg cursor-pointer">✕</button>
             </div>
 
-            <div className="space-y-3 text-xs">
-              <div className="relative">
-                <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Search chemist store by business name, city, GSTIN or DL..."
-                  value={retailerSearchQuery}
-                  onChange={e => {
-                    setRetailerSearchQuery(e.target.value);
-                    searchRetailers(e.target.value);
-                  }}
-                  className="w-full pl-9 pr-3 py-2.5 border border-slate-200 rounded-xl text-xs focus:border-[#008F91] outline-hidden"
-                />
-              </div>
+            {/* Mode Switcher Tabs: PharmaSeven Account vs Manual (Without PharmaSeven) */}
+            <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setConnectModalTab('PHARMASEVEN')}
+                className={`py-2 px-3 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                  connectModalTab === 'PHARMASEVEN'
+                    ? 'bg-white text-[#003F46] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Zap className="w-3.5 h-3.5 text-[#008F91]" />
+                <span>PharmaSeven User (ID Sync)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setConnectModalTab('MANUAL')}
+                className={`py-2 px-3 rounded-lg transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                  connectModalTab === 'MANUAL'
+                    ? 'bg-white text-[#003F46] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <UserPlus className="w-3.5 h-3.5 text-amber-600" />
+                <span>Manual Account (Without PharmaSeven)</span>
+              </button>
+            </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Approved Credit Limit (₹)</label>
-                  <input
-                    type="number"
-                    value={connectCreditLimit}
-                    onChange={e => setConnectCreditLimit(Number(e.target.value))}
-                    className="w-full p-2 border border-slate-200 rounded-xl font-bold"
-                  />
+            {connectModalTab === 'PHARMASEVEN' ? (
+              <div className="space-y-3 text-xs">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Enter PharmaSeven ID (PS-RET-...), Name, Pincode, Phone, or GSTIN..."
+                      value={retailerSearchQuery}
+                      onChange={e => {
+                        setRetailerSearchQuery(e.target.value);
+                        searchRetailers(e.target.value);
+                      }}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleLookupPharmaSevenId(retailerSearchQuery, false);
+                        }
+                      }}
+                      className="w-full pl-9 pr-3 py-2 border border-slate-200 rounded-xl text-xs font-semibold focus:border-[#008F91] outline-hidden"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleLookupPharmaSevenId(retailerSearchQuery, false)}
+                    className="px-3.5 py-2 bg-[#003F46] hover:bg-teal-900 text-white rounded-xl text-xs font-bold cursor-pointer shrink-0 flex items-center gap-1.5"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#16B8B0]" />
+                    <span>Fetch PharmaSeven Data</span>
+                  </button>
                 </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Credit Payment Days</label>
-                  <input
-                    type="number"
-                    value={connectCreditDays}
-                    onChange={e => setConnectCreditDays(Number(e.target.value))}
-                    className="w-full p-2 border border-slate-200 rounded-xl font-bold"
-                  />
-                </div>
-              </div>
 
-              <div className="max-h-60 overflow-y-auto space-y-2 pt-2">
-                {searchingRetailers ? (
-                  <p className="text-center py-4 text-slate-400">Searching verified chemists...</p>
-                ) : searchResults.length === 0 ? (
-                  <p className="text-center py-4 text-slate-400">No chemists found matching search query.</p>
-                ) : (
-                  searchResults.map(r => (
-                    <div key={r.id} className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Credit Limit (₹)</label>
+                    <input
+                      type="number"
+                      value={connectCreditLimit}
+                      onChange={e => setConnectCreditLimit(Number(e.target.value))}
+                      className="w-full p-2 border border-slate-200 rounded-xl font-bold font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Credit Days</label>
+                    <input
+                      type="number"
+                      value={connectCreditDays}
+                      onChange={e => setConnectCreditDays(Number(e.target.value))}
+                      className="w-full p-2 border border-slate-200 rounded-xl font-bold font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Pricing Tier</label>
+                    <select
+                      value={connectPricingCategory}
+                      onChange={e => setConnectPricingCategory(e.target.value)}
+                      className="w-full p-2 border border-slate-200 rounded-xl font-bold bg-white"
+                    >
+                      <option value="Standard B2B">Standard PTR</option>
+                      <option value="Tier-A Stockist">Tier-A Bulk (-2% PTR)</option>
+                      <option value="Hospital / Clinic">Hospital / Institutional</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Live Synced PharmaSeven Account Data Card (When Found by ID / GSTIN) */}
+                {lookupErrorMsg && (
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl flex items-center justify-between gap-2 text-amber-900">
+                    <span>{lookupErrorMsg}</span>
+                    <button
+                      type="button"
+                      onClick={() => setConnectModalTab('MANUAL')}
+                      className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold text-[11px] shrink-0 cursor-pointer"
+                    >
+                      Create Manual Account &rarr;
+                    </button>
+                  </div>
+                )}
+
+                {lookupPreviewRetailer && (
+                  <div className="p-4 bg-gradient-to-br from-teal-50/90 to-emerald-50/70 border-2 border-[#008F91]/50 rounded-2xl space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
                       <div>
-                        <span className="font-bold text-slate-900 block">{r.businessName || r.name}</span>
-                        <span className="text-[10px] text-slate-500">GSTIN: {r.gstin || '27AAACP0912K1Z8'} &bull; {r.city || 'Pune'}</span>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-black text-sm text-[#003F46]">{lookupPreviewRetailer.businessName}</span>
+                          <span className="px-2 py-0.5 bg-[#003F46] text-teal-100 rounded-md font-mono text-[10px] font-bold">
+                            ID: {lookupPreviewRetailer.businessId}
+                          </span>
+                          <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-[10px] font-bold">
+                            ✓ PharmaSeven Profile Synced
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-700 mt-1">
+                          Owner: <strong>{lookupPreviewRetailer.ownerName}</strong> &bull; Mobile: <span className="font-mono">{lookupPreviewRetailer.phone}</span>
+                          {lookupPreviewRetailer.email && <> &bull; {lookupPreviewRetailer.email}</>}
+                        </div>
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleConnectRetailer(r.id)}
-                        className="px-3 py-1.5 bg-[#008F91] hover:bg-teal-700 text-white rounded-lg text-xs font-bold cursor-pointer"
+                        onClick={() => handleConnectRetailer(lookupPreviewRetailer.id)}
+                        className="px-4 py-2 bg-[#008F91] hover:bg-teal-700 text-white rounded-xl font-black text-xs shadow-sm cursor-pointer shrink-0"
                       >
-                        Connect
+                        {lookupPreviewRetailer.connectionStatus === 'ACTIVE' ? 'Update & Sync' : 'Connect & Sync Chemist'}
                       </button>
                     </div>
-                  ))
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-teal-200/70 text-[11px]">
+                      <div className="bg-white/80 px-2.5 py-1.5 rounded-lg font-mono">
+                        <span className="text-slate-400 block text-[10px]">GSTIN</span>
+                        <strong className="text-slate-900">{lookupPreviewRetailer.gstin || 'N/A'}</strong>
+                      </div>
+                      <div className="bg-white/80 px-2.5 py-1.5 rounded-lg font-mono">
+                        <span className="text-slate-400 block text-[10px]">Drug License (20B/21B)</span>
+                        <strong className="text-slate-900 truncate block">{lookupPreviewRetailer.dlNo}</strong>
+                      </div>
+                      <div className="bg-white/80 px-2.5 py-1.5 rounded-lg">
+                        <span className="text-slate-400 block text-[10px]">Location &amp; Pincode</span>
+                        <strong className="text-slate-900">
+                          {lookupPreviewRetailer.city || 'Pune'}{lookupPreviewRetailer.pincode ? ` - ${lookupPreviewRetailer.pincode}` : ''}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
                 )}
-              </div>
-            </div>
 
-            <div className="flex justify-end pt-3 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setIsConnectModalOpen(false)}
-                className="px-5 py-2 border border-slate-200 rounded-xl text-xs font-semibold cursor-pointer"
-              >
-                Close
-              </button>
-            </div>
+                <div className="max-h-56 overflow-y-auto space-y-2 pt-1">
+                  {searchingRetailers ? (
+                    <p className="text-center py-4 text-slate-400">Searching PharmaSeven pharmacies...</p>
+                  ) : searchResults.length === 0 ? (
+                    <div className="text-center py-5 space-y-2">
+                      <p className="text-slate-500">No registered PharmaSeven chemist matched &quot;{retailerSearchQuery}&quot;.</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewChemistForm(prev => ({
+                            ...prev,
+                            businessName: retailerSearchQuery.trim()
+                          }));
+                          setConnectModalTab('MANUAL');
+                        }}
+                        className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold text-xs cursor-pointer"
+                      >
+                        + Create Manual Account (Without PharmaSeven)
+                      </button>
+                    </div>
+                  ) : (
+                    searchResults.map(r => (
+                      <div key={r.id} className="p-3 bg-slate-50 border border-slate-200 hover:border-teal-300 rounded-xl flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-slate-900">{r.businessName || r.name}</span>
+                            <span className="text-[10px] font-mono font-bold text-teal-800 bg-teal-50 px-1.5 py-0.2 rounded border border-teal-200">
+                              {r.businessId}
+                            </span>
+                            {r.connectionStatus === 'ACTIVE' && (
+                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
+                                Connected
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[10px] text-slate-500 block truncate">
+                            {r.ownerName} &bull; {r.phone} &bull; GST: {r.gstin || 'URD'} &bull; {r.city || 'Pune'}{r.pincode ? ` (${r.pincode})` : ''}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setLookupPreviewRetailer(r)}
+                            className="px-2.5 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-[11px] font-bold cursor-pointer"
+                          >
+                            Preview
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleConnectRetailer(r.id)}
+                            className="px-3 py-1.5 bg-[#008F91] hover:bg-teal-700 text-white rounded-lg text-xs font-bold cursor-pointer"
+                          >
+                            {r.connectionStatus === 'ACTIVE' ? 'Re-Sync' : 'Connect'}
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            ) : (
+              /* Manual Account Tab (Without PharmaSeven) */
+              <form onSubmit={handleRegisterChemistSubmit} className="space-y-3 text-xs">
+                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900">
+                  Creating a <strong>Manual B2B Chemist Account</strong> for stores/clinics not yet using PharmaSeven. You can still bill them in POS, track Khatabook, and file GST returns.
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="sm:col-span-2">
+                    <label className="block font-bold text-slate-700 mb-1">Chemist / Clinic Name <span className="text-rose-500">*</span></label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Anand Medical & Clinic Stores"
+                      value={newChemistForm.businessName}
+                      onChange={e => setNewChemistForm({ ...newChemistForm, businessName: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Owner / Contact Name <span className="text-rose-500">*</span></label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Suresh Kulkarni"
+                      value={newChemistForm.ownerName}
+                      onChange={e => setNewChemistForm({ ...newChemistForm, ownerName: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Mobile Number <span className="text-rose-500">*</span></label>
+                    <input
+                      type="tel"
+                      required
+                      placeholder="9822011223"
+                      value={newChemistForm.phone}
+                      onChange={e => setNewChemistForm({ ...newChemistForm, phone: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Pincode</label>
+                    <input
+                      type="text"
+                      placeholder="411037"
+                      value={newChemistForm.pincode}
+                      onChange={e => setNewChemistForm({ ...newChemistForm, pincode: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">City</label>
+                    <input
+                      type="text"
+                      placeholder="Pune"
+                      value={newChemistForm.city}
+                      onChange={e => setNewChemistForm({ ...newChemistForm, city: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block font-bold text-slate-700 mb-1">Shop Address</label>
+                    <input
+                      type="text"
+                      placeholder="Shop 5, Main Market Road"
+                      value={newChemistForm.address}
+                      onChange={e => setNewChemistForm({ ...newChemistForm, address: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">GSTIN (Leave empty if Unregistered)</label>
+                    <input
+                      type="text"
+                      maxLength={15}
+                      placeholder="Optional 15-digit GSTIN or URD"
+                      value={newChemistForm.gstin}
+                      onChange={e => setNewChemistForm({ ...newChemistForm, gstin: e.target.value.toUpperCase() })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono uppercase"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Drug License (Optional 20B/21B)</label>
+                    <input
+                      type="text"
+                      placeholder="20B-MH-PUN-XXXX"
+                      value={newChemistForm.dlNo}
+                      onChange={e => setNewChemistForm({ ...newChemistForm, dlNo: e.target.value })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Credit Limit (₹)</label>
+                    <input
+                      type="number"
+                      value={newChemistForm.creditLimit}
+                      onChange={e => setNewChemistForm({ ...newChemistForm, creditLimit: Number(e.target.value) })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono font-bold text-emerald-700"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Credit Days</label>
+                    <input
+                      type="number"
+                      value={newChemistForm.creditDays}
+                      onChange={e => setNewChemistForm({ ...newChemistForm, creditDays: Number(e.target.value) })}
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono font-bold"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setIsConnectModalOpen(false)}
+                    className="px-4 py-2 border border-slate-200 rounded-xl font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 bg-[#008F91] hover:bg-teal-700 text-white rounded-xl font-bold shadow-sm cursor-pointer"
+                  >
+                    + Create Manual Chemist Account
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {connectModalTab === 'PHARMASEVEN' && (
+              <div className="flex justify-end pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsConnectModalOpen(false)}
+                  className="px-5 py-2 border border-slate-200 rounded-xl text-xs font-semibold cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -4491,17 +4931,26 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
 
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    PharmaSeven Retailer Tenant ID <span className="text-teal-700 font-semibold">(For Auto-Inward)</span>
+                    PharmaSeven Retailer ID <span className="text-teal-700 font-semibold">(Auto-Fetch If On PharmaSeven)</span>
                   </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. TNT-RETAIL-001 (or leave blank to auto-generate)"
-                    value={newChemistForm.retailerTenantId}
-                    onChange={e => setNewChemistForm({ ...newChemistForm, retailerTenantId: e.target.value.toUpperCase() })}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono font-bold text-teal-800 bg-teal-50/50 uppercase focus:border-[#008F91] focus:outline-hidden"
-                  />
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      placeholder="e.g. PS-RET-000001 (leave blank for Manual account)"
+                      value={newChemistForm.retailerTenantId}
+                      onChange={e => setNewChemistForm({ ...newChemistForm, retailerTenantId: e.target.value.toUpperCase() })}
+                      className="flex-1 px-3 py-2 border border-slate-200 rounded-xl font-mono font-bold text-teal-800 bg-teal-50/50 uppercase focus:border-[#008F91] focus:outline-hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleLookupPharmaSevenId(newChemistForm.retailerTenantId, true)}
+                      className="px-2.5 py-2 bg-[#003F46] hover:bg-teal-900 text-white rounded-xl font-bold text-[11px] shrink-0 cursor-pointer"
+                    >
+                      ⚡ Lookup ID
+                    </button>
+                  </div>
                   <span className="text-[10px] text-slate-400 mt-0.5 block">
-                    Bills generated will automatically sync &amp; inward into this retail account.
+                    Enter PharmaSeven ID &amp; click Lookup ID to fetch all store KYC details automatically, or leave blank for a manual account.
                   </span>
                 </div>
 
@@ -4541,13 +4990,12 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
 
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Chemist GSTIN (15-digit) <span className="text-rose-500">*</span>
+                    Chemist GSTIN (Optional — Blank for Unregistered / URD)
                   </label>
                   <input
                     type="text"
-                    required
                     maxLength={15}
-                    placeholder="27AABCS1429K1Z5"
+                    placeholder="27AABCS1429K1Z5 or leave blank"
                     value={newChemistForm.gstin}
                     onChange={e => setNewChemistForm({ ...newChemistForm, gstin: e.target.value.toUpperCase() })}
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono font-bold text-slate-900 uppercase focus:border-[#008F91] focus:outline-hidden"
@@ -4556,11 +5004,10 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
 
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Drug License No (Form 20B &amp; 21B) <span className="text-rose-500">*</span>
+                    Drug License No (Form 20B &amp; 21B)
                   </label>
                   <input
                     type="text"
-                    required
                     placeholder="20B-MH-PUN-9912, 21B-MH-PUN-9913"
                     value={newChemistForm.dlNo}
                     onChange={e => setNewChemistForm({ ...newChemistForm, dlNo: e.target.value })}
@@ -4603,6 +5050,91 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                 >
                   <UserPlus className="w-4 h-4" />
                   <span>Register &amp; Activate Chemist Partner</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: ADJUST CHEMIST CREDIT LIMIT / PRICING TIER / HOLD */}
+      {editingConnectionChemist && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Manage B2B Chemist Terms</h3>
+                <p className="text-xs text-slate-500">
+                  {editingConnectionChemist.businessName || editingConnectionChemist.retailerName}
+                </p>
+              </div>
+              <button type="button" onClick={() => setEditingConnectionChemist(null)} className="text-slate-400 hover:text-slate-700 text-lg cursor-pointer">✕</button>
+            </div>
+
+            <form onSubmit={handleSaveConnectionTerms} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Credit Limit (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editConnLimit}
+                    onChange={e => setEditConnLimit(Number(e.target.value))}
+                    className="w-full p-2.5 border border-slate-200 rounded-xl font-mono font-bold text-emerald-700"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Credit Days</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editConnDays}
+                    onChange={e => setEditConnDays(Number(e.target.value))}
+                    className="w-full p-2.5 border border-slate-200 rounded-xl font-mono font-bold"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Pricing / Discount Category</label>
+                <select
+                  value={editConnTier}
+                  onChange={e => setEditConnTier(e.target.value)}
+                  className="w-full p-2.5 border border-slate-200 rounded-xl font-bold bg-white"
+                >
+                  <option value="Standard B2B">Standard B2B (PTR)</option>
+                  <option value="Tier-A Stockist">Tier-A Bulk (-2% on PTR)</option>
+                  <option value="Hospital / Clinic">Hospital / Institutional Rate</option>
+                  <option value="Cash-and-Carry">Cash &amp; Carry Special</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Account Status</label>
+                <select
+                  value={editConnStatus}
+                  onChange={e => setEditConnStatus(e.target.value)}
+                  className="w-full p-2.5 border border-slate-200 rounded-xl font-bold bg-white"
+                >
+                  <option value="ACTIVE">Active (Direct POS &amp; Credit Enabled)</option>
+                  <option value="ON_HOLD">On Credit Hold (Cash Only / Warning)</option>
+                </select>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setEditingConnectionChemist(null)}
+                  className="px-4 py-2 border border-slate-200 rounded-xl font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingConnEdit}
+                  className="px-5 py-2 bg-[#008F91] hover:bg-teal-700 text-white rounded-xl font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {savingConnEdit ? 'Saving...' : 'Save Terms'}
                 </button>
               </div>
             </form>

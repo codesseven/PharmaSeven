@@ -32,7 +32,8 @@ import {
   Trash2,
   Check,
   Copy,
-  Barcode
+  Barcode,
+  Zap
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { posSound } from '../utils/audioAlerts';
@@ -88,6 +89,10 @@ export const PurchasePage: React.FC = () => {
   const [purchases, setPurchases] = useState<PurchaseEntry[]>([]);
   const [b2bOrders, setB2bOrders] = useState<any[]>([]);
   const [marketplaceItems, setMarketplaceItems] = useState<any[]>([]);
+  const [marketDistributors, setMarketDistributors] = useState<any[]>([]);
+  const [marketPincodeFilter, setMarketPincodeFilter] = useState('');
+  const [selectedMarketDistId, setSelectedMarketDistId] = useState('');
+  const [marketSearchText, setMarketSearchText] = useState('');
   const [storeMedicines, setStoreMedicines] = useState<any[]>([]);
   const [suppliersList, setSuppliersList] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
@@ -219,10 +224,17 @@ export const PurchasePage: React.FC = () => {
       }
 
       // 5. Load B2B Marketplace Catalog
-      const marketRes = await fetch(`/api/b2b/retailer/catalog?tenantId=${activeTenant}`);
+      const marketRes = await fetch(`/api/b2b/retailer/catalog?tenantId=${activeTenant}${selectedMarketDistId ? `&distributorId=${encodeURIComponent(selectedMarketDistId)}` : ''}`);
       if (marketRes.ok) {
         const data = await marketRes.json();
         if (Array.isArray(data)) setMarketplaceItems(data);
+      }
+
+      // 6. Load Discoverable PharmaSeven Wholesalers
+      const distRes = await fetch(`/api/b2b/retailer/distributors?tenantId=${activeTenant}&pincode=${encodeURIComponent(marketPincodeFilter)}`);
+      if (distRes.ok) {
+        const distData = await distRes.json();
+        if (Array.isArray(distData)) setMarketDistributors(distData);
       }
     } catch (err) {
       console.error(err);
@@ -548,7 +560,7 @@ export const PurchasePage: React.FC = () => {
           orderNumber: selectedB2bOrder.orderNumber,
           invoiceNumber: selectedB2bOrder.invoiceNumber || `WS-INV-2026-${Date.now().toString().slice(-4)}`,
           distributorTenantId: selectedB2bOrder.distributorTenantId || 'TNT-WHOL-2665',
-          distributorName: 'Apex Pharma Distributors',
+          distributorName: selectedB2bOrder.distributorName || 'Wholesale Distributor',
           verifiedBy: verifierName,
           items: grnItems,
           totalAcceptedAmount,
@@ -1291,7 +1303,14 @@ export const PurchasePage: React.FC = () => {
                   {b2bOrders.map(ord => (
                     <tr key={ord.id} className="hover:bg-slate-50/70">
                       <td className="p-3.5 font-mono font-bold text-slate-900">{ord.orderNumber}</td>
-                      <td className="p-3.5 font-bold text-slate-900">Apex Pharma Distributors</td>
+                      <td className="p-3.5 font-bold text-slate-900">
+                        <div>{ord.distributorName || 'Wholesale Distributor'}</div>
+                        {(ord.distributorCode || ord.distributorPincode) && (
+                          <div className="text-[10px] font-mono text-slate-400">
+                            {ord.distributorCode}{ord.distributorPincode ? ` • PIN ${ord.distributorPincode}` : ''}
+                          </div>
+                        )}
+                      </td>
                       <td className="p-3.5 font-mono font-semibold text-teal-700">
                         {ord.invoiceNumber || <span className="text-slate-400 italic">Pending Invoice</span>}
                       </td>
@@ -1349,20 +1368,140 @@ export const PurchasePage: React.FC = () => {
       {/* TAB 3: B2B MEDICINE MARKETPLACE */}
       {activeTab === 'b2b_marketplace' && (
         <div className="space-y-4">
-          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div>
-              <h3 className="font-bold text-sm text-slate-900">Supplier Wholesale Catalog &amp; Trade Schemes</h3>
-              <p className="text-xs text-slate-500">
-                Browse products directly from your connected pharmaceutical distributors at verified wholesale PTR tariffs.
-              </p>
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <h3 className="font-bold text-sm text-slate-900">Pincode Wholesaler Catalog &amp; Direct B2B Ordering</h3>
+                <p className="text-xs text-slate-500">
+                  Find any PharmaSeven wholesaler by Pincode, browse live PTR tariffs, or fire a 1-click Auto-Order for low-stock medicines.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  const targetDist = marketDistributors.find(d => d.id === selectedMarketDistId) || marketDistributors[0];
+                  if (!targetDist) {
+                    showToast('Search or select a wholesaler first.');
+                    return;
+                  }
+                  try {
+                    const planRes = await fetch('/api/b2b/retailer/auto-order-plan', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ distributorTenantId: targetDist.id })
+                    });
+                    if (!planRes.ok) return;
+                    const plan = await planRes.json();
+                    if (!plan.items || plan.items.length === 0) {
+                      showToast('All medicines are above reorder threshold!');
+                      return;
+                    }
+                    const ordRes = await fetch('/api/b2b/retailer/orders', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({
+                        distributorTenantId: targetDist.id,
+                        subTotal: plan.subTotal,
+                        taxAmount: plan.taxAmount,
+                        totalAmount: plan.totalAmount,
+                        isAutoOrder: true,
+                        autoConnect: true,
+                        items: plan.items
+                      })
+                    });
+                    if (ordRes.ok) {
+                      const d = await ordRes.json();
+                      showToast(`⚡ Auto-Order #${d.orderNumber} sent to ${targetDist.businessName}!`);
+                      loadAllData(true);
+                    }
+                  } catch {
+                    showToast('Unable to trigger auto-order right now.');
+                  }
+                }}
+                className="px-3.5 py-2 bg-[#FF8A00] hover:bg-[#e67c00] text-white rounded-xl text-xs font-black shadow-xs cursor-pointer shrink-0 flex items-center gap-1.5"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>⚡ 1-Click Auto-Order Low Stock</span>
+              </button>
             </div>
-            <span className="px-3 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold">
-              100% Authentic Pharma Sourcing
-            </span>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs pt-2 border-t border-slate-100">
+              <div className="sm:col-span-3">
+                <input
+                  type="text"
+                  maxLength={6}
+                  placeholder="Pincode (e.g. 411037)"
+                  value={marketPincodeFilter}
+                  onChange={e => setMarketPincodeFilter(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl font-mono font-bold"
+                />
+              </div>
+              <div className="sm:col-span-4">
+                <select
+                  value={selectedMarketDistId}
+                  onChange={e => {
+                    const val = e.target.value;
+                    setSelectedMarketDistId(val);
+                    fetch(`/api/b2b/retailer/catalog?tenantId=${activeTenant}${val ? `&distributorId=${encodeURIComponent(val)}` : ''}`)
+                      .then(r => r.json())
+                      .then(d => Array.isArray(d) && setMarketplaceItems(d))
+                      .catch(() => {});
+                  }}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl font-bold bg-white"
+                >
+                  <option value="">All Nearby / Connected Wholesalers ({marketDistributors.length})</option>
+                  {marketDistributors.map(d => (
+                    <option key={d.id} value={d.id}>
+                      {d.businessName} — {d.city} (PIN: {d.pincode || '411037'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-3">
+                <input
+                  type="text"
+                  placeholder="Search medicine in PTR catalog..."
+                  value={marketSearchText}
+                  onChange={e => setMarketSearchText(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-xl"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await fetch(`/api/b2b/retailer/distributors?tenantId=${activeTenant}&pincode=${encodeURIComponent(marketPincodeFilter)}`);
+                    if (res.ok) {
+                      const d = await res.json();
+                      if (Array.isArray(d)) {
+                        setMarketDistributors(d);
+                        if (d[0]) {
+                          setSelectedMarketDistId(d[0].id);
+                          const cRes = await fetch(`/api/b2b/retailer/catalog?distributorId=${encodeURIComponent(d[0].id)}`);
+                          if (cRes.ok) {
+                            const cData = await cRes.json();
+                            if (Array.isArray(cData)) setMarketplaceItems(cData);
+                          }
+                        }
+                      }
+                    }
+                  }}
+                  className="w-full py-2 bg-[#008F91] hover:bg-teal-700 text-white font-bold rounded-xl cursor-pointer"
+                >
+                  Find by PIN
+                </button>
+              </div>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {marketplaceItems.map(item => (
+            {marketplaceItems
+              .filter(item =>
+                !marketSearchText.trim() ||
+                item.name?.toLowerCase().includes(marketSearchText.toLowerCase()) ||
+                (item.genericName || '').toLowerCase().includes(marketSearchText.toLowerCase())
+              )
+              .map(item => (
               <div key={item.id} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs hover:border-[#008F91] transition-all flex flex-col justify-between">
                 <div>
                   <div className="flex items-start justify-between">
