@@ -127,15 +127,24 @@ async function bootstrap() {
     const origin = String(req?.headers?.origin || '').trim();
     const requestHost = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').split(',')[0].trim();
     let isSameOrigin = false;
-    if (origin && requestHost) {
+    let isLoopbackDesktopOrigin = false;
+    if (origin) {
       try {
-        isSameOrigin = new URL(origin).host.toLowerCase() === requestHost.toLowerCase();
+        const parsedOrigin = new URL(origin);
+        if (requestHost) {
+          isSameOrigin = parsedOrigin.host.toLowerCase() === requestHost.toLowerCase();
+        }
+        const originHost = parsedOrigin.hostname.toLowerCase();
+        isLoopbackDesktopOrigin =
+          (parsedOrigin.protocol === 'http:' || parsedOrigin.protocol === 'https:') &&
+          (originHost === '127.0.0.1' || originHost === 'localhost' || originHost === '::1');
       } catch {
         isSameOrigin = false;
+        isLoopbackDesktopOrigin = false;
       }
     }
 
-    if (!origin || isSameOrigin || allowedOrigins.includes(origin) || process.env.NODE_ENV !== 'production') {
+    if (!origin || isSameOrigin || isLoopbackDesktopOrigin || allowedOrigins.includes(origin) || process.env.NODE_ENV !== 'production') {
       callback(null, {
         origin: true,
         methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',

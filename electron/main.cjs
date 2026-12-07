@@ -18,6 +18,11 @@ const {
   unpackPh7BackupToSqliteFile
 } = require('./backup-crypto.cjs');
 const updaterEngine = require('./updater.cjs');
+const {
+  buildCloudProxyHeaders,
+  isAuthCloudRequiredPath,
+  shouldUseOtaBundle
+} = require('./desktop-proxy-helpers.cjs');
 
 function assertLocalSender(evt) {
   const senderUrl = evt?.senderFrame?.url || evt?.sender?.getURL?.() || '';
@@ -347,17 +352,23 @@ function readOtaMeta() {
 }
 
 function resolveClientDistDir() {
+  const bundledDist = resolveBundledClientDistDir();
+  const bundledHash = computeClientDistHash(bundledDist);
   const otaDist = path.join(resolveOtaRootDir(), 'dist');
   const meta = readOtaMeta();
   if (
-    meta &&
-    meta.webBundleHash &&
-    compareSemver(String(meta.baseAppVersion || '0.0.0'), APP_VERSION) >= 0 &&
-    fs.existsSync(path.join(otaDist, 'index.html'))
+    shouldUseOtaBundle({
+      meta,
+      appVersion: APP_VERSION,
+      bundledDistDir: bundledDist,
+      bundledHash,
+      otaDistDir: otaDist,
+      compareSemver
+    })
   ) {
     return otaDist;
   }
-  return resolveBundledClientDistDir();
+  return bundledDist;
 }
 
 function computeClientDistHash(distRoot) {
@@ -558,6 +569,8 @@ async function startCloudProxyShellServer() {
       const tenantCode = String(req.headers['x-tenant-id'] || reqUrl.searchParams.get('tenantId') || 'TNT-RETAIL-001');
       const bodyBuf = ['GET', 'HEAD'].includes((req.method || 'GET').toUpperCase()) ? undefined : await readReqBody(req);
 
+      const isAuthRoute = isAuthCloudRequiredPath(pathname);
+
       if (!simulatedOffline) {
         const cloudUrl = getCloudApiBaseUrl();
         const isSseStream =
@@ -566,16 +579,13 @@ async function startCloudProxyShellServer() {
 
         try {
           const controller = new AbortController();
-          const timeoutMs = isSseStream ? null : 45000;
+          const timeoutMs = isSseStream ? null : isAuthRoute ? 75000 : 45000;
           const t = timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : null;
           if (isSseStream) {
             req.on('close', () => controller.abort());
           }
 
-          const forwardHeaders = { ...req.headers };
-          delete forwardHeaders.host;
-          delete forwardHeaders['content-length'];
-          delete forwardHeaders['accept-encoding'];
+          const forwardHeaders = buildCloudProxyHeaders(req.headers);
 
           const t0 = Date.now();
           const cloudRes = await fetch(`${cloudUrl}${reqUrl.pathname}${reqUrl.search}`, {
@@ -619,6 +629,24 @@ async function startCloudProxyShellServer() {
 
           const rawBuf = Buffer.from(await cloudRes.arrayBuffer());
           const trustedMs = getDesktopTrustedNowMs();
+
+          // Guard against raw HTML gateway pages (e.g. Render 502/503 cold-start) breaking auth JSON parsing
+          if (isAuthRoute && cloudRes.status >= 500 && !resContentType.toLowerCase().includes('application/json')) {
+            res.writeHead(503, {
+              'content-type': 'application/json',
+              'x-trusted-server-epoch': String(trustedMs),
+              'x-trusted-server-time-utc': new Date(trustedMs).toISOString()
+            });
+            res.end(
+              JSON.stringify({
+                success: false,
+                error: 'CLOUD_AUTH_WAKING_UP',
+                message: `Cloud ERP authentication server is waking up (HTTP ${cloudRes.status}). Please wait 5-10 seconds and click Sign In again.`
+              })
+            );
+            return;
+          }
+
           const outHeaders = {
             'content-type': resContentType,
             'x-trusted-server-epoch': String(trustedMs),
@@ -627,10 +655,29 @@ async function startCloudProxyShellServer() {
           res.writeHead(cloudRes.status, outHeaders);
           res.end(rawBuf);
           return;
-        } catch {
+        } catch (proxyErr) {
           if (isSseStream) {
             res.writeHead(503, { 'content-type': 'application/json' });
             res.end(JSON.stringify({ message: 'Cloud live stream unavailable.' }));
+            return;
+          }
+          if (isAuthRoute) {
+            const trustedMs = getDesktopTrustedNowMs();
+            const isAbort = proxyErr?.name === 'AbortError';
+            res.writeHead(503, {
+              'content-type': 'application/json',
+              'x-trusted-server-epoch': String(trustedMs),
+              'x-trusted-server-time-utc': new Date(trustedMs).toISOString()
+            });
+            res.end(
+              JSON.stringify({
+                success: false,
+                error: 'CLOUD_AUTH_UNREACHABLE',
+                message: isAbort
+                  ? 'Cloud ERP authentication server took too long to respond while waking up. Please try Sign In again.'
+                  : 'Unable to reach PHARMA SEVEN Cloud server. Please verify your internet connection and try again.'
+              })
+            );
             return;
           }
           // Network/Cloud unreachable -> fall through to Desktop Emergency POS gate!
@@ -1969,6 +2016,7 @@ async function downloadAndStageOtaBundle(expectedHash, relInfo = {}) {
       const stagedMeta = {
         webBundleHash: manifest.webBundleHash,
         baseAppVersion: APP_VERSION,
+        baseBundledHash: computeClientDistHash(resolveBundledClientDistDir()),
         installedVersion: relInfo.latestVersion || APP_VERSION,
         title: relInfo.title || 'New Software Update Ready',
         features: Array.isArray(relInfo.features) ? relInfo.features : [],

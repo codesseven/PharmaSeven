@@ -461,11 +461,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         body: JSON.stringify({ identifier, password })
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: any = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          data = {};
+        }
+      }
       if (!res.ok || !data.success) {
         return {
           success: false,
-          message: data.message || 'Invalid credentials. Please verify your email/phone and password.'
+          message:
+            data.message ||
+            (res.status >= 500
+              ? `Cloud server returned HTTP ${res.status}. If server is waking up, please wait a few seconds and try Sign In again.`
+              : 'Invalid credentials. Please verify your email/phone and password.')
         };
       }
 
