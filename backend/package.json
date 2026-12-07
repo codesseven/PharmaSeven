@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.build.json --noEmit",
     "start": "node dist/src/main.js",
     "start:dev": "tsx watch src/main.ts",
-    "prisma:generate": "prisma generate",
+    "prisma:generate": "prisma generate && prisma generate --schema=prisma/schema.sqlite.prisma",
     "prisma:push": "prisma db push",
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "tsx prisma/seed.ts",
