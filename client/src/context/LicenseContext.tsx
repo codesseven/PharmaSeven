@@ -1,7 +1,7 @@
 // PHARMA SEVEN - SaaS Licensing & Entitlement Context
 // A Product by CODESSEVEN | Smart Pharmacy. Smarter Business.
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import type { License } from '../types';
 import {
   cacheOfflineEntitlement,
@@ -41,6 +41,8 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [isGracePeriod, setIsGracePeriod] = useState<boolean>(false);
   const [canOperateBilling, setCanOperateBilling] = useState<boolean>(true);
   const [isUpgradeModalOpen, setIsUpgradeModalOpen] = useState<boolean>(false);
+  const retryCountRef = useRef<number>(0);
+  const retryTimerRef = useRef<number | null>(null);
   const [offlineValidation, setOfflineValidation] = useState<LicenseValidationResult>({
     isValid: true,
     canOperateBilling: true,
@@ -88,6 +90,7 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
         headers: { Authorization: `Bearer ${token}`, 'x-tenant-id': tid, 'cache-control': 'no-cache' }
       });
       if (res.ok) {
+        retryCountRef.current = 0;
         const data = await res.json();
         if (data.hasLicense && data.license) {
           setLicense(data.license);
@@ -175,10 +178,39 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
           license: null,
           licenseStatus: resolvedLock
         });
+        return;
+      }
+
+      // Transient 5xx / gateway wakeup error while online: honor cached store entitlement or retry briefly
+      if (res.status >= 500 || res.status === 429) {
+        const localResult = validateOfflineEntitlement(tid);
+        if (localResult.entitlement) {
+          setOfflineValidation(localResult);
+          setLicenseStatus(localResult.status);
+          setCanOperateBilling(localResult.canOperateBilling);
+          setDaysRemaining(localResult.daysRemaining);
+          setGraceDaysRemaining(0);
+          setGlobalLockFlag(!localResult.canOperateBilling, localResult.status, localResult.message);
+        }
+        if (retryCountRef.current < 2) {
+          retryCountRef.current += 1;
+          if (retryTimerRef.current) window.clearTimeout(retryTimerRef.current);
+          retryTimerRef.current = window.setTimeout(() => {
+            void refreshLicense();
+          }, 2500);
+        }
       }
     } catch {
-      // Offline fallback: evaluate local cryptographic entitlement strictly (no free post-expiry grace)
-      const localResult = validateOfflineEntitlement();
+      // Offline fallback: evaluate local cryptographic entitlement strictly for this tenant
+      const localResult = validateOfflineEntitlement(tid);
+      if (!localResult.entitlement && typeof navigator !== 'undefined' && navigator.onLine && retryCountRef.current < 2) {
+        retryCountRef.current += 1;
+        if (retryTimerRef.current) window.clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = window.setTimeout(() => {
+          void refreshLicense();
+        }, 2500);
+        return;
+      }
       setOfflineValidation(localResult);
       setLicenseStatus(localResult.status);
       setCanOperateBilling(localResult.canOperateBilling);
@@ -187,6 +219,14 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setGlobalLockFlag(!localResult.canOperateBilling, localResult.status, localResult.message);
     }
   }, [isAuthenticated, isSuperAdminOperator, getActiveTenantId, setGlobalLockFlag]);
+
+  useEffect(() => {
+    return () => {
+      if (retryTimerRef.current) {
+        window.clearTimeout(retryTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     void refreshLicense();
@@ -218,28 +258,46 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   useRealtimeRefresh(['subscription', 'superadmin', 'settings'], refreshLicense);
 
+  const extractApiError = (data: any, status: number, fallback: string) => {
+    if (data) {
+      if (Array.isArray(data.message) && data.message.length > 0) return data.message.join(', ');
+      if (typeof data.message === 'string' && data.message.trim() && data.message !== 'Internal server error') {
+        return data.message;
+      }
+      if (typeof data.error === 'string' && data.error.trim() && data.error !== 'Internal Server Error') {
+        return data.error;
+      }
+    }
+    if (status >= 500) {
+      return 'License verification server is waking up or busy. Please retry in a few seconds.';
+    }
+    return fallback;
+  };
+
   const activateLicenseKey = async (key: string) => {
     const tid = getActiveTenantId();
+    const cleanedKey = String(key || '').trim().replace(/\s+/g, '').toUpperCase();
     try {
       const res = await fetch('/api/tenant/activate-license', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tenantId: tid, licenseKey: key })
+        body: JSON.stringify({ tenantId: tid, licenseKey: cleanedKey })
       });
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
         setLicense(data.license);
         setLicenseStatus('ACTIVE');
         setCanOperateBilling(true);
+        setGlobalLockFlag(false, 'ACTIVE', '');
         if (data.offlineEntitlement) {
           cacheOfflineEntitlement(data.offlineEntitlement.token, data.offlineEntitlement.entitlement);
         }
         await refreshLicense();
         return { success: true, message: data.message || 'License activated successfully!' };
       }
-      return { success: false, message: data.message || 'License activation failed' };
+      return { success: false, message: extractApiError(data, res.status, 'License activation failed.') };
     } catch (e: any) {
-      return { success: false, message: e.message || 'Network error during license activation' };
+      return { success: false, message: e?.message || 'Network error during license activation' };
     }
   };
 
@@ -251,20 +309,21 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ tenantId: tid })
       });
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
         setLicense(data.license);
         setLicenseStatus('ACTIVE');
         setCanOperateBilling(true);
+        setGlobalLockFlag(false, 'ACTIVE', '');
         if (data.offlineEntitlement) {
           cacheOfflineEntitlement(data.offlineEntitlement.token, data.offlineEntitlement.entitlement);
         }
         await refreshLicense();
-        return { success: true, message: data.message };
+        return { success: true, message: data.message || 'Free trial activated!' };
       }
-      return { success: false, message: data.message || 'Trial activation failed' };
+      return { success: false, message: extractApiError(data, res.status, 'Trial activation failed.') };
     } catch (e: any) {
-      return { success: false, message: e.message || 'Network error during trial activation' };
+      return { success: false, message: e?.message || 'Network error during trial activation' };
     }
   };
 
@@ -277,9 +336,9 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ tenantId: tid, planId, paymentMode })
       });
-      const orderData = await orderRes.json();
-      if (!orderData.success) {
-        return { success: false, message: 'Could not initialize payment order' };
+      const orderData = await orderRes.json().catch(() => null);
+      if (!orderRes.ok || !orderData?.success) {
+        return { success: false, message: extractApiError(orderData, orderRes.status, 'Could not initialize payment order.') };
       }
 
       // 2. Gateway Webhook Simulation with cryptographically verified signature
@@ -299,14 +358,20 @@ export const LicenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
         })
       });
 
-      const webhookData = await webhookRes.json();
-      if (webhookData.success) {
+      const webhookData = await webhookRes.json().catch(() => null);
+      if (webhookRes.ok && webhookData?.success) {
+        setLicenseStatus('ACTIVE');
+        setCanOperateBilling(true);
+        setGlobalLockFlag(false, 'ACTIVE', '');
+        if (webhookData.offlineEntitlement) {
+          cacheOfflineEntitlement(webhookData.offlineEntitlement.token, webhookData.offlineEntitlement.entitlement);
+        }
         await refreshLicense();
         return { success: true, message: 'Payment verified by gateway! Subscription and license activated.' };
       }
-      return { success: false, message: 'Payment webhook verification rejected.' };
+      return { success: false, message: extractApiError(webhookData, webhookRes.status, 'Payment verification failed.') };
     } catch (e: any) {
-      return { success: false, message: e.message || 'Payment failed' };
+      return { success: false, message: e?.message || 'Payment failed' };
     }
   };
 

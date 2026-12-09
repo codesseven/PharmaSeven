@@ -55,7 +55,7 @@ export function getCachedOfflineEntitlement(): OfflineEntitlement | null {
  * Perform local offline validation against cached cryptographic entitlement.
  * This runs locally on POS terminals even if the internet drops to zero connectivity.
  */
-export function validateOfflineEntitlement(): LicenseValidationResult {
+export function validateOfflineEntitlement(expectedTenantId?: string): LicenseValidationResult {
   const entitlement = getCachedOfflineEntitlement();
   const rawToken = localStorage.getItem(TOKEN_KEY);
 
@@ -65,6 +65,22 @@ export function validateOfflineEntitlement(): LicenseValidationResult {
       canOperateBilling: false,
       status: 'UNLICENSED',
       message: 'No active license found on this terminal. Please connect online or enter a valid license key.',
+      daysRemaining: 0,
+      graceDaysRemaining: 0,
+      entitlement: null
+    };
+  }
+
+  if (
+    expectedTenantId &&
+    entitlement.tenantId &&
+    String(entitlement.tenantId).trim().toUpperCase() !== String(expectedTenantId).trim().toUpperCase()
+  ) {
+    return {
+      isValid: false,
+      canOperateBilling: false,
+      status: 'UNLICENSED',
+      message: 'Cached license belongs to a different store account. Syncing entitlement...',
       daysRemaining: 0,
       graceDaysRemaining: 0,
       entitlement: null

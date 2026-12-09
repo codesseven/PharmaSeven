@@ -622,6 +622,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     sessionStorage.removeItem('auth_base_role');
     localStorage.removeItem('tenant_id');
     sessionStorage.removeItem('tenant_id');
+    localStorage.removeItem('pharmaseven_offline_entitlement');
+    localStorage.removeItem('pharmaseven_offline_token');
+    if (typeof window !== 'undefined') {
+      (window as any).__pharmaLicenseLock = { locked: false, status: 'ACTIVE', message: '' };
+    }
     window.location.hash = '';
   };
 

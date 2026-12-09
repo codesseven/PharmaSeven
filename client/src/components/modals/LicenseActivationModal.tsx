@@ -46,13 +46,17 @@ export const LicenseActivationModal: React.FC<LicenseActivationModalProps> = ({ 
   const [paymentMode, setPaymentMode] = useState<'UPI' | 'CARD' | 'NET_BANKING'>('UPI');
 
   useEffect(() => {
-    fetch('/api/tenant/plans')
-      .then(r => r.json())
-      .then(data => {
-        if (Array.isArray(data)) setPlans(data);
-      })
-      .catch(() => {});
-  }, []);
+    if (!isOpen) return;
+    setStatusMessage(null);
+    if (plans.length === 0) {
+      fetch('/api/tenant/plans')
+        .then(r => r.json())
+        .then(data => {
+          if (Array.isArray(data)) setPlans(data);
+        })
+        .catch(() => {});
+    }
+  }, [isOpen, plans.length]);
 
   if (!isOpen) return null;
 

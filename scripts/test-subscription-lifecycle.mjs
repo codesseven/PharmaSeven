@@ -193,17 +193,20 @@ async function run() {
   const dataDir = path.join(tmpRoot, 'server-data');
   fs.mkdirSync(dataDir, { recursive: true });
 
+  const prodEnv = {
+    ...process.env,
+    NODE_ENV: 'production',
+    PORT: String(port),
+    DB_TYPE: 'sqlite',
+    PHARMA_DATA_DIR: dataDir,
+    PHARMA_DESKTOP_MODE: '1',
+    JWT_SECRET: 'PROD_SUB_TEST_JWT_SECRET_AT_LEAST_32_CHARS_2026'
+  };
+  delete prodEnv.PHARMASEVEN_LICENSE_MASTER_SECRET;
+
   const serverProc = spawn(process.execPath, [path.resolve('backend/dist/src/main.js')], {
     cwd: process.cwd(),
-    env: {
-      ...process.env,
-      NODE_ENV: 'test',
-      PORT: String(port),
-      DB_TYPE: 'sqlite',
-      PHARMA_DATA_DIR: dataDir,
-      PHARMA_DESKTOP_MODE: '1',
-      PHARMA_LICENSE_MASTER_SECRET: 'TEST_SUB_SECRET_2026'
-    },
+    env: prodEnv,
     stdio: ['ignore', 'pipe', 'pipe']
   });
 
@@ -399,6 +402,7 @@ async function run() {
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
 
+    await cdp.waitFor(`window.location.origin.startsWith('http')`);
     // Inject authenticated Store Owner session and reload SPA
     const userPayload = JSON.stringify(storeAuth.user || { id: 'u1', name: 'Dr. Suresh Deshmukh', email: 'admin@apexcare.com', role: 'Owner', roleName: 'Owner' });
     const tok = storeAuth.access_token || storeAuth.token;
@@ -485,13 +489,59 @@ async function run() {
     // Wait: SSE fires on generateLicense so it already unlocked! Instead test extending or checking key endpoint directly:
     assert.ok(preIssued.licenseKey?.startsWith('PH7-'));
 
-    // Bad key must fail cleanly on API
+    // Bad key must fail cleanly with 403 (never 500 Internal server error!)
     const badAct = await fetch(`${baseUrl}/api/tenant/activate-license`, {
       method: 'POST',
       headers: storeHeaders,
       body: JSON.stringify({ tenantId: 'TNT-RETAIL-001', licenseKey: 'PH7-FAKE-0000-0000' })
     });
     assert.equal(badAct.status, 403);
+
+    // Legacy seeded placeholder signature key must activate cleanly in production without PHARMASEVEN_LICENSE_MASTER_SECRET
+    const { PrismaClient: SqlitePrismaClient } = require('../backend/node_modules/@prisma/sqlite-client');
+    const { resolveSqliteDbPath } = require('../backend/dist/src/prisma/sqlite-bootstrap.js');
+    const sqliteClient = new SqlitePrismaClient({
+      datasources: { db: { url: `file:${resolveSqliteDbPath(dataDir)}` } }
+    });
+    const retailT = await sqliteClient.tenant.findFirst({ where: { tenantCode: 'TNT-RETAIL-001' } });
+    const seedPlan = await sqliteClient.subscriptionPlan.findFirst();
+    await sqliteClient.license.upsert({
+      where: { licenseId: 'LIC-RETAIL-001' },
+      update: {
+        licenseKey: 'PH7-RETL-2026-9901-ABCD',
+        keySignature: 'd41d8cd98f00b204e9800998ecf8427e',
+        status: 'ACTIVE',
+        expiryDate: new Date(Date.now() + 30 * 86400000),
+        graceEndDate: new Date(Date.now() + 30 * 86400000)
+      },
+      create: {
+        licenseId: 'LIC-RETAIL-001',
+        licenseKey: 'PH7-RETL-2026-9901-ABCD',
+        keySignature: 'd41d8cd98f00b204e9800998ecf8427e',
+        tenantId: retailT.id,
+        planId: seedPlan.id,
+        businessType: retailT.businessType,
+        status: 'ACTIVE',
+        activationDate: new Date(),
+        expiryDate: new Date(Date.now() + 30 * 86400000),
+        graceEndDate: new Date(Date.now() + 30 * 86400000),
+        maxBranches: 3,
+        maxDevices: 5,
+        maxUsers: 10
+      }
+    });
+    await sqliteClient.$disconnect();
+
+    const seedAct = await fetch(`${baseUrl}/api/tenant/activate-license`, {
+      method: 'POST',
+      headers: storeHeaders,
+      body: JSON.stringify({ tenantId: 'TNT-RETAIL-001', licenseKey: 'PH7-RETL-2026-9901-ABCD' })
+    });
+    assert.equal(seedAct.status, 200, `Seeded key PH7-RETL-2026-9901-ABCD must activate (got ${seedAct.status})`);
+    const seedActJson = await seedAct.json();
+    assert.equal(seedActJson.success, true);
+    assert.ok(seedActJson.offlineEntitlement?.token, 'Offline entitlement token must be signed & returned in production');
+    console.log('[PASS] Seeded key PH7-RETL-2026-9901-ABCD activates cleanly in NODE_ENV=production without 500 error');
 
     sseAbort.abort();
     console.log('[ALL TESTS PASSED] Subscription & License end-to-end verification succeeded!');
@@ -504,6 +554,7 @@ async function run() {
     await new Promise((r) => setTimeout(r, 500));
     try {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
+      fs.rmSync(screenshotDir, { recursive: true, force: true });
     } catch {}
   }
 }

@@ -5,6 +5,7 @@
 
 import { PrismaClient, BusinessType, AdminLevel, SubAdminRole, TenantStatus } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { signLicenseKeySignature } from '../src/common/config/security.config';
 
 const prisma = new PrismaClient();
 
@@ -330,18 +331,20 @@ async function main() {
     const now = new Date();
     const expiry = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
     const grace = new Date(expiry.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const retailKeySig = signLicenseKeySignature('PH7-RETL-2026-9901-ABCD');
 
     await prisma.license.upsert({
       where: { licenseId: 'LIC-RETAIL-001' },
       update: {
         status: 'ACTIVE',
         expiryDate: expiry,
-        graceEndDate: grace
+        graceEndDate: grace,
+        keySignature: retailKeySig
       },
       create: {
         licenseId: 'LIC-RETAIL-001',
         licenseKey: 'PH7-RETL-2026-9901-ABCD',
-        keySignature: 'd41d8cd98f00b204e9800998ecf8427e',
+        keySignature: retailKeySig,
         tenantId: retailTenant.id,
         planId: retailPlan.id,
         businessType: BusinessType.RETAIL_PHARMACY,
@@ -1057,13 +1060,14 @@ async function main() {
     const now = new Date();
     const expiry = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
     const grace = new Date(expiry.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const wholesaleKeySig = signLicenseKeySignature('PH7-DIST-2026-8802-WXYZ');
     await prisma.license.upsert({
       where: { licenseId: 'LIC-WHOLESALE-002' },
-      update: { status: 'ACTIVE', expiryDate: expiry, graceEndDate: grace },
+      update: { status: 'ACTIVE', expiryDate: expiry, graceEndDate: grace, keySignature: wholesaleKeySig },
       create: {
         licenseId: 'LIC-WHOLESALE-002',
         licenseKey: 'PH7-DIST-2026-8802-WXYZ',
-        keySignature: 'd41d8cd98f00b204e9800998ecf8427f',
+        keySignature: wholesaleKeySig,
         tenantId: wholesaleTenant.id,
         planId: distributorPlan.id,
         businessType: BusinessType.WHOLESALE_DISTRIBUTOR,

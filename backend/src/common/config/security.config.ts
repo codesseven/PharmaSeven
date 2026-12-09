@@ -36,12 +36,21 @@ export function getJwtSecret(): string {
 export function getLicenseSecret(): string {
   const configured = String(process.env.PHARMASEVEN_LICENSE_MASTER_SECRET || '').trim();
   if (isProductionRuntime()) {
-    if (!configured || configured === DEV_FALLBACK_LICENSE_SECRET || configured === DEV_FALLBACK_JWT_SECRET || configured.length < 24) {
-      throw new Error(
-        'FATAL_SECURITY_CONFIG: Production runtime requires a strong unique PHARMASEVEN_LICENSE_MASTER_SECRET (>= 24 chars).'
-      );
+    if (
+      configured &&
+      configured !== DEV_FALLBACK_LICENSE_SECRET &&
+      configured !== DEV_FALLBACK_JWT_SECRET &&
+      configured.length >= 24
+    ) {
+      return configured;
     }
-    return configured;
+    // Derive a unique domain-separated production secret from JWT_SECRET when
+    // PHARMASEVEN_LICENSE_MASTER_SECRET is not explicitly provisioned (e.g. Render blueprint).
+    const jwtSecret = getJwtSecret();
+    return crypto
+      .createHmac('sha256', jwtSecret)
+      .update('PHARMASEVEN_LICENSE_MASTER_DERIVED_V1')
+      .digest('hex');
   }
   if (!configured || configured === DEV_FALLBACK_LICENSE_SECRET) {
     if (!warnedInsecureLicense) {

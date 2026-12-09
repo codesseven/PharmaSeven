@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { CheckCircle2, ArrowRight, Sparkles, X, Lock, CreditCard, KeyRound, Eye } from 'lucide-react';
 import { useLicense } from '../../context/LicenseContext';
 
@@ -25,6 +25,12 @@ export const TrialExpiredModal: React.FC<TrialExpiredModalProps> = ({
   const [activating, setActivating] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
+  useEffect(() => {
+    if (isOpen) {
+      setFeedback(null);
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const normalized = String(licenseStatus || 'EXPIRED').toUpperCase();
@@ -39,7 +45,7 @@ export const TrialExpiredModal: React.FC<TrialExpiredModalProps> = ({
 
   const handleActivateKey = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = licenseKeyInput.trim();
+    const cleaned = licenseKeyInput.trim().replace(/\s+/g, '').toUpperCase();
     if (!cleaned) {
       setFeedback({ type: 'error', text: 'Please enter a valid PH7-... license key.' });
       return;
@@ -116,7 +122,7 @@ export const TrialExpiredModal: React.FC<TrialExpiredModalProps> = ({
                 type="text"
                 value={licenseKeyInput}
                 onChange={(e) => setLicenseKeyInput(e.target.value.toUpperCase())}
-                placeholder="PH7-RETA-XXXX-XXXX"
+                placeholder="PH7-XXXX-XXXX-XXXX-XXXX"
                 className="flex-1 px-3 py-2 text-xs font-mono font-bold uppercase bg-white border border-slate-300 rounded-xl focus:border-[#008F91] focus:outline-hidden"
               />
               <button
