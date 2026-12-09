@@ -149,14 +149,25 @@ export class TenantGuard implements CanActivate {
         }
       }
 
-      // Enforce device revocation if x-device-fingerprint is present
+      // Enforce hardware device lock / remote kill / revocation if x-device-fingerprint is present
       const deviceFp = String(request.headers['x-device-fingerprint'] || '').trim();
       if (deviceFp) {
         const dev = await this.db.device.findFirst({
           where: { tenantId: tenant.id, deviceFingerprint: deviceFp }
         });
-        if (dev && dev.status === 'REVOKED') {
-          throw new ForbiddenException('DEVICE_REVOKED: This terminal has been revoked by administration.');
+        if (dev) {
+          if (dev.status === 'KILL_SWITCH') {
+            throw new ForbiddenException('DEVICE_KILL_SWITCH: This desktop application has been remotely shut down by Super Admin.');
+          }
+          if (dev.status === 'BLOCKED') {
+            throw new ForbiddenException('DEVICE_BLOCKED: This terminal is locked by Super Admin. Contact support.');
+          }
+          if (dev.status === 'REVOKED') {
+            throw new ForbiddenException('DEVICE_REVOKED: This terminal has been revoked by administration.');
+          }
+          if (dev.status === 'PENDING_APPROVAL') {
+            throw new ForbiddenException('DEVICE_PENDING_APPROVAL: This PC is awaiting Super Admin hardware approval.');
+          }
         }
       }
 

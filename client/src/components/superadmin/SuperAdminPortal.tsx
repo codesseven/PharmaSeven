@@ -539,6 +539,9 @@ export const SuperAdminPortal: React.FC = () => {
   const [licenses, setLicenses] = useState<License[]>([]);
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [devices, setDevices] = useState<RegisteredDevice[]>([]);
+  const [securityAlerts, setSecurityAlerts] = useState<any[]>([]);
+  const [pendingApprovalDevices, setPendingApprovalDevices] = useState<any[]>([]);
+  const [deviceActionBusyId, setDeviceActionBusyId] = useState<string | null>(null);
   const [payments, setPayments] = useState<SaaSPayment[]>([]);
   const [subAdmins, setSubAdmins] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
@@ -827,6 +830,13 @@ export const SuperAdminPortal: React.FC = () => {
 
       const multiRes = await fetchWithAuth('/api/super-admin/multi-business-search?q=');
       if (multiRes && multiRes.ok) setMultiBusinessResults(await multiRes.json());
+
+      const secRes = await fetchWithAuth('/api/super-admin/security-alerts');
+      if (secRes && secRes.ok) {
+        const secData = await secRes.json();
+        setSecurityAlerts(Array.isArray(secData.alerts) ? secData.alerts : []);
+        setPendingApprovalDevices(Array.isArray(secData.pendingDevices) ? secData.pendingDevices : []);
+      }
     } catch (err) {
       console.error('Error loading Super Admin data:', err);
     } finally {
@@ -1882,6 +1892,66 @@ export const SuperAdminPortal: React.FC = () => {
     }
   };
 
+  // Remote EXE Command (Approve / Lock / Kill EXE / Unlock / Replace Old PC)
+  const handleDeviceCommand = async (
+    deviceId: string,
+    command: 'APPROVE' | 'REPLACE_AND_APPROVE' | 'LOCK_SCREEN' | 'KILL_EXE' | 'UNLOCK' | 'REVOKE',
+    label?: string
+  ) => {
+    if (command === 'KILL_EXE' && !confirm(`Immediately shut down running .EXE on "${label || 'this PC'}" remotely?`)) return;
+    if (command === 'REVOKE' && !confirm(`Permanently revoke "${label || 'this PC'}" authorization?`)) return;
+    setDeviceActionBusyId(deviceId);
+    try {
+      const res = await fetchWithAuth(`/api/super-admin/devices/${deviceId}/command`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setCopyFeedback(data.message || `Command ${command} applied.`);
+        setTimeout(() => setCopyFeedback(null), 5000);
+        await loadAllData();
+      } else {
+        alert(data.message || 'Device command failed.');
+      }
+    } catch (err) {
+      console.error('Failed to execute device command:', err);
+    } finally {
+      setDeviceActionBusyId(null);
+    }
+  };
+
+  // Client-Level Remote EXE Control (Stop / Lock / Unlock All PCs of a Client)
+  const handleTenantRemoteExe = async (
+    tenantId: string,
+    action: 'KILL_ALL_EXE' | 'LOCK_ALL_EXE' | 'UNLOCK_ALL_EXE',
+    clientName: string
+  ) => {
+    const promptMsg =
+      action === 'KILL_ALL_EXE'
+        ? `Shut down ALL online desktop .EXE instances for "${clientName}" immediately?`
+        : action === 'LOCK_ALL_EXE'
+        ? `Lock all desktop .EXE terminals for "${clientName}"?`
+        : `Unlock & restore desktop .EXE access for "${clientName}"?`;
+    if (!confirm(promptMsg)) return;
+    try {
+      const res = await fetchWithAuth(`/api/super-admin/tenants/${tenantId}/remote-exe-control`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setCopyFeedback(data.message || `${action} enforced.`);
+        setTimeout(() => setCopyFeedback(null), 5000);
+        await loadAllData();
+      }
+    } catch (err) {
+      console.error('Failed to execute tenant remote EXE control:', err);
+    }
+  };
+
   // Record Offline Payment
   const handleRecordOfflinePayment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2351,6 +2421,40 @@ export const SuperAdminPortal: React.FC = () => {
         >
           <Key className="w-3.5 h-3.5 text-slate-500" />
           <span>Reset Master Password</span>
+        </button>
+        <div className="my-1 border-t border-slate-100" />
+        <button
+          type="button"
+          onClick={() => {
+            setOpenActionMenuId(null);
+            handleTenantRemoteExe(client.id, 'KILL_ALL_EXE', client.businessName);
+          }}
+          className="w-full px-3 py-2 rounded-xl hover:bg-rose-50 text-rose-700 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
+        >
+          <XCircle className="w-3.5 h-3.5 text-rose-600" />
+          <span>⛔ Stop Client .EXE (Remote Kill)</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setOpenActionMenuId(null);
+            handleTenantRemoteExe(client.id, 'LOCK_ALL_EXE', client.businessName);
+          }}
+          className="w-full px-3 py-2 rounded-xl hover:bg-amber-50 text-amber-800 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
+        >
+          <Lock className="w-3.5 h-3.5 text-amber-600" />
+          <span>🔒 Lock Client .EXE Screen</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setOpenActionMenuId(null);
+            handleTenantRemoteExe(client.id, 'UNLOCK_ALL_EXE', client.businessName);
+          }}
+          className="w-full px-3 py-2 rounded-xl hover:bg-emerald-50 text-emerald-800 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
+        >
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+          <span>🔓 Unlock &amp; Restore .EXE</span>
         </button>
       </div>
     );
@@ -4325,92 +4429,300 @@ export const SuperAdminPortal: React.FC = () => {
 
 
         {/* ==================================================================== */}
-        {/* TAB 5: HARDWARE & DEVICE TERMINALS */}
+        {/* TAB 5: HARDWARE, ANTI-PIRACY DEVICE LOCK & REMOTE .EXE KILL-SWITCH */}
         {/* ==================================================================== */}
-        {activeTab === 'devices' && (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Hardware Terminals &amp; Device Security</h3>
-                <p className="text-xs text-slate-500">
-                  Track client hardware fingerprints, operating systems, IPs, and remotely revoke unauthorized sharing.
-                </p>
+        {activeTab === 'devices' && (() => {
+          const pendingList = pendingApprovalDevices.length > 0
+            ? pendingApprovalDevices
+            : devices.filter((d: any) => d.status === 'PENDING_APPROVAL');
+          const authCount = devices.filter((d: any) => d.status === 'AUTHORIZED').length;
+          const lockedKilledCount = devices.filter((d: any) => ['BLOCKED', 'KILL_SWITCH', 'REVOKED'].includes(d.status)).length;
+          const shareAttemptCount = securityAlerts.filter((a: any) => String(a.action || '').includes('UNAUTHORIZED')).length;
+
+          return (
+          <div className="space-y-4">
+            {/* Security KPI Strip */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+                <span className="text-[11px] font-bold text-slate-500 uppercase">Authorized PCs</span>
+                <p className="text-2xl font-black text-emerald-700 mt-1">{authCount}</p>
+                <span className="text-[10px] text-slate-400">Hardware fingerprint bound</span>
+              </div>
+              <div className="bg-white p-4 rounded-2xl border border-amber-200 shadow-xs">
+                <span className="text-[11px] font-bold text-amber-700 uppercase">Pending PC Approval Queue</span>
+                <p className="text-2xl font-black text-amber-700 mt-1">{pendingList.length}</p>
+                <span className="text-[10px] text-amber-700 font-semibold">Requires Super Admin OK</span>
+              </div>
+              <div className="bg-white p-4 rounded-2xl border border-rose-200 shadow-xs">
+                <span className="text-[11px] font-bold text-rose-700 uppercase">Locked / Killed .EXE PCs</span>
+                <p className="text-2xl font-black text-rose-700 mt-1">{lockedKilledCount}</p>
+                <span className="text-[10px] text-rose-600">Remotely stopped or blocked</span>
+              </div>
+              <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
+                <span className="text-[11px] font-bold text-slate-500 uppercase">Piracy / Share Alerts</span>
+                <p className="text-2xl font-black text-[#003F46] mt-1">{shareAttemptCount}</p>
+                <span className="text-[10px] text-slate-400">Unauthorized copy attempts blocked</span>
               </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                    <th className="py-3 px-4 font-bold">Terminal ID &amp; Name</th>
-                    <th className="py-3 px-4 font-bold">Pharmacy Store</th>
-                    <th className="py-3 px-4 font-bold">Hardware Fingerprint</th>
-                    <th className="py-3 px-4 font-bold">OS &amp; Browser</th>
-                    <th className="py-3 px-4 font-bold">IP Address</th>
-                    <th className="py-3 px-4 font-bold">Status</th>
-                    <th className="py-3 px-4 font-bold text-right">Security Authority Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {devices.map(dev => (
-                    <tr key={dev.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2">
-                          <Laptop className="w-4 h-4 text-slate-500" />
-                          <span className="font-bold text-slate-900">{dev.deviceName}</span>
+            {/* Pending PC Approval Queue (Unregistered Setup / Hardware Swap Requests) */}
+            {pendingList.length > 0 && (
+              <div className="bg-amber-50 border border-amber-300 rounded-2xl p-5 shadow-xs space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="w-5 h-5 text-amber-700 animate-pulse" />
+                    <div>
+                      <h4 className="text-sm font-black text-amber-950">
+                        New PC / Copied Setup Waiting For Super Admin Approval ({pendingList.length})
+                      </h4>
+                      <p className="text-[11px] text-amber-800">
+                        Clients cannot share software to another PC without your authorization. Approve new terminal, swap old PC, or block forever.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {pendingList.map((dev: any) => (
+                    <div key={dev.id} className="bg-white p-4 rounded-xl border border-amber-200 shadow-2xs space-y-2 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-black text-slate-900">{dev.deviceName}</div>
+                          <div className="text-[11px] text-slate-600 font-semibold">
+                            Store: {dev.tenant?.businessName || dev.tenantName || 'Client Store'} ({dev.tenant?.tenantCode || ''})
+                          </div>
                         </div>
-                        <p className="text-[10px] text-slate-400 font-mono mt-0.5">{dev.id}</p>
-                      </td>
-                      <td className="py-3 px-4 font-semibold text-slate-800">
-                        {dev.tenantName || 'Main Store'}
-                      </td>
-                      <td className="py-3 px-4 font-mono text-[11px] text-slate-600">
-                        {dev.deviceFingerprint}
-                      </td>
-                      <td className="py-3 px-4 text-slate-600">
-                        <p>{dev.operatingSystem}</p>
-                        <p className="text-[10px] text-slate-400">{dev.browser}</p>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-slate-600">
-                        {dev.ipAddress}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                            dev.status === 'AUTHORIZED'
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : 'bg-rose-50 text-rose-700 border border-rose-200'
-                          }`}
-                        >
-                          {dev.status}
+                        <span className="px-2 py-0.5 bg-amber-100 text-amber-800 rounded-full text-[10px] font-extrabold">
+                          PENDING APPROVAL
                         </span>
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                          <button
-                            onClick={() => handleDeactivateDevice(dev.id)}
-                            className={`px-2.5 py-1 border rounded font-semibold text-[11px] cursor-pointer ${
+                      </div>
+                      <div className="text-[11px] font-mono bg-slate-50 p-2 rounded-lg border border-slate-200 text-slate-700 break-all">
+                        HW ID: {dev.deviceFingerprint} &bull; IP: {dev.ipAddress || 'Unknown'} &bull; {dev.operatingSystem}
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                        <button
+                          type="button"
+                          disabled={deviceActionBusyId === dev.id}
+                          onClick={() => handleDeviceCommand(dev.id, 'APPROVE', dev.deviceName)}
+                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[11px] cursor-pointer"
+                        >
+                          ✅ Approve New PC
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deviceActionBusyId === dev.id}
+                          onClick={() => handleDeviceCommand(dev.id, 'REPLACE_AND_APPROVE', dev.deviceName)}
+                          className="px-3 py-1.5 bg-[#008F91] hover:bg-teal-700 text-white rounded-lg font-bold text-[11px] cursor-pointer"
+                        >
+                          🔄 Swap (Revoke Old PC &amp; Approve)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deviceActionBusyId === dev.id}
+                          onClick={() => handleDeviceCommand(dev.id, 'REVOKE', dev.deviceName)}
+                          className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold text-[11px] cursor-pointer"
+                        >
+                          🚫 Block Forever
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Main Registered Devices & Remote Kill-Switch Table */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Hardware Terminals &amp; Online .EXE Remote Control</h3>
+                  <p className="text-xs text-slate-500">
+                    Lock screen, remotely shut down running desktop .EXE (`Kill .EXE`), revoke copied terminals, or restore access.
+                  </p>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                      <th className="py-3 px-4 font-bold">Terminal ID &amp; Name</th>
+                      <th className="py-3 px-4 font-bold">Pharmacy Store</th>
+                      <th className="py-3 px-4 font-bold">Hardware Fingerprint</th>
+                      <th className="py-3 px-4 font-bold">OS &amp; Build</th>
+                      <th className="py-3 px-4 font-bold">IP &amp; Last Seen</th>
+                      <th className="py-3 px-4 font-bold">Status</th>
+                      <th className="py-3 px-4 font-bold text-right">Remote .EXE Control Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {devices.map((dev: any) => (
+                      <tr key={dev.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2">
+                            <Laptop className="w-4 h-4 text-slate-500" />
+                            <span className="font-bold text-slate-900">{dev.deviceName}</span>
+                          </div>
+                          <p className="text-[10px] text-slate-400 font-mono mt-0.5">{dev.id}</p>
+                        </td>
+                        <td className="py-3 px-4 font-semibold text-slate-800">
+                          {dev.tenant?.businessName || dev.tenantName || 'Main Store'}
+                          {dev.tenant?.tenantCode && (
+                            <span className="block text-[10px] font-mono text-slate-400">{dev.tenant.tenantCode}</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-[11px] text-slate-600">
+                          {dev.deviceFingerprint}
+                        </td>
+                        <td className="py-3 px-4 text-slate-600">
+                          <p>{dev.operatingSystem}</p>
+                          <p className="text-[10px] text-slate-400">{dev.browser}</p>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-600 text-[11px]">
+                          <div>{dev.ipAddress || 'Local'}</div>
+                          {dev.lastActiveAt && (
+                            <div className="text-[10px] text-slate-400">{new Date(dev.lastActiveAt).toLocaleString('en-IN')}</div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
                               dev.status === 'AUTHORIZED'
-                                ? 'text-rose-600 hover:bg-rose-50 border-rose-200'
-                                : 'text-emerald-600 hover:bg-emerald-50 border-emerald-200'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : dev.status === 'PENDING_APPROVAL'
+                                ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                : 'bg-rose-50 text-rose-700 border border-rose-200'
                             }`}
                           >
-                            {dev.status === 'AUTHORIZED' ? 'Revoke' : 'Restore'}
-                          </button>
-                          <AdvRowActions
-                            compact
-                            onEdit={() => openAdvEdit('device', dev)}
-                            onDelete={() => openAdvDelete('device', dev.id, `${dev.deviceName} (${dev.tenantName || 'Store'})`)}
-                          />
-                        </div>
-                      </td>
+                            {dev.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                            {dev.status !== 'AUTHORIZED' ? (
+                              <button
+                                type="button"
+                                disabled={deviceActionBusyId === dev.id}
+                                onClick={() => handleDeviceCommand(dev.id, 'UNLOCK', dev.deviceName)}
+                                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-bold text-[11px] cursor-pointer"
+                              >
+                                {dev.status === 'PENDING_APPROVAL' ? 'Approve' : 'Unlock'}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={deviceActionBusyId === dev.id}
+                                onClick={() => handleDeviceCommand(dev.id, 'LOCK_SCREEN', dev.deviceName)}
+                                className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded font-bold text-[11px] cursor-pointer"
+                              >
+                                Lock Screen
+                              </button>
+                            )}
+                            {dev.status !== 'KILL_SWITCH' && (
+                              <button
+                                type="button"
+                                disabled={deviceActionBusyId === dev.id}
+                                onClick={() => handleDeviceCommand(dev.id, 'KILL_EXE', dev.deviceName)}
+                                className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded font-bold text-[11px] cursor-pointer"
+                              >
+                                ⛔ Kill .EXE
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleDeactivateDevice(dev.id)}
+                              className={`px-2.5 py-1 border rounded font-semibold text-[11px] cursor-pointer ${
+                                dev.status === 'AUTHORIZED'
+                                  ? 'text-rose-600 hover:bg-rose-50 border-rose-200'
+                                  : 'text-slate-600 hover:bg-slate-50 border-slate-200'
+                              }`}
+                            >
+                              {dev.status === 'AUTHORIZED' ? 'Revoke' : 'Restore'}
+                            </button>
+                            <AdvRowActions
+                              compact
+                              onEdit={() => openAdvEdit('device', dev)}
+                              onDelete={() => openAdvDelete('device', dev.id, `${dev.deviceName} (${dev.tenantName || 'Store'})`)}
+                            />
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Anti-Piracy & Copy Attempt Security Alerts Log */}
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h4 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-rose-600" />
+                    <span>Anti-Piracy &amp; Remote Control Security Log ({securityAlerts.length})</span>
+                  </h4>
+                  <p className="text-[11px] text-slate-500">
+                    Real-time alerts when clients try copying setups to another PC or when Super Admin executes remote locks/kills.
+                  </p>
+                </div>
+              </div>
+              <div className="overflow-x-auto max-h-72 overflow-y-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 sticky top-0">
+                    <tr>
+                      <th className="py-2.5 px-3 font-bold">Time</th>
+                      <th className="py-2.5 px-3 font-bold">Store</th>
+                      <th className="py-2.5 px-3 font-bold">Security Event</th>
+                      <th className="py-2.5 px-3 font-bold">PC / Hardware ID</th>
+                      <th className="py-2.5 px-3 font-bold">IP Address</th>
+                      <th className="py-2.5 px-3 font-bold">Details</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {securityAlerts.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-6 text-center text-slate-400">
+                          No unauthorized sharing or remote kill events recorded yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      securityAlerts.map((a: any) => (
+                        <tr key={a.id} className="hover:bg-slate-50/70">
+                          <td className="py-2 px-3 text-[11px] text-slate-500 whitespace-nowrap">
+                            {new Date(a.createdAt).toLocaleString('en-IN')}
+                          </td>
+                          <td className="py-2 px-3 font-semibold text-slate-800">
+                            {a.tenant?.businessName || a.details?.storeName || '-'}
+                          </td>
+                          <td className="py-2 px-3">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              String(a.action).includes('UNAUTHORIZED') || String(a.action).includes('KILL')
+                                ? 'bg-rose-100 text-rose-800'
+                                : String(a.action).includes('PENDING')
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-teal-100 text-teal-800'
+                            }`}>
+                              {a.action}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3 font-mono text-[10px] text-slate-600">
+                            {a.details?.deviceName || ''} ({a.details?.deviceFingerprint || '-'})
+                          </td>
+                          <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
+                            {a.ipAddress || '-'}
+                          </td>
+                          <td className="py-2 px-3 text-[11px] text-slate-600">
+                            {a.details?.reason || '-'}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
 
         {/* ==================================================================== */}

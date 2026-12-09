@@ -6,6 +6,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
+const { getHardwareFingerprint } = require('./machine-fingerprint.cjs');
 
 const MAX_OFFLINE_MS = 24 * 60 * 60 * 1000; // Strict 24-hour emergency ceiling
 
@@ -47,7 +48,7 @@ class EmergencyOfflineVault {
       }
     }
 
-    const machineBind = `${os.hostname()}|PHARMASEVEN_EMERGENCY_VAULT_V1`;
+    const machineBind = `${getHardwareFingerprint()}|${os.hostname()}|PHARMASEVEN_HARDWARE_VAULT_V2`;
     this.encKey = crypto.createHash('sha256').update(`${rawSecretHex}|ENC|${machineBind}`).digest();
     this.hmacKey = crypto.createHash('sha256').update(`${rawSecretHex}|HMAC|${machineBind}`).digest();
   }
@@ -137,6 +138,13 @@ class EmergencyOfflineVault {
         tenant_code TEXT PRIMARY KEY,
         ent_enc TEXT NOT NULL,
         ent_hmac TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS desktop_security_state (
+        tenant_code TEXT PRIMARY KEY,
+        sec_enc TEXT NOT NULL,
+        sec_hmac TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
     `);
@@ -721,6 +729,55 @@ class EmergencyOfflineVault {
       if (info && Number(info.changes) > 0) inserted++;
     }
     return inserted;
+  }
+
+  saveDesktopSecurityState(tenantCode, stateObj) {
+    if (!this.db || !tenantCode) return { ok: false };
+    const code = String(tenantCode).trim() || 'DEFAULT';
+    const next = {
+      ...(stateObj || {}),
+      tenantCode: code,
+      hardwareFingerprint: getHardwareFingerprint(),
+      sealedAtUtc: new Date().toISOString()
+    };
+    const { packed, hmac } = this.encryptJson(next);
+    this.db
+      .prepare(`
+        INSERT INTO desktop_security_state (tenant_code, sec_enc, sec_hmac, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(tenant_code) DO UPDATE SET
+          sec_enc = excluded.sec_enc,
+          sec_hmac = excluded.sec_hmac,
+          updated_at = excluded.updated_at
+      `)
+      .run(code, packed, hmac, new Date().toISOString());
+    return { ok: true, state: next };
+  }
+
+  getDesktopSecurityState(tenantCode) {
+    if (!this.db) return null;
+    const code = String(tenantCode || '').trim() || 'DEFAULT';
+    const row = this.db
+      .prepare('SELECT sec_enc, sec_hmac FROM desktop_security_state WHERE tenant_code = ?')
+      .get(code);
+    if (!row) return null;
+    try {
+      const dec = this.decryptJson(row.sec_enc, row.sec_hmac);
+      if (dec && dec.hardwareFingerprint && dec.hardwareFingerprint !== getHardwareFingerprint()) {
+        return {
+          action: 'DEVICE_REVOKED',
+          reason: 'Copied installation vault detected on mismatched PC hardware.',
+          hardwareFingerprint: getHardwareFingerprint()
+        };
+      }
+      return dec;
+    } catch {
+      return {
+        action: 'DEVICE_REVOKED',
+        reason: 'Hardware vault verification failed (copied folder or tampered seal).',
+        hardwareFingerprint: getHardwareFingerprint()
+      };
+    }
   }
 
   close() {

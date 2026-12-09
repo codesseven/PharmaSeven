@@ -1,17 +1,43 @@
-import { Controller, Post, Get, Put, Body, Query, Headers, UseGuards, HttpCode, HttpStatus, Inject } from '@nestjs/common';
+import { Controller, Post, Get, Put, Body, Query, Headers, Req, UseGuards, HttpCode, HttpStatus, Inject } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { CurrentTenant } from '../../common/decorators/tenant.decorator';
 import { TenantGuard } from '../../common/guards/tenant.guard';
+import { Public } from '../../common/decorators/public.decorator';
 
 @Controller('api')
 export class AuthController {
   constructor(@Inject(AuthService) private readonly authService: AuthService) {}
 
+  @Public()
   @Post('auth/login')
   @HttpCode(HttpStatus.OK)
-  async login(@Body() body: { email?: string; identifier?: string; password?: string; role?: string }) {
+  async login(
+    @Body() body: { email?: string; identifier?: string; password?: string; role?: string },
+    @Headers() headers: Record<string, string>,
+    @Req() req: any
+  ) {
     const id = body.identifier || body.email || '';
-    return this.authService.tenantLogin(id, body.password, body.role);
+    const forwarded = String(headers['x-forwarded-for'] || '').split(',')[0].trim();
+    const deviceMeta = {
+      deviceFingerprint: String(headers['x-device-fingerprint'] || '').trim(),
+      deviceName: String(headers['x-device-name'] || '').trim(),
+      operatingSystem: String(headers['x-device-os'] || '').trim(),
+      appClient: String(headers['x-app-client'] || '').trim(),
+      appVersion: String(headers['x-app-version'] || '').trim(),
+      ipAddress: forwarded || req?.ip || ''
+    };
+    return this.authService.tenantLogin(id, body.password, body.role, deviceMeta);
+  }
+
+  @Public()
+  @Post('desktop/security-heartbeat')
+  @HttpCode(HttpStatus.OK)
+  async desktopSecurityHeartbeat(
+    @Body() body: { tenantCode?: string; deviceFingerprint?: string; deviceName?: string; operatingSystem?: string; appVersion?: string },
+    @Headers() headers: Record<string, string>,
+    @Req() req: any
+  ) {
+    return this.authService.evaluateDesktopSecurityHeartbeat(body, headers, req);
   }
 
   @Post('auth/forgot-password')

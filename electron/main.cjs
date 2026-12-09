@@ -23,6 +23,7 @@ const {
   isAuthCloudRequiredPath,
   shouldUseOtaBundle
 } = require('./desktop-proxy-helpers.cjs');
+const { getHardwareFingerprint, getHardwareDescriptor } = require('./machine-fingerprint.cjs');
 
 function assertLocalSender(evt) {
   const senderUrl = evt?.senderFrame?.url || evt?.sender?.getURL?.() || '';
@@ -42,6 +43,18 @@ let scannerAutoPickMode = false;
 let timerInterval = null;
 let updateCheckInterval = null;
 let scannerWatchInterval = null;
+let securityHeartbeatInterval = null;
+let lastSecurityCheckAt = 0;
+let activeSecurityTenantCode = '';
+let activeSecurityAuthToken = '';
+let currentDesktopSecurityState = {
+  action: 'ALLOW',
+  reason: '',
+  deviceStatus: 'NONE',
+  tenantStatus: 'ACTIVE',
+  deviceFingerprint: ''
+};
+let killSwitchScheduled = false;
 let lastScannerSignature = '';
 let lastCloudOnlineState = null;
 let dismissedUpdateKey = '';
@@ -545,6 +558,96 @@ async function checkCloudConnectivity() {
   return { reachable: false, serverTimeUtc: null };
 }
 
+function emitDesktopSecurityState(state) {
+  currentDesktopSecurityState = state;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    try {
+      mainWindow.webContents.send('desktop:security-state-changed', state);
+    } catch {}
+  }
+}
+
+async function pollCloudSecurityHeartbeat() {
+  lastSecurityCheckAt = Date.now();
+  const cfg = readConfig();
+  const tenantCode = activeSecurityTenantCode || cfg?.lastSecurityTenantCode || '';
+  const hw = getHardwareDescriptor();
+  if (!tenantCode || simulatedOffline) {
+    return currentDesktopSecurityState;
+  }
+
+  try {
+    const cloudUrl = getCloudApiBaseUrl();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    const headers = {
+      'Content-Type': 'application/json',
+      'x-tenant-id': tenantCode,
+      'x-device-fingerprint': hw.fingerprint,
+      'x-device-name': hw.deviceName,
+      'x-device-os': hw.operatingSystem,
+      'x-app-client': 'ELECTRON_DESKTOP',
+      'x-app-version': APP_VERSION
+    };
+    if (activeSecurityAuthToken || cfg?.lastSecurityToken) {
+      headers['Authorization'] = `Bearer ${activeSecurityAuthToken || cfg.lastSecurityToken}`;
+    }
+
+    const res = await fetch(`${cloudUrl}/api/desktop/security-heartbeat`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        tenantCode,
+        deviceFingerprint: hw.fingerprint,
+        deviceName: hw.deviceName,
+        operatingSystem: hw.operatingSystem,
+        appVersion: APP_VERSION
+      }),
+      signal: ctrl.signal
+    });
+    clearTimeout(timer);
+
+    if (res.ok) {
+      const data = await res.json();
+      const nextState = {
+        action: data.action || 'ALLOW',
+        reason: data.reason || '',
+        commandId: data.commandId || '',
+        deviceStatus: data.deviceStatus || 'NONE',
+        tenantStatus: data.tenantStatus || 'ACTIVE',
+        deviceFingerprint: hw.fingerprint,
+        deviceName: hw.deviceName,
+        tenantCode,
+        checkedAt: new Date().toISOString()
+      };
+      try {
+        vault.saveDesktopSecurityState(tenantCode, nextState);
+      } catch {}
+      emitDesktopSecurityState(nextState);
+
+      if (nextState.action === 'KILL_EXE' && !killSwitchScheduled) {
+        killSwitchScheduled = true;
+        setTimeout(() => {
+          isQuitting = true;
+          try { app.quit(); } catch {}
+          setTimeout(() => {
+            try { app.exit(0); } catch {}
+          }, 900);
+        }, 1800);
+      }
+      return nextState;
+    }
+  } catch {
+    // Cloud unreachable: check offline encrypted seal
+    const sealed = vault.getDesktopSecurityState(tenantCode);
+    if (sealed && sealed.action && sealed.action !== 'ALLOW') {
+      emitDesktopSecurityState(sealed);
+      return sealed;
+    }
+  }
+  return currentDesktopSecurityState;
+}
+
 /**
  * Local Static Shell + Cloud API Proxy with strict Offline Emergency POS Enforcement.
  * Ensures Electron NEVER loses UI on offline Windows reboot while enforcing Cloud-First ERP!
@@ -585,7 +688,10 @@ async function startCloudProxyShellServer() {
             req.on('close', () => controller.abort());
           }
 
-          const forwardHeaders = buildCloudProxyHeaders(req.headers);
+          const forwardHeaders = buildCloudProxyHeaders(req.headers, {
+            ...getHardwareDescriptor(),
+            appVersion: APP_VERSION
+          });
 
           const t0 = Date.now();
           const cloudRes = await fetch(`${cloudUrl}${reqUrl.pathname}${reqUrl.search}`, {
@@ -629,6 +735,30 @@ async function startCloudProxyShellServer() {
 
           const rawBuf = Buffer.from(await cloudRes.arrayBuffer());
           const trustedMs = getDesktopTrustedNowMs();
+
+          // Capture authenticated tenant context on login for background hardware heartbeat & kill-switch
+          if (pathname === '/api/auth/login' && cloudRes.status === 200) {
+            try {
+              const parsedAuth = JSON.parse(rawBuf.toString('utf8'));
+              if (parsedAuth?.token && parsedAuth?.tenant?.id) {
+                activeSecurityTenantCode = String(parsedAuth.tenant.id);
+                activeSecurityAuthToken = String(parsedAuth.token);
+                saveConfig({
+                  lastSecurityTenantCode: activeSecurityTenantCode,
+                  lastSecurityToken: activeSecurityAuthToken
+                });
+                currentDesktopSecurityState = {
+                  action: 'ALLOW',
+                  reason: '',
+                  deviceStatus: parsedAuth?.device?.status || 'AUTHORIZED',
+                  tenantStatus: 'ACTIVE',
+                  deviceFingerprint: getHardwareFingerprint(),
+                  tenantCode: activeSecurityTenantCode
+                };
+                try { vault.saveDesktopSecurityState(activeSecurityTenantCode, currentDesktopSecurityState); } catch {}
+              }
+            } catch {}
+          }
 
           // Guard against raw HTML gateway pages (e.g. Render 502/503 cold-start) breaking auth JSON parsing
           if (isAuthRoute && cloudRes.status >= 500 && !resContentType.toLowerCase().includes('application/json')) {
@@ -761,6 +891,17 @@ async function startCloudProxyShellServer() {
       }
 
       if (pathname === '/api/pos/checkout' && req.method === 'POST') {
+        const sealedSec = vault.getDesktopSecurityState(tenantCode);
+        if (sealedSec && sealedSec.action && sealedSec.action !== 'ALLOW') {
+          res.writeHead(403, { 'content-type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              error: sealedSec.action,
+              message: sealedSec.reason || 'Desktop billing blocked by Super Admin device lock.'
+            })
+          );
+          return;
+        }
         try {
           const parsed = JSON.parse((bodyBuf || Buffer.from('{}')).toString('utf8'));
           const committed = vault.commitOfflineBill(tenantCode, parsed);
@@ -1469,9 +1610,28 @@ async function createMainWindow() {
     if (Date.now() - lastUpdateCheckAt > 45000) {
       void notifyUpdateIfFound(false);
     }
+    if (Date.now() - lastSecurityCheckAt > 5000) {
+      void pollCloudSecurityHeartbeat();
+    }
   });
   setTimeout(() => void notifyUpdateIfFound(false), 2500);
   updateCheckInterval = setInterval(() => void notifyUpdateIfFound(false), 3 * 60 * 1000);
+
+  // Restore saved security context & enforce offline seal on startup + poll every 15s for Kill-Switch / Remote Lock
+  const cfgBoot = readConfig();
+  if (!activeSecurityTenantCode && cfgBoot?.lastSecurityTenantCode) {
+    activeSecurityTenantCode = String(cfgBoot.lastSecurityTenantCode);
+    activeSecurityAuthToken = String(cfgBoot.lastSecurityToken || '');
+  }
+  if (activeSecurityTenantCode) {
+    const sealed = vault.getDesktopSecurityState(activeSecurityTenantCode);
+    if (sealed && sealed.action && sealed.action !== 'ALLOW') {
+      currentDesktopSecurityState = sealed;
+      setTimeout(() => emitDesktopSecurityState(sealed), 800);
+    }
+  }
+  setTimeout(() => void pollCloudSecurityHeartbeat(), 1800);
+  securityHeartbeatInterval = setInterval(() => void pollCloudSecurityHeartbeat(), 15000);
 
   // Fast 1.2s hardware scanner plug/unplug watcher
   const emitScannerChangeIfNeeded = async () => {
@@ -2329,6 +2489,43 @@ ipcMain.handle('desktop:get-subscription-entitlement', async (evt, tenantCode) =
   return vault.evaluateSubscriptionValidity(tenantCode);
 });
 
+ipcMain.handle('desktop:get-machine-identity', async (evt) => {
+  assertLocalSender(evt);
+  return { ...getHardwareDescriptor(), appVersion: APP_VERSION };
+});
+
+ipcMain.handle('desktop:register-security-session', async (evt, { tenantCode, authToken }) => {
+  assertLocalSender(evt);
+  if (tenantCode) {
+    activeSecurityTenantCode = String(tenantCode);
+    activeSecurityAuthToken = String(authToken || '');
+    saveConfig({
+      lastSecurityTenantCode: activeSecurityTenantCode,
+      lastSecurityToken: activeSecurityAuthToken
+    });
+    void pollCloudSecurityHeartbeat();
+  } else {
+    activeSecurityTenantCode = '';
+    activeSecurityAuthToken = '';
+    saveConfig({ lastSecurityTenantCode: '', lastSecurityToken: '' });
+  }
+  return { ok: true, deviceFingerprint: getHardwareFingerprint() };
+});
+
+ipcMain.handle('desktop:check-security-status', async (evt) => {
+  assertLocalSender(evt);
+  return await pollCloudSecurityHeartbeat();
+});
+
+ipcMain.handle('desktop:get-security-state', async (evt) => {
+  assertLocalSender(evt);
+  return {
+    ...currentDesktopSecurityState,
+    ...getHardwareDescriptor(),
+    appVersion: APP_VERSION
+  };
+});
+
 ipcMain.handle('emergency:get-bills', async (_evt, { tenantCode, includeSynced }) => {
   return vault.getBills(tenantCode || null, !!includeSynced);
 });
@@ -2574,6 +2771,7 @@ app.on('before-quit', () => {
   if (timerInterval) clearInterval(timerInterval);
   if (updateCheckInterval) clearInterval(updateCheckInterval);
   if (scannerWatchInterval) clearInterval(scannerWatchInterval);
+  if (securityHeartbeatInterval) clearInterval(securityHeartbeatInterval);
   if (localShellServer) {
     try { localShellServer.close(); } catch {}
   }
@@ -2590,6 +2788,7 @@ app.on('window-all-closed', () => {
   if (timerInterval) clearInterval(timerInterval);
   if (updateCheckInterval) clearInterval(updateCheckInterval);
   if (scannerWatchInterval) clearInterval(scannerWatchInterval);
+  if (securityHeartbeatInterval) clearInterval(securityHeartbeatInterval);
   if (localShellServer) {
     try { localShellServer.close(); } catch {}
   }

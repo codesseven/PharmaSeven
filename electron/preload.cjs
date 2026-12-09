@@ -58,6 +58,15 @@ contextBridge.exposeInMainWorld('pharmaDesktop', {
   getEmergencyAuditLogs: () => ipcRenderer.invoke('emergency:get-audit-logs'),
   setSubscriptionEntitlement: (tenantCode, payload) => ipcRenderer.invoke('desktop:set-subscription-entitlement', { tenantCode, payload }),
   getSubscriptionEntitlement: (tenantCode) => ipcRenderer.invoke('desktop:get-subscription-entitlement', tenantCode),
+  getMachineIdentity: () => ipcRenderer.invoke('desktop:get-machine-identity'),
+  registerSecuritySession: (tenantCode, authToken) => ipcRenderer.invoke('desktop:register-security-session', { tenantCode, authToken }),
+  checkSecurityStatus: () => ipcRenderer.invoke('desktop:check-security-status'),
+  getSecurityState: () => ipcRenderer.invoke('desktop:get-security-state'),
+  onSecurityStateChanged: (callback) => {
+    const handler = (_event, state) => callback(state);
+    ipcRenderer.on('desktop:security-state-changed', handler);
+    return () => ipcRenderer.removeListener('desktop:security-state-changed', handler);
+  },
   setScannerAutoPick: (enabled) => ipcRenderer.invoke('desktop:set-scanner-auto-pick', Boolean(enabled)),
   getScannerHardwareStatus: () => ipcRenderer.invoke('desktop:get-scanner-hardware-status'),
   onScannerHardwareChanged: (callback) => {

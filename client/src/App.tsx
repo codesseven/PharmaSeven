@@ -64,7 +64,7 @@ const PageLoadingSkeleton: React.FC = () => (
 );
 
 const MainApp: React.FC = () => {
-  const { isAuthenticated, user, tenantId, activeRole, hasPermission } = useAuth();
+  const { isAuthenticated, user, tenantId, activeRole, hasPermission, logout } = useAuth();
   const {
     isOnline,
     isDesktopElectron,
@@ -148,6 +148,8 @@ const MainApp: React.FC = () => {
   } | null>(null);
   const [desktopUpdateError, setDesktopUpdateError] = useState<string | null>(null);
   const [desktopRestartingOverlay, setDesktopRestartingOverlay] = useState<boolean>(false);
+  const [desktopSecurityGate, setDesktopSecurityGate] = useState<any | null>(null);
+  const [checkingSecurityStatus, setCheckingSecurityStatus] = useState<boolean>(false);
   const [billingBusyState, setBillingBusyState] = useState<{ busy: boolean; reason: string }>({ busy: false, reason: '' });
   const [updateConfirmedNotice, setUpdateConfirmedNotice] = useState<any>(null);
 
@@ -206,11 +208,29 @@ const MainApp: React.FC = () => {
         }
       }).catch(() => {});
     }
+    let unsubSecurity: (() => void) | undefined;
+    if (typeof desktopApi.getSecurityState === 'function') {
+      desktopApi.getSecurityState().then((st: any) => {
+        if (st?.action && st.action !== 'ALLOW') {
+          setDesktopSecurityGate(st);
+        }
+      }).catch(() => {});
+    }
+    if (typeof desktopApi.onSecurityStateChanged === 'function') {
+      unsubSecurity = desktopApi.onSecurityStateChanged((st: any) => {
+        if (st?.action && st.action !== 'ALLOW') {
+          setDesktopSecurityGate(st);
+        } else {
+          setDesktopSecurityGate(null);
+        }
+      });
+    }
     return () => {
       if (unsubAvailable) unsubAvailable();
       if (unsubProgress) unsubProgress();
       if (unsubState) unsubState();
       if (unsubConfirmed) unsubConfirmed();
+      if (unsubSecurity) unsubSecurity();
     };
   }, []);
 
@@ -657,6 +677,99 @@ const MainApp: React.FC = () => {
         <AuthLoginPage />
         {renderSupportChatbot()}
       </Suspense>
+    );
+  }
+
+  // Desktop Hardware Lock / Super Admin Remote Kill-Switch & Device Approval Gate
+  if (
+    desktopSecurityGate &&
+    desktopSecurityGate.action &&
+    desktopSecurityGate.action !== 'ALLOW' &&
+    routePath !== 'super-admin' &&
+    routePath !== 'sub-admin'
+  ) {
+    const isKill = desktopSecurityGate.action === 'KILL_EXE';
+    const isPending = desktopSecurityGate.action === 'PENDING_DEVICE_APPROVAL';
+    const hwId = desktopSecurityGate.deviceFingerprint || 'PH7-HW-DEVICE';
+    return (
+      <div className="min-h-screen bg-[#071A1D] text-white flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white text-slate-900 rounded-2xl p-7 shadow-2xl border border-slate-200 space-y-4 text-center">
+          <div className={`w-16 h-16 rounded-2xl flex items-center justify-center mx-auto ${isPending ? 'bg-amber-50 text-amber-600' : 'bg-rose-50 text-rose-600'}`}>
+            <ShieldAlert className="w-8 h-8" />
+          </div>
+          <span className={`px-3 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider inline-block ${
+            isPending ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
+          }`}>
+            {isKill
+              ? 'Remote Shutdown Active'
+              : isPending
+              ? 'Super Admin Device Approval Required'
+              : 'Device Locked / Revoked'}
+          </span>
+          <h1 className="text-xl font-black text-[#003F46]">
+            {isKill
+              ? 'Desktop Application Stopping...'
+              : isPending
+              ? 'Unregistered PC Detected'
+              : 'Terminal Access Locked by Super Admin'}
+          </h1>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            {desktopSecurityGate.reason ||
+              'Software sharing and unauthorized terminals are protected. Only Super Admin approved hardware PCs can access this store.'}
+          </p>
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-left space-y-1 text-[11px]">
+            <div className="flex justify-between">
+              <span className="text-slate-500 font-semibold">PC Name:</span>
+              <strong className="font-mono text-slate-800">{desktopSecurityGate.deviceName || 'Windows PC'}</strong>
+            </div>
+            <div className="flex justify-between items-center gap-2">
+              <span className="text-slate-500 font-semibold">Hardware ID:</span>
+              <strong className="font-mono text-[#008F91] select-all truncate">{hwId}</strong>
+            </div>
+            {desktopSecurityGate.tenantCode && (
+              <div className="flex justify-between">
+                <span className="text-slate-500 font-semibold">Store Code:</span>
+                <strong className="font-mono text-slate-800">{desktopSecurityGate.tenantCode}</strong>
+              </div>
+            )}
+          </div>
+          {!isKill && (
+            <div className="flex flex-col sm:flex-row gap-2 pt-1">
+              <button
+                type="button"
+                disabled={checkingSecurityStatus}
+                onClick={async () => {
+                  setCheckingSecurityStatus(true);
+                  try {
+                    const st = await (window as any)?.pharmaDesktop?.checkSecurityStatus?.();
+                    if (st?.action === 'ALLOW') {
+                      setDesktopSecurityGate(null);
+                    } else if (st) {
+                      setDesktopSecurityGate(st);
+                    }
+                  } finally {
+                    setCheckingSecurityStatus(false);
+                  }
+                }}
+                className="flex-1 py-2.5 bg-[#008F91] hover:bg-[#007476] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${checkingSecurityStatus ? 'animate-spin' : ''}`} />
+                <span>{checkingSecurityStatus ? 'Checking...' : 'Re-Verify Approval'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDesktopSecurityGate(null);
+                  logout();
+                }}
+                className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                Sign Out
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
     );
   }
 

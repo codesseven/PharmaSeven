@@ -571,6 +571,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         fetchStoreProfile(assignedTenantId);
       }
 
+      try {
+        (window as any)?.pharmaDesktop?.registerSecuritySession?.(assignedTenantId, data.token);
+      } catch {}
+
       window.location.hash = '#/dashboard';
       return { success: true, redirectRoute: 'dashboard' };
     } catch (err: any) {
@@ -598,6 +602,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = () => {
     realtimeSync.stop();
+    try {
+      (window as any)?.pharmaDesktop?.registerSecuritySession?.('', '');
+    } catch {}
     clearAllApiCache();
     setUser(null);
     setBaseRole('Owner');

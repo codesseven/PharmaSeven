@@ -5,7 +5,7 @@ const path = require('path');
  * Strip browser-originated loopback/CORS metadata headers before proxying
  * from Electron's local 127.0.0.1 shell server to the central Cloud ERP API.
  */
-function buildCloudProxyHeaders(reqHeaders = {}) {
+function buildCloudProxyHeaders(reqHeaders = {}, desktopIdentity = null) {
   const forwardHeaders = { ...(reqHeaders || {}) };
   for (const key of Object.keys(forwardHeaders)) {
     const lower = key.toLowerCase();
@@ -23,6 +23,13 @@ function buildCloudProxyHeaders(reqHeaders = {}) {
     ) {
       delete forwardHeaders[key];
     }
+  }
+  if (desktopIdentity && desktopIdentity.fingerprint) {
+    forwardHeaders['x-device-fingerprint'] = String(desktopIdentity.fingerprint);
+    if (desktopIdentity.deviceName) forwardHeaders['x-device-name'] = String(desktopIdentity.deviceName);
+    if (desktopIdentity.operatingSystem) forwardHeaders['x-device-os'] = String(desktopIdentity.operatingSystem);
+    forwardHeaders['x-app-client'] = 'ELECTRON_DESKTOP';
+    if (desktopIdentity.appVersion) forwardHeaders['x-app-version'] = String(desktopIdentity.appVersion);
   }
   return forwardHeaders;
 }

@@ -1,0 +1,341 @@
+/* global WebSocket */
+// PHARMA SEVEN - Anti-Piracy Hardware Device Lock, Copy Alert, & Online Remote .EXE Kill-Switch E2E Test
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { getHardwareFingerprint, getHardwareDescriptor } = require(path.resolve('electron/machine-fingerprint.cjs'));
+const { buildCloudProxyHeaders } = require(path.resolve('electron/desktop-proxy-helpers.cjs'));
+const { EmergencyOfflineVault } = require(path.resolve('electron/emergency-offline.cjs'));
+
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'p7-sec-killswitch-'));
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      srv.close(() => resolve(addr.port));
+    });
+  });
+}
+
+async function waitForHttp(url, timeoutMs = 45000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(url);
+      if (res.ok || res.status < 500) return;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 350));
+  }
+  throw new Error(`Timed out waiting for ${url}`);
+}
+
+class SimpleCdp {
+  constructor(wsUrl) {
+    this.ws = new WebSocket(wsUrl);
+    this.id = 0;
+    this.pending = new Map();
+    this.ready = new Promise((resolve, reject) => {
+      this.ws.addEventListener('open', resolve);
+      this.ws.addEventListener('error', reject);
+    });
+    this.ws.addEventListener('message', (evt) => {
+      const msg = JSON.parse(String(evt.data));
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+        else resolve(msg.result);
+      }
+    });
+  }
+  async send(method, params = {}) {
+    await this.ready;
+    const id = ++this.id;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  async eval(expression) {
+    const res = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (res.exceptionDetails) {
+      throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text || 'Eval error');
+    }
+    return res.result?.value;
+  }
+  async waitFor(predicateJs, timeoutMs = 15000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      if (await this.eval(predicateJs)) return true;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    throw new Error(`Timed out waiting for condition: ${predicateJs}`);
+  }
+  close() {
+    try { this.ws.close(); } catch {}
+  }
+}
+
+async function runUnitChecks() {
+  const fp1 = getHardwareFingerprint();
+  const fp2 = getHardwareFingerprint();
+  assert.equal(fp1, fp2, 'Hardware fingerprint must be deterministic');
+  assert.match(fp1, /^PH7-HW-[0-9A-F]{32}$/);
+
+  const desc = getHardwareDescriptor();
+  const headers = buildCloudProxyHeaders({ host: '127.0.0.1:5177', origin: 'http://127.0.0.1:5177' }, { ...desc, appVersion: '1.0.0' });
+  assert.equal('origin' in headers, false);
+  assert.equal(headers['x-device-fingerprint'], fp1);
+  assert.equal(headers['x-app-client'], 'ELECTRON_DESKTOP');
+
+  const vault = new EmergencyOfflineVault();
+  vault.init(path.join(tmpRoot, 'vault-unit'), null);
+  vault.saveDesktopSecurityState('TNT-RETAIL-001', { action: 'KILL_EXE', reason: 'Stopped by Super Admin' });
+  const loaded = vault.getDesktopSecurityState('TNT-RETAIL-001');
+  assert.equal(loaded.action, 'KILL_EXE');
+  vault.close();
+  console.log('[PASS] Unit checks: Hardware fingerprint, Electron proxy identity headers & HMAC-sealed vault security state');
+}
+
+async function run() {
+  await runUnitChecks();
+
+  const port = await getFreePort();
+  const dataDir = path.join(tmpRoot, 'server-data');
+  fs.mkdirSync(dataDir, { recursive: true });
+
+  const serverProc = spawn(process.execPath, [path.resolve('backend/dist/src/main.js')], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      PORT: String(port),
+      DB_TYPE: 'sqlite',
+      PHARMA_DATA_DIR: dataDir,
+      PHARMA_DESKTOP_MODE: '1',
+      JWT_SECRET: 'SEC_KILLSWITCH_TEST_JWT_SECRET_32CHARS'
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+
+  let chromeProc = null;
+  let cdp = null;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    await waitForHttp(`${baseUrl}/api/health`);
+
+    // 1. Authenticate Super Admin
+    const saLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@codesseven.com', password: 'Codesseven@2026' })
+    });
+    assert.equal(saLoginRes.ok, true, 'Super Admin login failed');
+    const saAuth = await saLoginRes.json();
+    const saHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${saAuth.token}` };
+
+    // 2. Authenticate Client on PC #1 (Desktop EXE) -> auto-binds Primary PC
+    const pc1Fp = 'PH7-HW-PRIMARYPC00000000000000000001';
+    const pc1LoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-device-fingerprint': pc1Fp,
+        'x-device-name': 'COUNTER-PC-1',
+        'x-device-os': 'Windows 11 x64',
+        'x-app-client': 'ELECTRON_DESKTOP',
+        'x-app-version': '1.0.0'
+      },
+      body: JSON.stringify({ email: 'admin@apexcare.com', password: 'Pharma@2026' })
+    });
+    assert.equal(pc1LoginRes.ok, true, 'Primary PC #1 desktop login should succeed');
+    const pc1Auth = await pc1LoginRes.json();
+    assert.equal(pc1Auth.device?.status, 'AUTHORIZED');
+    const rTenant = pc1Auth.tenant?.id;
+
+    // Heartbeat on PC #1 -> ALLOW
+    const hb1 = await (await fetch(`${baseUrl}/api/desktop/security-heartbeat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${pc1Auth.token}` },
+      body: JSON.stringify({ tenantCode: rTenant, deviceFingerprint: pc1Fp, deviceName: 'COUNTER-PC-1' })
+    })).json();
+    assert.equal(hb1.action, 'ALLOW');
+    console.log('[PASS] PC #1 auto-bound cleanly as Primary Desktop & heartbeat returned ALLOW');
+
+    // 3. Client shares setup / EXE to PC #2 -> BLOCKED + PENDING_APPROVAL + UNAUTHORIZED_SHARE_ATTEMPT Alert
+    const pc2Fp = 'PH7-HW-COPIEDPC000000000000000000002';
+    const pc2LoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-device-fingerprint': pc2Fp,
+        'x-device-name': 'PIRATED-FRIEND-PC',
+        'x-device-os': 'Windows 10 x64',
+        'x-app-client': 'ELECTRON_DESKTOP',
+        'x-app-version': '1.0.0'
+      },
+      body: JSON.stringify({ email: 'admin@apexcare.com', password: 'Pharma@2026' })
+    });
+    assert.equal(pc2LoginRes.status, 403, 'Copied EXE on second PC must be blocked by hardware lock');
+    const pc2Body = await pc2LoginRes.json();
+    assert.equal(pc2Body.error, 'DEVICE_PENDING_APPROVAL');
+
+    const alertsRes = await (await fetch(`${baseUrl}/api/super-admin/security-alerts`, { headers: saHeaders })).json();
+    assert.equal(alertsRes.pendingCount >= 1, true, 'Expected pending PC in Super Admin approval queue');
+    const pendingPc2 = alertsRes.pendingDevices.find(d => d.deviceFingerprint === pc2Fp);
+    assert.ok(pendingPc2, 'PC #2 should appear in pendingDevices');
+    assert.equal(alertsRes.alerts.some(a => a.action === 'UNAUTHORIZED_SHARE_ATTEMPT'), true, 'Expected UNAUTHORIZED_SHARE_ATTEMPT audit alert');
+    console.log('[PASS] Copied EXE on PC #2 blocked (403 DEVICE_PENDING_APPROVAL) & logged Piracy Alert in Super Admin');
+
+    // 4. Super Admin runs REPLACE_AND_APPROVE on PC #2 -> PC #2 Authorized, PC #1 Revoked
+    const swapRes = await fetch(`${baseUrl}/api/super-admin/devices/${pendingPc2.id}/command`, {
+      method: 'POST',
+      headers: saHeaders,
+      body: JSON.stringify({ command: 'REPLACE_AND_APPROVE' })
+    });
+    assert.equal(swapRes.ok, true);
+
+    const hb1AfterSwap = await (await fetch(`${baseUrl}/api/desktop/security-heartbeat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tenantCode: rTenant, deviceFingerprint: pc1Fp })
+    })).json();
+    assert.equal(hb1AfterSwap.action, 'DEVICE_REVOKED');
+
+    const blockedPc1Api = await fetch(`${baseUrl}/api/medicines`, {
+      headers: {
+        Authorization: `Bearer ${pc1Auth.token}`,
+        'x-tenant-id': rTenant,
+        'x-device-fingerprint': pc1Fp
+      }
+    });
+    assert.equal(blockedPc1Api.status, 403, 'Revoked PC #1 must be rejected on API calls');
+    console.log('[PASS] Super Admin swapped license to PC #2 & revoked PC #1 cleanly');
+
+    // 5. Super Admin Remote Lock Screen & Remote Kill-Switch (.EXE Stop) -> Unlock
+    await fetch(`${baseUrl}/api/super-admin/devices/${pendingPc2.id}/command`, {
+      method: 'POST',
+      headers: saHeaders,
+      body: JSON.stringify({ command: 'LOCK_SCREEN' })
+    });
+    const hbLock = await (await fetch(`${baseUrl}/api/desktop/security-heartbeat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tenantCode: rTenant, deviceFingerprint: pc2Fp })
+    })).json();
+    assert.equal(hbLock.action, 'LOCK_SCREEN');
+
+    await fetch(`${baseUrl}/api/super-admin/devices/${pendingPc2.id}/command`, {
+      method: 'POST',
+      headers: saHeaders,
+      body: JSON.stringify({ command: 'KILL_EXE' })
+    });
+    const hbKill = await (await fetch(`${baseUrl}/api/desktop/security-heartbeat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tenantCode: rTenant, deviceFingerprint: pc2Fp })
+    })).json();
+    assert.equal(hbKill.action, 'KILL_EXE');
+
+    await fetch(`${baseUrl}/api/super-admin/tenants/${encodeURIComponent(rTenant)}/remote-exe-control`, {
+      method: 'POST',
+      headers: saHeaders,
+      body: JSON.stringify({ action: 'UNLOCK_ALL_EXE' })
+    });
+    const hbUnlock = await (await fetch(`${baseUrl}/api/desktop/security-heartbeat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tenantCode: rTenant, deviceFingerprint: pc2Fp })
+    })).json();
+    assert.equal(hbUnlock.action, 'ALLOW');
+    console.log('[PASS] Super Admin Remote Lock Screen, Kill .EXE (KILL_EXE), and Unlock verified via Heartbeat');
+
+    // Re-create a pending attempt so UI renders Approval Queue visibly in Chrome
+    const pc3Fp = 'PH7-HW-THIRDTESTPC000000000000000003';
+    await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-device-fingerprint': pc3Fp,
+        'x-device-name': 'UNAPPROVED-LAPTOP-3',
+        'x-device-os': 'Windows 11 x64',
+        'x-app-client': 'ELECTRON_DESKTOP'
+      },
+      body: JSON.stringify({ email: 'admin@apexcare.com', password: 'Pharma@2026' })
+    });
+
+    // 6. Headless Chrome UI check on Super Admin Hardware Devices & Security Alerts tab
+    const chromePath = [
+      process.env.CHROME_PATH,
+      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+      'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+      'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
+    ].find(p => p && fs.existsSync(p));
+    assert.ok(chromePath, 'Chrome/Edge binary required');
+
+    const cdpPort = await getFreePort();
+    chromeProc = spawn(
+      chromePath,
+      [
+        '--headless=new',
+        '--disable-gpu',
+        '--no-sandbox',
+        '--window-size=1440,900',
+        `--remote-debugging-port=${cdpPort}`,
+        `--user-data-dir=${path.join(tmpRoot, 'chrome-sa')}`,
+        baseUrl
+      ],
+      { stdio: 'ignore' }
+    );
+    await waitForHttp(`http://127.0.0.1:${cdpPort}/json/list`);
+    const pages = await (await fetch(`http://127.0.0.1:${cdpPort}/json/list`)).json();
+    cdp = new SimpleCdp(pages.find(p => p.type === 'page').webSocketDebuggerUrl);
+    await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
+    await cdp.send('Page.navigate', { url: `${baseUrl}/#/super-admin` });
+    await cdp.waitFor(`window.location.href.startsWith('http://127.0.0.1') && document.readyState === 'complete'`);
+
+    await cdp.eval(`(() => {
+      localStorage.setItem('superadmin_token', ${JSON.stringify(saAuth.token)});
+      localStorage.setItem('auth_token', ${JSON.stringify(saAuth.token)});
+      localStorage.setItem('auth_user', ${JSON.stringify(JSON.stringify(saAuth.user))});
+      window.location.reload();
+      return true;
+    })()`);
+    await cdp.waitFor(`Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('Hardware Terminals') || b.textContent.includes('Devices'))`);
+    await cdp.eval(`(() => {
+      window.__p7Errors = [];
+      window.addEventListener('error', (e) => window.__p7Errors.push(e.message));
+      const devBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Hardware Terminals') || b.textContent.includes('Devices'));
+      if (devBtn) devBtn.click();
+      return true;
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Online .EXE Remote Control') && document.body.textContent.includes('Anti-Piracy')`);
+    await cdp.waitFor(`document.body.textContent.includes('UNAPPROVED-LAPTOP-3') && document.body.textContent.includes('Kill .EXE')`);
+    const uiErrs = await cdp.eval(`window.__p7Errors || []`);
+    assert.deepEqual(uiErrs, [], `Unexpected Super Admin UI errors: ${JSON.stringify(uiErrs)}`);
+    console.log('[PASS] Super Admin Portal Chrome check: Pending Approval Queue, Kill .EXE controls & Anti-Piracy Log verified cleanly');
+  } finally {
+    try { cdp?.close(); } catch {}
+    try { chromeProc?.kill(); } catch {}
+    try { serverProc.kill(); } catch {}
+    await new Promise((r) => setTimeout(r, 800));
+    try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch {}
+  }
+}
+
+run().catch((err) => {
+  console.error('[FAIL]', err);
+  process.exit(1);
+});

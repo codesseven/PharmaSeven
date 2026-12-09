@@ -2665,6 +2665,167 @@ export class SuperAdminService {
     return { success: true, device: updated };
   }
 
+  async controlDevice(
+    id: string,
+    dto: { command: 'APPROVE' | 'REPLACE_AND_APPROVE' | 'LOCK_SCREEN' | 'KILL_EXE' | 'UNLOCK' | 'REVOKE'; reason?: string }
+  ) {
+    const dev = await this.prisma.device.findUnique({
+      where: { id },
+      include: { tenant: true }
+    });
+    if (!dev) throw new NotFoundException('Device not found');
+
+    const cmd = (dto?.command || 'LOCK_SCREEN').toUpperCase();
+    let nextStatus = dev.status;
+
+    if (cmd === 'APPROVE' || cmd === 'UNLOCK' || cmd === 'REPLACE_AND_APPROVE') {
+      if (cmd === 'REPLACE_AND_APPROVE') {
+        await this.prisma.device.updateMany({
+          where: { tenantId: dev.tenantId, id: { not: dev.id }, status: 'AUTHORIZED' },
+          data: { status: 'REVOKED' }
+        });
+      }
+      nextStatus = 'AUTHORIZED';
+    } else if (cmd === 'LOCK_SCREEN') {
+      nextStatus = 'BLOCKED';
+    } else if (cmd === 'KILL_EXE') {
+      nextStatus = 'KILL_SWITCH';
+    } else if (cmd === 'REVOKE') {
+      nextStatus = 'REVOKED';
+    }
+
+    const updated = await this.prisma.device.update({
+      where: { id: dev.id },
+      data: { status: nextStatus }
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        tenantId: dev.tenantId,
+        actorEmail: 'superadmin@codesseven.com',
+        actorType: 'ROOT_SUPER_ADMIN',
+        action: `SUPERADMIN_DEVICE_${cmd}`,
+        module: 'DEVICE_SECURITY',
+        ipAddress: dev.ipAddress,
+        details: {
+          deviceId: dev.id,
+          deviceName: dev.deviceName,
+          deviceFingerprint: dev.deviceFingerprint,
+          previousStatus: dev.status,
+          newStatus: nextStatus,
+          reason: dto?.reason || `Executed ${cmd} from Super Admin Console`
+        }
+      }
+    });
+
+    await this.syncTenantSubscriptionRealtime(dev.tenantId);
+
+    return {
+      success: true,
+      command: cmd,
+      device: updated,
+      message: `Command ${cmd} applied to "${dev.deviceName}" (${dev.deviceFingerprint}).`
+    };
+  }
+
+  async remoteTenantExeControl(
+    id: string,
+    dto: { action: 'KILL_ALL_EXE' | 'LOCK_ALL_EXE' | 'UNLOCK_ALL_EXE'; reason?: string }
+  ) {
+    const tenant = await this.prisma.tenant.findFirst({
+      where: {
+        OR: [
+          { tenantCode: id },
+          ...(/^[0-9a-f-]{36}$/i.test(id) ? [{ id }] : [])
+        ]
+      }
+    });
+    if (!tenant) throw new NotFoundException('Client tenant not found');
+
+    const action = (dto?.action || 'LOCK_ALL_EXE').toUpperCase();
+
+    if (action === 'KILL_ALL_EXE') {
+      await this.prisma.tenant.update({
+        where: { id: tenant.id },
+        data: {
+          status: TenantStatus.SUSPENDED,
+          suspensionReason: dto?.reason || 'Desktop application remotely shut down by Super Admin.'
+        }
+      });
+      await this.prisma.device.updateMany({
+        where: { tenantId: tenant.id, status: { in: ['AUTHORIZED', 'BLOCKED', 'PENDING_APPROVAL'] } },
+        data: { status: 'KILL_SWITCH' }
+      });
+    } else if (action === 'LOCK_ALL_EXE') {
+      await this.prisma.tenant.update({
+        where: { id: tenant.id },
+        data: {
+          status: TenantStatus.SUSPENDED,
+          suspensionReason: dto?.reason || 'Desktop terminal remotely locked by Super Admin.'
+        }
+      });
+      await this.prisma.device.updateMany({
+        where: { tenantId: tenant.id, status: 'AUTHORIZED' },
+        data: { status: 'BLOCKED' }
+      });
+    } else if (action === 'UNLOCK_ALL_EXE') {
+      await this.prisma.tenant.update({
+        where: { id: tenant.id },
+        data: { status: TenantStatus.ACTIVE, suspensionReason: null }
+      });
+      await this.prisma.device.updateMany({
+        where: { tenantId: tenant.id, status: { in: ['BLOCKED', 'KILL_SWITCH'] } },
+        data: { status: 'AUTHORIZED' }
+      });
+    }
+
+    await this.prisma.auditLog.create({
+      data: {
+        tenantId: tenant.id,
+        actorEmail: 'superadmin@codesseven.com',
+        actorType: 'ROOT_SUPER_ADMIN',
+        action: `TENANT_${action}`,
+        module: 'DEVICE_SECURITY',
+        details: {
+          tenantCode: tenant.tenantCode,
+          businessName: tenant.businessName,
+          reason: dto?.reason || action
+        }
+      }
+    });
+
+    await this.syncTenantSubscriptionRealtime(tenant.id);
+
+    return {
+      success: true,
+      action,
+      tenantCode: tenant.tenantCode,
+      message: `${action} enforced across all online .EXE terminals for ${tenant.businessName}.`
+    };
+  }
+
+  async getDeviceSecurityAlerts() {
+    const [alerts, pendingDevices] = await Promise.all([
+      this.prisma.auditLog.findMany({
+        where: { module: 'DEVICE_SECURITY' },
+        include: { tenant: { select: { id: true, tenantCode: true, businessName: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 60
+      }),
+      this.prisma.device.findMany({
+        where: { status: 'PENDING_APPROVAL' },
+        include: { tenant: { select: { id: true, tenantCode: true, businessName: true, primaryPhone: true } } },
+        orderBy: { registeredAt: 'desc' }
+      })
+    ]);
+
+    return {
+      alerts,
+      pendingDevices,
+      pendingCount: pendingDevices.length
+    };
+  }
+
   async recordOfflinePayment(dto: any) {
     const tenant = await this.prisma.tenant.findFirst({
       where: {

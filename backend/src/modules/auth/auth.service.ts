@@ -276,7 +276,19 @@ export class AuthService {
     }
   }
 
-  async tenantLogin(emailOrIdentifier: string, passwordOrRole?: string, explicitRole?: string) {
+  async tenantLogin(
+    emailOrIdentifier: string,
+    passwordOrRole?: string,
+    explicitRole?: string,
+    deviceMeta?: {
+      deviceFingerprint?: string;
+      deviceName?: string;
+      operatingSystem?: string;
+      appClient?: string;
+      appVersion?: string;
+      ipAddress?: string;
+    }
+  ) {
     const rawId = (emailOrIdentifier || '').trim().toLowerCase();
     const pwd = explicitRole !== undefined ? passwordOrRole : passwordOrRole;
     if (!rawId || !pwd || !String(pwd).trim()) {
@@ -468,6 +480,15 @@ export class AuthService {
       );
     }
 
+    // Hardware Binding & Copy-Protection Enforcement for Windows Desktop (.EXE)
+    let boundDevice: { id: string; deviceFingerprint: string; status: string; deviceName: string } | null = null;
+    if (
+      deviceMeta?.deviceFingerprint &&
+      (deviceMeta.appClient === 'ELECTRON_DESKTOP' || process.env.PHARMA_ENFORCE_DEVICE_LOCK === 'true')
+    ) {
+      boundDevice = await this.verifyAndBindDesktopDevice(user, deviceMeta);
+    }
+
     const token = jwt.sign(
       {
         userId: user.id,
@@ -507,7 +528,327 @@ export class AuthService {
         businessName: user.tenant.businessName,
         businessType: user.tenant.businessType,
         profile: user.tenant.pharmacyProfile || user.tenant.distributorProfile || user.tenant.hospitalProfile
+      },
+      device: boundDevice
+    };
+  }
+
+  private async verifyAndBindDesktopDevice(
+    user: any,
+    deviceMeta: {
+      deviceFingerprint?: string;
+      deviceName?: string;
+      operatingSystem?: string;
+      appClient?: string;
+      appVersion?: string;
+      ipAddress?: string;
+    }
+  ) {
+    const fp = String(deviceMeta.deviceFingerprint || '').trim();
+    const dName = (deviceMeta.deviceName || 'Windows Billing PC').slice(0, 140);
+    const dOs = (deviceMeta.operatingSystem || 'Windows').slice(0, 95);
+    const dVer = (deviceMeta.appVersion ? `Desktop EXE v${deviceMeta.appVersion}` : 'Desktop EXE').slice(0, 95);
+    const dIp = (deviceMeta.ipAddress || '').slice(0, 44);
+
+    const existing = await this.prisma.device.findFirst({
+      where: { tenantId: user.tenantId, deviceFingerprint: fp }
+    });
+
+    const recordSecurityAudit = async (action: string, reason: string) => {
+      try {
+        await this.prisma.auditLog.create({
+          data: {
+            tenantId: user.tenantId,
+            actorEmail: user.email,
+            actorType: 'SYSTEM',
+            action,
+            module: 'DEVICE_SECURITY',
+            ipAddress: dIp || null,
+            details: {
+              deviceFingerprint: fp,
+              deviceName: dName,
+              operatingSystem: dOs,
+              appVersion: deviceMeta.appVersion || '1.0.0',
+              storeName: user.tenant?.businessName,
+              tenantCode: user.tenant?.tenantCode,
+              reason
+            }
+          }
+        });
+      } catch {}
+    };
+
+    if (existing) {
+      await this.prisma.device.update({
+        where: { id: existing.id },
+        data: {
+          lastActiveAt: new Date(),
+          ipAddress: dIp || existing.ipAddress,
+          operatingSystem: dOs || existing.operatingSystem,
+          browser: dVer
+        }
+      });
+
+      if (existing.status === 'KILL_SWITCH') {
+        await recordSecurityAudit('UNAUTHORIZED_SHARE_ATTEMPT', 'Login attempted on remotely killed desktop EXE');
+        throw new ForbiddenException({
+          statusCode: 403,
+          error: 'DEVICE_KILL_SWITCH',
+          deviceFingerprint: fp,
+          deviceName: dName,
+          message: `DEVICE_KILL_SWITCH: This desktop application (${fp}) has been remotely shut down by Super Admin.`
+        });
       }
+      if (existing.status === 'BLOCKED') {
+        await recordSecurityAudit('UNAUTHORIZED_SHARE_ATTEMPT', 'Login attempted on Super Admin locked terminal');
+        throw new ForbiddenException({
+          statusCode: 403,
+          error: 'DEVICE_BLOCKED',
+          deviceFingerprint: fp,
+          deviceName: dName,
+          message: `DEVICE_BLOCKED: Terminal ${dName} (${fp}) is locked by Super Admin. Contact support to unlock.`
+        });
+      }
+      if (existing.status === 'REVOKED') {
+        await recordSecurityAudit('UNAUTHORIZED_SHARE_ATTEMPT', 'Login attempted on revoked / shared device');
+        throw new ForbiddenException({
+          statusCode: 403,
+          error: 'DEVICE_REVOKED',
+          deviceFingerprint: fp,
+          deviceName: dName,
+          message: `DEVICE_REVOKED: PC ${dName} (${fp}) is revoked. Software sharing is strictly disabled by Super Admin.`
+        });
+      }
+      if (existing.status === 'PENDING_APPROVAL') {
+        await recordSecurityAudit('PENDING_DEVICE_RETRY', 'Unapproved PC retried desktop login');
+        throw new ForbiddenException({
+          statusCode: 403,
+          error: 'DEVICE_PENDING_APPROVAL',
+          deviceFingerprint: fp,
+          deviceName: dName,
+          message: `DEVICE_PENDING_APPROVAL: PC "${dName}" (${fp}) requires Super Admin approval before opening this store.`
+        });
+      }
+
+      return {
+        id: existing.id,
+        deviceFingerprint: existing.deviceFingerprint,
+        status: existing.status,
+        deviceName: existing.deviceName
+      };
+    }
+
+    // New PC Hardware ID attempting activation:
+    // First desktop PC auto-binds cleanly (if 0 authorized desktop devices yet);
+    // Any 2nd+ different PC is queued as PENDING_APPROVAL and raises an UNAUTHORIZED_SHARE_ATTEMPT alert to Super Admin!
+    const authorizedDesktopCount = await this.prisma.device.count({
+      where: {
+        tenantId: user.tenantId,
+        status: 'AUTHORIZED',
+        deviceType: 'DESKTOP'
+      }
+    });
+
+    const latestLicense = await this.prisma.license.findFirst({
+      where: { tenantId: user.tenantId },
+      orderBy: { createdAt: 'desc' }
+    });
+    const maxDevices = Number(latestLicense?.maxDevices || 1);
+    const strictPolicy = (latestLicense?.customEntitlements as any)?.strictDeviceApproval !== false;
+
+    const needsSuperAdminApproval =
+      authorizedDesktopCount >= maxDevices || (strictPolicy && authorizedDesktopCount >= 1);
+
+    if (needsSuperAdminApproval) {
+      await this.prisma.device.create({
+        data: {
+          tenantId: user.tenantId,
+          deviceFingerprint: fp,
+          deviceName: dName,
+          deviceType: 'DESKTOP',
+          operatingSystem: dOs,
+          browser: dVer,
+          ipAddress: dIp || null,
+          status: 'PENDING_APPROVAL'
+        }
+      });
+
+      await recordSecurityAudit(
+        'UNAUTHORIZED_SHARE_ATTEMPT',
+        `Setup/EXE opened on unapproved second PC (${dName}). Queued for Super Admin approval.`
+      );
+
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'DEVICE_PENDING_APPROVAL',
+        deviceFingerprint: fp,
+        deviceName: dName,
+        message: `DEVICE_PENDING_APPROVAL: This license is already bound to an authorized PC. New PC "${dName}" (${fp}) requires Super Admin approval.`
+      });
+    }
+
+    const created = await this.prisma.device.create({
+      data: {
+        tenantId: user.tenantId,
+        deviceFingerprint: fp,
+        deviceName: dName,
+        deviceType: 'DESKTOP',
+        operatingSystem: dOs,
+        browser: dVer,
+        ipAddress: dIp || null,
+        status: 'AUTHORIZED'
+      }
+    });
+
+    await recordSecurityAudit('PRIMARY_DESKTOP_BOUND', `Primary desktop PC (${dName}) authorized and bound.`);
+
+    return {
+      id: created.id,
+      deviceFingerprint: created.deviceFingerprint,
+      status: created.status,
+      deviceName: created.deviceName
+    };
+  }
+
+  async evaluateDesktopSecurityHeartbeat(
+    body: { tenantCode?: string; deviceFingerprint?: string; deviceName?: string; operatingSystem?: string; appVersion?: string },
+    headers: Record<string, string>,
+    req: any
+  ) {
+    let tenantRef = String(body?.tenantCode || headers['x-tenant-id'] || '').trim();
+    const fp = String(body?.deviceFingerprint || headers['x-device-fingerprint'] || '').trim();
+    const authHdr = String(headers['authorization'] || '').trim();
+    if (!tenantRef && authHdr.startsWith('Bearer ')) {
+      try {
+        const decoded: any = jwt.verify(authHdr.slice(7).trim(), getJwtSecret());
+        if (decoded?.tenantId) tenantRef = String(decoded.tenantId);
+      } catch {}
+    }
+
+    if (!tenantRef || !fp) {
+      return {
+        action: 'ALLOW',
+        deviceStatus: 'NONE',
+        tenantStatus: 'ACTIVE',
+        serverTimeUtc: new Date().toISOString()
+      };
+    }
+
+    const tenant = await this.prisma.tenant.findFirst({
+      where: {
+        OR: [
+          { tenantCode: tenantRef },
+          ...(/^[0-9a-f-]{36}$/i.test(tenantRef) ? [{ id: tenantRef }] : [])
+        ]
+      }
+    });
+    if (!tenant) {
+      return {
+        action: 'ALLOW',
+        deviceStatus: 'NONE',
+        tenantStatus: 'UNKNOWN',
+        serverTimeUtc: new Date().toISOString()
+      };
+    }
+
+    const forwarded = String(headers['x-forwarded-for'] || '').split(',')[0].trim();
+    const dIp = forwarded || req?.ip || '';
+    const dVer = body?.appVersion || headers['x-app-version'] || '';
+
+    const dev = await this.prisma.device.findFirst({
+      where: { tenantId: tenant.id, deviceFingerprint: fp }
+    });
+
+    if (dev) {
+      await this.prisma.device
+        .update({
+          where: { id: dev.id },
+          data: {
+            lastActiveAt: new Date(),
+            ipAddress: dIp ? dIp.slice(0, 44) : dev.ipAddress,
+            browser: dVer ? `Desktop EXE v${dVer}`.slice(0, 95) : dev.browser
+          }
+        })
+        .catch(() => {});
+    }
+
+    if (tenant.status === TenantStatus.REVOKED || tenant.status === TenantStatus.TERMINATED) {
+      return {
+        action: 'KILL_EXE',
+        commandId: `TENANT-${tenant.status}-${tenant.id.slice(0, 8)}`,
+        reason: `Your business license was ${tenant.status.toLowerCase()} by Super Admin. Desktop app shutting down.`,
+        tenantStatus: tenant.status,
+        deviceStatus: dev?.status || 'REVOKED',
+        deviceFingerprint: fp,
+        serverTimeUtc: new Date().toISOString()
+      };
+    }
+
+    if (tenant.status === TenantStatus.SUSPENDED) {
+      return {
+        action: 'LOCK_SCREEN',
+        commandId: `TENANT-SUSPENDED-${tenant.id.slice(0, 8)}`,
+        reason: tenant.suspensionReason || 'Your store account has been temporarily locked by Super Admin.',
+        tenantStatus: tenant.status,
+        deviceStatus: dev?.status || 'BLOCKED',
+        deviceFingerprint: fp,
+        serverTimeUtc: new Date().toISOString()
+      };
+    }
+
+    if (dev) {
+      if (dev.status === 'KILL_SWITCH') {
+        return {
+          action: 'KILL_EXE',
+          commandId: `KILL-${dev.id.slice(0, 8)}`,
+          reason: 'This desktop application (.EXE) has been remotely stopped by Super Admin.',
+          tenantStatus: tenant.status,
+          deviceStatus: dev.status,
+          deviceFingerprint: fp,
+          serverTimeUtc: new Date().toISOString()
+        };
+      }
+      if (dev.status === 'BLOCKED') {
+        return {
+          action: 'LOCK_SCREEN',
+          commandId: `LOCK-${dev.id.slice(0, 8)}`,
+          reason: 'This PC terminal has been locked remotely by Super Admin. Contact your administrator to unlock.',
+          tenantStatus: tenant.status,
+          deviceStatus: dev.status,
+          deviceFingerprint: fp,
+          serverTimeUtc: new Date().toISOString()
+        };
+      }
+      if (dev.status === 'REVOKED') {
+        return {
+          action: 'DEVICE_REVOKED',
+          commandId: `REV-${dev.id.slice(0, 8)}`,
+          reason: 'This PC license authorization has been revoked by Super Admin (sharing/transfer blocked).',
+          tenantStatus: tenant.status,
+          deviceStatus: dev.status,
+          deviceFingerprint: fp,
+          serverTimeUtc: new Date().toISOString()
+        };
+      }
+      if (dev.status === 'PENDING_APPROVAL') {
+        return {
+          action: 'PENDING_DEVICE_APPROVAL',
+          commandId: `PEND-${dev.id.slice(0, 8)}`,
+          reason: `PC "${dev.deviceName}" (${fp}) is awaiting Super Admin approval.`,
+          tenantStatus: tenant.status,
+          deviceStatus: dev.status,
+          deviceFingerprint: fp,
+          serverTimeUtc: new Date().toISOString()
+        };
+      }
+    }
+
+    return {
+      action: 'ALLOW',
+      tenantStatus: tenant.status,
+      deviceStatus: dev?.status || 'NONE',
+      deviceFingerprint: fp,
+      serverTimeUtc: new Date().toISOString()
     };
   }
 

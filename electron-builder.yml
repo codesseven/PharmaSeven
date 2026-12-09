@@ -8,6 +8,7 @@ directories:
 files:
   - electron/main.cjs
   - electron/preload.cjs
+  - electron/machine-fingerprint.cjs
   - electron/desktop-proxy-helpers.cjs
   - electron/emergency-offline.cjs
   - electron/backup-crypto.cjs

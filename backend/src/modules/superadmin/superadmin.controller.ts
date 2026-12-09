@@ -192,6 +192,32 @@ export class SuperAdminController {
     return this.saService.deactivateDevice(id);
   }
 
+  @Post('devices/:id/command')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async controlDevice(
+    @Param('id') id: string,
+    @Body() body: { command: 'APPROVE' | 'REPLACE_AND_APPROVE' | 'LOCK_SCREEN' | 'KILL_EXE' | 'UNLOCK' | 'REVOKE'; reason?: string }
+  ) {
+    return this.saService.controlDevice(id, body);
+  }
+
+  @Post('tenants/:id/remote-exe-control')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SuperAdminGuard)
+  async remoteTenantExeControl(
+    @Param('id') id: string,
+    @Body() body: { action: 'KILL_ALL_EXE' | 'LOCK_ALL_EXE' | 'UNLOCK_ALL_EXE'; reason?: string }
+  ) {
+    return this.saService.remoteTenantExeControl(id, body);
+  }
+
+  @Get('security-alerts')
+  @UseGuards(SuperAdminGuard)
+  async getDeviceSecurityAlerts() {
+    return this.saService.getDeviceSecurityAlerts();
+  }
+
   @Get('payments')
   @UseGuards(SuperAdminGuard)
   async getPayments() {
