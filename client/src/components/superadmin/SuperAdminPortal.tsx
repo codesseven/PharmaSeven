@@ -1066,11 +1066,13 @@ export const SuperAdminPortal: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, days })
       });
-      const data = await res.json();
-      if (data.success) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
         setCopyFeedback(data.message || 'Trial updated');
         setTimeout(() => setCopyFeedback(null), 3500);
         await loadAllData();
+      } else {
+        alert(data.message || 'Failed to update client trial/subscription status.');
       }
     } catch (err: any) {
       alert(err.message || 'Failed to update trial');
@@ -1155,25 +1157,39 @@ export const SuperAdminPortal: React.FC = () => {
       const res = await fetchWithAuth(`/api/super-admin/auth/impersonate/${tenantId}`, {
         method: 'POST'
       });
-      const data = await res.json();
-      if (data.success && data.token) {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.token) {
+        const resolvedRole = data.user?.role || 'Owner';
+        const resolvedUser = {
+          ...(data.user || {}),
+          role: resolvedRole,
+          tenantId: data.tenantId,
+          active: true
+        };
         localStorage.setItem('auth_token', data.token);
         localStorage.setItem('tenant_id', data.tenantId);
-        localStorage.setItem('tenant_business_name', data.businessName);
-        localStorage.setItem('tenant_business_type', data.businessType);
-        localStorage.setItem('user_role', data.user.role);
-        localStorage.setItem('user_name', data.user.name);
-        localStorage.setItem('user_email', data.user.email);
-        
+        localStorage.setItem('auth_user', JSON.stringify(resolvedUser));
+        localStorage.setItem('auth_base_role', resolvedRole);
+        localStorage.setItem('active_role', resolvedRole);
+        localStorage.setItem('tenant_business_name', data.businessName || '');
+        localStorage.setItem('tenant_business_type', data.businessType || 'RETAIL_PHARMACY');
+        localStorage.setItem('user_role', resolvedRole);
+        localStorage.setItem('user_name', data.user?.name || '');
+        localStorage.setItem('user_email', data.user?.email || '');
+        localStorage.removeItem('pharmaseven_offline_entitlement');
+        localStorage.removeItem('pharmaseven_offline_token');
+
         let targetRoute = '#/pos';
         if (data.businessType === 'WHOLESALE_DISTRIBUTOR') targetRoute = '#/distributor';
         else if (data.businessType === 'HOSPITAL_PHARMACY') targetRoute = '#/hospital';
         else if (data.businessType === 'SUPER_STOCKIST') targetRoute = '#/stockist';
         else if (data.businessType === 'MANUFACTURING') targetRoute = '#/manufacturing';
         else if (data.businessType === 'SURGICAL_STORE') targetRoute = '#/surgical';
-        window.open(window.location.origin + '/' + targetRoute, '_blank');
+
+        const baseHref = window.location.href.split('#')[0];
+        window.open(`${baseHref}${targetRoute}`, '_blank');
         setCopyFeedback(`Support session launched for ${data.businessName}!`);
-        setTimeout(() => setCopyFeedback(null), 3000);
+        setTimeout(() => setCopyFeedback(null), 3500);
       } else {
         alert(data.message || 'Failed to start support session');
       }
@@ -1219,23 +1235,6 @@ export const SuperAdminPortal: React.FC = () => {
       }
     } catch (err) {
       console.error('Failed to update tenant status:', err);
-    }
-  };
-
-  // Super Admin: Reset Client Password
-  const handleResetPassword = async (tenantId: string) => {
-    if (!confirm('Reset the primary owner password for this pharmacy client?')) return;
-    try {
-      const res = await fetchWithAuth(`/api/super-admin/tenants/${tenantId}/reset-password`, {
-        method: 'POST'
-      });
-      const data = await res.json();
-      if (data.success) {
-        alert(`Password reset successfully!\n\nClient Email: ${data.email}\nTemporary Password: ${data.temporaryPassword}`);
-        await loadAllData();
-      }
-    } catch (err) {
-      console.error('Failed to reset password:', err);
     }
   };
 
@@ -1969,22 +1968,36 @@ export const SuperAdminPortal: React.FC = () => {
     }
   };
 
-  // Reset Pharmacy Password Override
-  const handleResetPharmacyPassword = async (tenantId: string) => {
-    const newPass = prompt('Enter temporary password for this pharmacy owner:', 'Welcome@Pharma2026');
-    if (!newPass) return;
+  // Submit In-App Reset Client Password Modal (works identically in Web & Electron EXE without window.prompt)
+  const handleSubmitResetPassModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetPassModal?.client) return;
+    const pwd = resetPassModal.newPassword.trim();
+    if (pwd.length < 6) {
+      alert('Temporary password must be at least 6 characters.');
+      return;
+    }
+    setResetPassModal((prev) => (prev ? { ...prev, saving: true } : null));
     try {
-      const res = await fetchWithAuth(`/api/super-admin/pharmacies/${tenantId}/reset-password`, {
+      const targetId = resetPassModal.client.id || resetPassModal.client.tenantCode;
+      const res = await fetchWithAuth(`/api/super-admin/tenants/${targetId}/reset-password`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ newPassword: newPass })
+        body: JSON.stringify({ newPassword: pwd })
       });
-      if (res.ok) {
-        alert('Password reset override successful. Temporary password set.');
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setResetPassModal(null);
+        setCopyFeedback(`Password updated for ${data.email || resetPassModal.client.primaryEmail || resetPassModal.client.businessName}`);
+        setTimeout(() => setCopyFeedback(null), 4500);
         await loadAllData();
+      } else {
+        alert(data.message || 'Failed to reset client password.');
+        setResetPassModal((prev) => (prev ? { ...prev, saving: false } : null));
       }
-    } catch (err) {
-      console.error('Failed to reset pharmacy password:', err);
+    } catch (err: any) {
+      alert(err?.message || 'Network error resetting password.');
+      setResetPassModal((prev) => (prev ? { ...prev, saving: false } : null));
     }
   };
 
@@ -2421,7 +2434,48 @@ export const SuperAdminPortal: React.FC = () => {
 
   // Multi-Device Client Directory View State & Helpers
   const [clientViewMode, setClientViewMode] = useState<'auto' | 'cards' | 'table'>('auto');
-  const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null);
+  const [openActionMenu, setOpenActionMenu] = useState<{
+    client: any;
+    top: number;
+    right: number;
+    openUp: boolean;
+  } | null>(null);
+  const [resetPassModal, setResetPassModal] = useState<{
+    client: any;
+    newPassword: string;
+    saving: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!openActionMenu) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenActionMenu(null);
+    };
+    const onResizeOrScroll = () => setOpenActionMenu(null);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onResizeOrScroll);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onResizeOrScroll);
+    };
+  }, [openActionMenu]);
+
+  const toggleClientActionMenu = (client: any, evt: React.MouseEvent<HTMLButtonElement>) => {
+    evt.stopPropagation();
+    if (openActionMenu?.client?.id === client.id) {
+      setOpenActionMenu(null);
+      return;
+    }
+    const rect = evt.currentTarget.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < 360 && rect.top > spaceBelow;
+    setOpenActionMenu({
+      client,
+      top: openUp ? rect.top - 6 : rect.bottom + 6,
+      right: Math.max(12, window.innerWidth - rect.right),
+      openUp
+    });
+  };
 
   const getSectorMeta = (businessType?: string) => {
     switch (businessType) {
@@ -2446,128 +2500,154 @@ export const SuperAdminPortal: React.FC = () => {
     }
   };
 
-  const renderClientActionMenu = (client: any, alignUp = false) => {
-    if (openActionMenuId !== client.id) return null;
+  const renderFloatingClientActionMenu = () => {
+    if (!openActionMenu?.client) return null;
+    const { client, top, right, openUp } = openActionMenu;
     return (
-      <div
-        className={`absolute right-0 ${alignUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'} w-52 bg-white rounded-2xl border border-slate-200 shadow-2xl p-1.5 z-40 text-left space-y-0.5`}
-        onMouseLeave={() => setOpenActionMenuId(null)}
-      >
-        <button
-          type="button"
-          onClick={() => {
-            setOpenActionMenuId(null);
-            setSelectedLicenseToExtend(client.license || { id: client.id, licenseId: client.tenantCode, tenantName: client.businessName });
-            setIsExtendModalOpen(true);
+      <>
+        <div
+          className="fixed inset-0 z-[90] bg-transparent"
+          onClick={() => setOpenActionMenu(null)}
+        />
+        <div
+          style={{
+            position: 'fixed',
+            top: openUp ? undefined : `${top}px`,
+            bottom: openUp ? `${Math.max(12, window.innerHeight - top)}px` : undefined,
+            right: `${right}px`
           }}
-          className="w-full px-3 py-2 rounded-xl hover:bg-emerald-50 text-emerald-800 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
+          className="w-60 max-h-[75vh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-2xl p-2 z-[100] text-left space-y-0.5 animate-in fade-in duration-100"
         >
-          <Plus className="w-3.5 h-3.5 text-emerald-600" />
-          <span>Extend License Validity</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setOpenActionMenuId(null);
-            setSelectedTenantForInvoice(client);
-            setIsInvoiceModalOpen(true);
-          }}
-          className="w-full px-3 py-2 rounded-xl hover:bg-amber-50 text-amber-800 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
-        >
-          <FileText className="w-3.5 h-3.5 text-[#FF8A00]" />
-          <span>SaaS Tax Invoice / Bill</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setOpenActionMenuId(null);
-            setSelectedClientForProfile(client);
-          }}
-          className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
-        >
-          <Building2 className="w-3.5 h-3.5 text-teal-700" />
-          <span>View Full Profile</span>
-        </button>
-        <div className="my-1 border-t border-slate-100" />
-        <button
-          type="button"
-          onClick={() => {
-            setOpenActionMenuId(null);
-            handleTrialControl(client.id, 'EXTEND', 7);
-          }}
-          className="w-full px-3 py-2 rounded-xl hover:bg-amber-50 text-amber-800 font-semibold text-[11px] flex items-center gap-2 cursor-pointer"
-        >
-          <Clock className="w-3.5 h-3.5 text-amber-600" />
-          <span>+7 Days Trial Extension</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setOpenActionMenuId(null);
-            handleTrialControl(client.id, 'REVOKE');
-          }}
-          className="w-full px-3 py-2 rounded-xl hover:bg-rose-50 text-rose-700 font-semibold text-[11px] flex items-center gap-2 cursor-pointer"
-        >
-          <XCircle className="w-3.5 h-3.5 text-rose-500" />
-          <span>Revoke Trial Access</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setOpenActionMenuId(null);
-            handleToggleTenant(client.id, client.status || 'ACTIVE');
-          }}
-          className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-semibold text-[11px] flex items-center gap-2 cursor-pointer"
-        >
-          <Lock className="w-3.5 h-3.5 text-slate-500" />
-          <span>{client.status === 'ACTIVE' ? 'Suspend Account' : 'Activate Account'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setOpenActionMenuId(null);
-            handleResetPharmacyPassword(client.id);
-          }}
-          className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-semibold text-[11px] flex items-center gap-2 cursor-pointer"
-        >
-          <Key className="w-3.5 h-3.5 text-slate-500" />
-          <span>Reset Master Password</span>
-        </button>
-        <div className="my-1 border-t border-slate-100" />
-        <button
-          type="button"
-          onClick={() => {
-            setOpenActionMenuId(null);
-            handleTenantRemoteExe(client.id, 'KILL_ALL_EXE', client.businessName);
-          }}
-          className="w-full px-3 py-2 rounded-xl hover:bg-rose-50 text-rose-700 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
-        >
-          <XCircle className="w-3.5 h-3.5 text-rose-600" />
-          <span>⛔ Stop Client .EXE (Remote Kill)</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setOpenActionMenuId(null);
-            handleTenantRemoteExe(client.id, 'LOCK_ALL_EXE', client.businessName);
-          }}
-          className="w-full px-3 py-2 rounded-xl hover:bg-amber-50 text-amber-800 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
-        >
-          <Lock className="w-3.5 h-3.5 text-amber-600" />
-          <span>🔒 Lock Client .EXE Screen</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setOpenActionMenuId(null);
-            handleTenantRemoteExe(client.id, 'UNLOCK_ALL_EXE', client.businessName);
-          }}
-          className="w-full px-3 py-2 rounded-xl hover:bg-emerald-50 text-emerald-800 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
-        >
-          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-          <span>🔓 Unlock &amp; Restore .EXE</span>
-        </button>
-      </div>
+          <div className="px-2.5 py-1.5 mb-1 border-b border-slate-100 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-[11px] font-black text-slate-900 truncate">{client.businessName}</p>
+              <p className="text-[10px] font-mono text-teal-700">{client.tenantCode}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOpenActionMenu(null)}
+              className="p-1 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 cursor-pointer shrink-0"
+              aria-label="Close actions menu"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setOpenActionMenu(null);
+              setSelectedLicenseToExtend(client.license || { id: client.id, licenseId: client.tenantCode, tenantName: client.businessName });
+              setIsExtendModalOpen(true);
+            }}
+            className="w-full px-3 py-2 rounded-xl hover:bg-emerald-50 text-emerald-800 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span>Extend License Validity</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpenActionMenu(null);
+              setSelectedTenantForInvoice(client);
+              setIsInvoiceModalOpen(true);
+            }}
+            className="w-full px-3 py-2 rounded-xl hover:bg-amber-50 text-amber-800 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
+          >
+            <FileText className="w-3.5 h-3.5 text-[#FF8A00] shrink-0" />
+            <span>SaaS Tax Invoice / Bill</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpenActionMenu(null);
+              setSelectedClientForProfile(client);
+            }}
+            className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-800 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
+          >
+            <Building2 className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+            <span>View Full Profile</span>
+          </button>
+          <div className="my-1 border-t border-slate-100" />
+          <button
+            type="button"
+            onClick={() => {
+              setOpenActionMenu(null);
+              void handleTrialControl(client.id, 'EXTEND', 7);
+            }}
+            className="w-full px-3 py-2 rounded-xl hover:bg-amber-50 text-amber-800 font-semibold text-[11px] flex items-center gap-2 cursor-pointer"
+          >
+            <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span>+7 Days Trial Extension</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpenActionMenu(null);
+              void handleTrialControl(client.id, 'REVOKE');
+            }}
+            className="w-full px-3 py-2 rounded-xl hover:bg-rose-50 text-rose-700 font-semibold text-[11px] flex items-center gap-2 cursor-pointer"
+          >
+            <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+            <span>Revoke Trial Access</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpenActionMenu(null);
+              void handleToggleTenant(client.id, client.status || 'ACTIVE');
+            }}
+            className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-semibold text-[11px] flex items-center gap-2 cursor-pointer"
+          >
+            <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+            <span>{client.status === 'ACTIVE' ? 'Suspend Account' : 'Activate Account'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpenActionMenu(null);
+              setResetPassModal({ client, newPassword: 'Pharma@2026', saving: false });
+            }}
+            className="w-full px-3 py-2 rounded-xl hover:bg-slate-100 text-slate-700 font-semibold text-[11px] flex items-center gap-2 cursor-pointer"
+          >
+            <Key className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+            <span>Reset Master Password</span>
+          </button>
+          <div className="my-1 border-t border-slate-100" />
+          <button
+            type="button"
+            onClick={() => {
+              setOpenActionMenu(null);
+              void handleTenantRemoteExe(client.id, 'KILL_ALL_EXE', client.businessName);
+            }}
+            className="w-full px-3 py-2 rounded-xl hover:bg-rose-50 text-rose-700 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
+          >
+            <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+            <span>⛔ Stop Client .EXE (Remote Kill)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpenActionMenu(null);
+              void handleTenantRemoteExe(client.id, 'LOCK_ALL_EXE', client.businessName);
+            }}
+            className="w-full px-3 py-2 rounded-xl hover:bg-amber-50 text-amber-800 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
+          >
+            <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+            <span>🔒 Lock Client .EXE Screen</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpenActionMenu(null);
+              void handleTenantRemoteExe(client.id, 'UNLOCK_ALL_EXE', client.businessName);
+            }}
+            className="w-full px-3 py-2 rounded-xl hover:bg-emerald-50 text-emerald-800 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span>🔓 Unlock &amp; Restore .EXE</span>
+          </button>
+        </div>
+      </>
     );
   };
 
@@ -2904,14 +2984,17 @@ export const SuperAdminPortal: React.FC = () => {
                       />
                       <button
                         type="button"
-                        onClick={() => setOpenActionMenuId(openActionMenuId === client.id ? null : client.id)}
-                        className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 cursor-pointer"
+                        onClick={(e) => toggleClientActionMenu(client, e)}
+                        className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
+                          openActionMenu?.client?.id === client.id
+                            ? 'bg-[#003F46] text-white border-[#003F46]'
+                            : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                        }`}
                         title="More Admin Actions"
                       >
                         <MoreVertical className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                    {renderClientActionMenu(client, true)}
                   </div>
                 </div>
               );
@@ -2939,13 +3022,12 @@ export const SuperAdminPortal: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filtered.map((client: any, rowIdx: number) => {
+                filtered.map((client: any) => {
                   const daysLeft = client.daysLeft !== undefined ? client.daysLeft : 365;
                   const isExpired = client.isExpired || daysLeft <= 0;
                   const sector = getSectorMeta(client.businessType);
                   const devUsed = client.activeDevicesCount || 0;
                   const devMax = client.license?.maxDevices || 2;
-                  const nearBottom = rowIdx >= filtered.length - 2 && filtered.length > 2;
 
                   return (
                     <tr key={client.id} className="hover:bg-teal-50/25 transition-colors">
@@ -3087,9 +3169,9 @@ export const SuperAdminPortal: React.FC = () => {
                           />
                           <button
                             type="button"
-                            onClick={() => setOpenActionMenuId(openActionMenuId === client.id ? null : client.id)}
+                            onClick={(e) => toggleClientActionMenu(client, e)}
                             className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
-                              openActionMenuId === client.id
+                              openActionMenu?.client?.id === client.id
                                 ? 'bg-[#003F46] text-white border-[#003F46]'
                                 : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
                             }`}
@@ -3097,7 +3179,6 @@ export const SuperAdminPortal: React.FC = () => {
                           >
                             <MoreVertical className="w-3.5 h-3.5" />
                           </button>
-                          {renderClientActionMenu(client, nearBottom)}
                         </div>
                       </td>
                     </tr>
@@ -9097,6 +9178,67 @@ export const SuperAdminPortal: React.FC = () => {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Viewport-Anchored Floating Pro Actions Menu (never clipped by overflow-x-auto tables) */}
+      {renderFloatingClientActionMenu()}
+
+      {/* In-App Reset Client Master Password Modal (Web + Electron safe) */}
+      {resetPassModal && (
+        <div className="fixed inset-0 z-[110] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 font-sans">
+          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in duration-150">
+            <div className="bg-[#003F46] px-6 py-4 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2 font-black text-sm">
+                <Key className="w-4 h-4 text-[#16B8B0]" />
+                <span>Reset Client Master Password</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResetPassModal(null)}
+                className="p-1 rounded-lg hover:bg-white/10 text-teal-200 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSubmitResetPassModal} className="p-6 space-y-4 text-xs">
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-0.5">
+                <p className="font-bold text-slate-900 text-sm">{resetPassModal.client.businessName}</p>
+                <p className="font-mono text-slate-500 text-[11px]">
+                  {resetPassModal.client.primaryEmail || resetPassModal.client.tenantCode}
+                </p>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1.5">New Temporary Password</label>
+                <input
+                  type="text"
+                  required
+                  minLength={6}
+                  value={resetPassModal.newPassword}
+                  onChange={(e) =>
+                    setResetPassModal((prev) => (prev ? { ...prev, newPassword: e.target.value } : null))
+                  }
+                  className="w-full px-3 py-2.5 border border-slate-300 rounded-xl font-mono font-bold text-slate-900 focus:border-[#008F91] focus:outline-hidden"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setResetPassModal(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={resetPassModal.saving}
+                  className="px-5 py-2 rounded-xl bg-[#008F91] hover:bg-[#007476] text-white font-bold shadow-md disabled:opacity-50 cursor-pointer"
+                >
+                  {resetPassModal.saving ? 'Resetting...' : 'Update Password'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -935,10 +935,16 @@ export class SuperAdminService {
     const tempPassword = newPassword || 'Pharma@2026';
     const hash = await bcrypt.hash(tempPassword, 10);
 
-    await this.prisma.user.updateMany({
+    const upd = await this.prisma.user.updateMany({
       where: { tenantId: tenant.id, roleName: 'Owner' },
       data: { passwordHash: hash }
     });
+    if (upd.count === 0 && tenant.users[0]) {
+      await this.prisma.user.update({
+        where: { id: tenant.users[0].id },
+        data: { passwordHash: hash }
+      });
+    }
 
     return {
       success: true,
@@ -1108,15 +1114,63 @@ export class SuperAdminService {
 
   async extendLicense(id: string, additionalDays: number, reason?: string) {
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-    const license = isUuid
+    let license = isUuid
       ? await this.prisma.license.findUnique({ where: { id } })
       : await this.prisma.license.findFirst({ where: { licenseId: id } });
 
-    if (!license) throw new NotFoundException('License not found');
+    // Also resolve cleanly when caller passes a tenant UUID or tenantCode (e.g. client with no active license yet)
+    if (!license) {
+      const tenant = await this.prisma.tenant.findFirst({
+        where: isUuid ? { OR: [{ id }, { tenantCode: id }] } : { tenantCode: id },
+        include: { licenses: { orderBy: [{ expiryDate: 'desc' }, { createdAt: 'desc' }], take: 1 } }
+      });
+      if (!tenant) throw new NotFoundException('License or client tenant not found');
+      if (tenant.licenses[0]) {
+        license = tenant.licenses[0];
+      } else {
+        const plan =
+          (await this.prisma.subscriptionPlan.findFirst({ where: { targetBusinessType: tenant.businessType } })) ||
+          (await this.prisma.subscriptionPlan.findFirst());
+        if (!plan) throw new NotFoundException('No subscription plan available to issue license');
+        const days = Math.max(1, Number(additionalDays) || 30);
+        const now = new Date();
+        const expiry = new Date(now.getTime() + days * 86400000);
+        const rawKey = `PH7-${tenant.businessType.slice(0, 4)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+        const created = await this.prisma.license.create({
+          data: {
+            licenseId: `LIC-${Date.now().toString().slice(-6)}`,
+            licenseKey: rawKey,
+            keySignature: signLicenseKeySignature(rawKey),
+            tenantId: tenant.id,
+            planId: plan.id,
+            businessType: tenant.businessType,
+            status: 'ACTIVE',
+            activationDate: now,
+            expiryDate: expiry,
+            graceEndDate: expiry,
+            gracePeriodDays: 0,
+            maxBranches: plan.maxBranches || 1,
+            maxDevices: plan.maxDevices || 2,
+            maxUsers: plan.maxUsers || 5
+          }
+        });
+        await this.prisma.tenant.update({
+          where: { id: tenant.id },
+          data: { status: TenantStatus.ACTIVE }
+        });
+        await this.syncTenantSubscriptionRealtime(tenant.id);
+        return {
+          success: true,
+          message: `New active license provisioned & extended by ${days} days (Expiry: ${expiry.toISOString().slice(0, 10)})`,
+          license: created
+        };
+      }
+    }
 
+    const days = Math.max(1, Number(additionalDays) || 30);
     const curExpiry = new Date(license.expiryDate);
     const baseDate = curExpiry.getTime() > Date.now() ? curExpiry : new Date();
-    const newExpiry = new Date(baseDate.getTime() + (additionalDays || 30) * 24 * 60 * 60 * 1000);
+    const newExpiry = new Date(baseDate.getTime() + days * 24 * 60 * 60 * 1000);
     const newGrace = newExpiry;
 
     const updated = await this.prisma.license.update({
@@ -1133,11 +1187,26 @@ export class SuperAdminService {
       where: { id: license.tenantId },
       data: { status: TenantStatus.ACTIVE }
     });
+    await this.prisma.auditLog.create({
+      data: {
+        tenantId: license.tenantId,
+        actorEmail: 'admin@codesseven.com',
+        actorType: 'ROOT_SUPER_ADMIN',
+        action: 'LICENSE_EXTENDED',
+        module: 'LICENSING',
+        details: {
+          licenseKey: license.licenseKey,
+          additionalDays: days,
+          newExpiry: newExpiry.toISOString(),
+          reason: reason || 'Extended by Super Admin'
+        }
+      }
+    }).catch(() => {});
     await this.syncTenantSubscriptionRealtime(license.tenantId);
 
     return {
       success: true,
-      message: `License extended by ${additionalDays} days (New expiry: ${newExpiry.toISOString().slice(0, 10)})`,
+      message: `License extended by ${days} days (New expiry: ${newExpiry.toISOString().slice(0, 10)})`,
       license: updated
     };
   }
@@ -2784,9 +2853,10 @@ export class SuperAdminService {
     days?: number;
     notes?: string;
   }) {
-    const tenant = await this.prisma.tenant.findUnique({
-      where: { id },
-      include: { licenses: { orderBy: { createdAt: 'desc' }, take: 1 } }
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    const tenant = await this.prisma.tenant.findFirst({
+      where: isUuid ? { OR: [{ id }, { tenantCode: id }] } : { tenantCode: id },
+      include: { licenses: { orderBy: [{ expiryDate: 'desc' }, { createdAt: 'desc' }], take: 1 } }
     });
     if (!tenant) throw new NotFoundException(`Tenant ${id} not found`);
 
@@ -2796,36 +2866,65 @@ export class SuperAdminService {
       const extDays = dto.days && dto.days > 0 ? dto.days : 7;
       const baseDate = (lic && lic.expiryDate > new Date()) ? lic.expiryDate : new Date();
       const newExp = new Date(baseDate.getTime() + extDays * 86400000);
-      const newGrace = new Date(newExp.getTime() + 7 * 86400000);
+      const newGrace = newExp;
 
       if (lic) {
         await this.prisma.license.update({
           where: { id: lic.id },
-          data: { expiryDate: newExp, graceEndDate: newGrace, status: 'ACTIVE' }
+          data: { expiryDate: newExp, graceEndDate: newGrace, gracePeriodDays: 0, status: 'ACTIVE' }
         });
+      } else {
+        const plan =
+          (await this.prisma.subscriptionPlan.findFirst({ where: { targetBusinessType: tenant.businessType } })) ||
+          (await this.prisma.subscriptionPlan.findFirst());
+        if (plan) {
+          const rawKey = `PH7-TRIAL-${crypto.randomBytes(2).toString('hex').toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+          await this.prisma.license.create({
+            data: {
+              licenseId: `LIC-TR-${Date.now().toString().slice(-6)}`,
+              licenseKey: rawKey,
+              keySignature: signLicenseKeySignature(rawKey),
+              tenantId: tenant.id,
+              planId: plan.id,
+              businessType: tenant.businessType,
+              status: 'ACTIVE',
+              activationDate: new Date(),
+              expiryDate: newExp,
+              graceEndDate: newGrace,
+              gracePeriodDays: 0,
+              maxBranches: 1,
+              maxDevices: 2,
+              maxUsers: 3
+            }
+          });
+        }
       }
       await this.prisma.tenant.update({
-        where: { id },
+        where: { id: tenant.id },
         data: { status: 'TRIAL' }
       });
-      return { success: true, message: `Extended trial by ${extDays} days. New expiry: ${newExp.toLocaleDateString()}` };
+      await this.syncTenantSubscriptionRealtime(tenant.id);
+      return { success: true, message: `Extended trial by ${extDays} days. New expiry: ${newExp.toLocaleDateString('en-IN')}` };
     }
 
     if (dto.action === 'PAUSE') {
-      await this.prisma.tenant.update({ where: { id }, data: { status: 'SUSPENDED' } });
+      await this.prisma.tenant.update({ where: { id: tenant.id }, data: { status: 'SUSPENDED' } });
       if (lic) await this.prisma.license.update({ where: { id: lic.id }, data: { status: 'SUSPENDED' } });
+      await this.syncTenantSubscriptionRealtime(tenant.id);
       return { success: true, message: 'Client workspace paused.' };
     }
 
     if (dto.action === 'REVOKE') {
-      await this.prisma.tenant.update({ where: { id }, data: { status: 'EXPIRED' } });
+      await this.prisma.tenant.update({ where: { id: tenant.id }, data: { status: 'EXPIRED' } });
       if (lic) await this.prisma.license.update({ where: { id: lic.id }, data: { status: 'EXPIRED' } });
+      await this.syncTenantSubscriptionRealtime(tenant.id);
       return { success: true, message: 'Trial revoked. Client switched to READ-ONLY mode.' };
     }
 
     if (dto.action === 'ACTIVATE') {
-      await this.prisma.tenant.update({ where: { id }, data: { status: 'ACTIVE' } });
+      await this.prisma.tenant.update({ where: { id: tenant.id }, data: { status: 'ACTIVE' } });
       if (lic) await this.prisma.license.update({ where: { id: lic.id }, data: { status: 'ACTIVE' } });
+      await this.syncTenantSubscriptionRealtime(tenant.id);
       return { success: true, message: 'Client workspace activated.' };
     }
 

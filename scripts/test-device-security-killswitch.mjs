@@ -354,9 +354,31 @@ async function run() {
       return true;
     })()`);
     await cdp.waitFor(`document.body.textContent.includes('Live DB Ping:') && document.body.textContent.includes('Strict 1st-PC Admin Approval')`);
+
+    // 8. Verify Pro Actions floating menu in Client Directory is NEVER clipped by overflow-x-auto table
+    await cdp.eval(`(() => {
+      const allBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('All Client Profiles'));
+      if (allBtn) allBtn.click();
+      return Boolean(allBtn);
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('All Client Profiles, Plans & Live Licenses')`);
+    await cdp.eval(`(() => {
+      const moreBtn = document.querySelector('button[title*="More Power Actions"]');
+      if (moreBtn) moreBtn.click();
+      return Boolean(moreBtn);
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Unlock & Restore .EXE')`);
+    const menuBox = await cdp.eval(`(() => {
+      const unlockBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Unlock & Restore .EXE'));
+      if (!unlockBtn) return null;
+      const r = unlockBtn.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, height: r.height, vh: window.innerHeight };
+    })()`);
+    assert.ok(menuBox && menuBox.height > 10 && menuBox.bottom <= menuBox.vh, `Pro Actions floating menu clipped: ${JSON.stringify(menuBox)}`);
+
     const uiErrs = await cdp.eval(`window.__p7Errors || []`);
     assert.deepEqual(uiErrs, [], `Unexpected Super Admin UI errors: ${JSON.stringify(uiErrs)}`);
-    console.log('[PASS] Super Admin Portal Chrome check: Pending Approval Queue, Kill .EXE, Live Infrastructure & Governance Policy verified cleanly');
+    console.log('[PASS] Super Admin Portal Chrome check: Pending Approval Queue, Kill .EXE, Live Infrastructure, Governance & Unclipped Pro Actions verified cleanly');
   } finally {
     try { cdp?.close(); } catch {}
     try { chromeProc?.kill(); } catch {}
