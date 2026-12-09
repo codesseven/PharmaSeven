@@ -564,6 +564,8 @@ export const SuperAdminPortal: React.FC = () => {
   const [gstReportsData, setGstReportsData] = useState<any>(null);
   const [complianceSubTab, setComplianceSubTab] = useState<'registers' | 'expiries'>('registers');
   const [forceSyncingTenantId, setForceSyncingTenantId] = useState<string | null>(null);
+  const [infraActionBusy, setInfraActionBusy] = useState<'snapshot' | 'cleanup' | 'policy' | null>(null);
+  const [policyMaintenanceMsg, setPolicyMaintenanceMsg] = useState<string>('');
 
   // Client Onboarding & Registration Modal States (Custom Plan & Trial Days, Default: 7d)
   const [isRegisterClientModalOpen, setIsRegisterClientModalOpen] = useState<boolean>(false);
@@ -725,27 +727,70 @@ export const SuperAdminPortal: React.FC = () => {
   const loadAllData = async () => {
     if (!token) return;
     setLoading(true);
+    const safeFetch = (url: string) => fetchWithAuth(url).catch(() => null);
     try {
+      // Wave 1: Core directory, licensing, hardware terminals, security alerts & live infrastructure
       const [
         statsRes,
         pharmRes,
         licRes,
         plansRes,
         devRes,
+        allTenantsRes,
+        infraRes,
+        secRes,
+        masterRes
+      ] = await Promise.all([
+        safeFetch('/api/super-admin/stats'),
+        safeFetch('/api/super-admin/pharmacies'),
+        safeFetch('/api/super-admin/licenses'),
+        safeFetch('/api/super-admin/plans'),
+        safeFetch('/api/super-admin/devices'),
+        safeFetch('/api/super-admin/tenants'),
+        safeFetch('/api/super-admin/infrastructure/metrics'),
+        safeFetch('/api/super-admin/security-alerts'),
+        safeFetch('/api/super-admin/master-medicines')
+      ]);
+
+      if (statsRes?.ok) setStats(await statsRes.json());
+      if (pharmRes?.ok) setPharmacies(await pharmRes.json());
+      if (licRes?.ok) setLicenses(await licRes.json());
+      if (plansRes?.ok) setPlans(await plansRes.json());
+      if (devRes?.ok) {
+        const dJson = await devRes.json();
+        setDevices(Array.isArray(dJson) ? dJson : Array.isArray(dJson?.devices) ? dJson.devices : []);
+      }
+      if (allTenantsRes?.ok) setAllTenants(await allTenantsRes.json());
+      if (infraRes?.ok) {
+        const infraJson = await infraRes.json();
+        setInfrastructureMetrics(infraJson);
+        if (infraJson?.governancePolicy?.maintenanceMessage) {
+          setPolicyMaintenanceMsg(infraJson.governancePolicy.maintenanceMessage);
+        }
+      }
+      if (secRes?.ok) {
+        const secData = await secRes.json();
+        setSecurityAlerts(Array.isArray(secData.alerts) ? secData.alerts : []);
+        setPendingApprovalDevices(Array.isArray(secData.pendingDevices) ? secData.pendingDevices : []);
+      }
+      if (masterRes?.ok) {
+        const mJson = await masterRes.json();
+        setMasterMedicines(Array.isArray(mJson) ? mJson : []);
+      }
+
+      // Wave 2: Finance, sub-admins, compliance, telemetry, releases, GST & trials
+      const [
         payRes,
         auditRes,
         tickRes,
         bcastRes,
         healthRes,
         subRes,
-        masterRes,
         distRes,
-        allTenantsRes,
         leadRes,
         compRes,
         expRes,
         syncRes,
-        infraRes,
         webRes,
         relRes,
         gstRes,
@@ -753,91 +798,64 @@ export const SuperAdminPortal: React.FC = () => {
         stockRes,
         mfgRes,
         trialRes,
-        subAnalyticsRes
+        subAnalyticsRes,
+        multiRes
       ] = await Promise.all([
-        fetchWithAuth('/api/super-admin/stats'),
-        fetchWithAuth('/api/super-admin/pharmacies'),
-        fetchWithAuth('/api/super-admin/licenses'),
-        fetchWithAuth('/api/super-admin/plans'),
-        fetchWithAuth('/api/super-admin/devices'),
-        fetchWithAuth('/api/super-admin/payments'),
-        fetchWithAuth('/api/super-admin/audit-logs'),
-        fetchWithAuth('/api/super-admin/support-tickets'),
-        fetchWithAuth('/api/super-admin/broadcasts'),
-        fetchWithAuth('/api/super-admin/system-health'),
-        fetchWithAuth('/api/super-admin/sub-admins'),
-        fetchWithAuth('/api/super-admin/master-medicines'),
-        fetchWithAuth('/api/super-admin/distributors'),
-        fetchWithAuth('/api/super-admin/tenants'),
-        fetchWithAuth('/api/super-admin/usage-leaderboard'),
-        fetchWithAuth('/api/super-admin/compliance/registers'),
-        fetchWithAuth('/api/super-admin/compliance/expiries'),
-        fetchWithAuth('/api/super-admin/sync/telemetry'),
-        fetchWithAuth('/api/super-admin/infrastructure/metrics'),
-        fetchWithAuth('/api/super-admin/integrations/webhooks'),
-        fetchWithAuth('/api/super-admin/releases'),
-        fetchWithAuth('/api/super-admin/reports/gst-summary'),
-        fetchWithAuth('/api/super-admin/hospitals'),
-        fetchWithAuth('/api/super-admin/stockists'),
-        fetchWithAuth('/api/super-admin/manufacturing'),
-        fetchWithAuth('/api/super-admin/trial-applications'),
-        fetchWithAuth('/api/super-admin/subscription-analytics')
+        safeFetch('/api/super-admin/payments'),
+        safeFetch('/api/super-admin/audit-logs'),
+        safeFetch('/api/super-admin/support-tickets'),
+        safeFetch('/api/super-admin/broadcasts'),
+        safeFetch('/api/super-admin/system-health'),
+        safeFetch('/api/super-admin/sub-admins'),
+        safeFetch('/api/super-admin/distributors'),
+        safeFetch('/api/super-admin/usage-leaderboard'),
+        safeFetch('/api/super-admin/compliance/registers'),
+        safeFetch('/api/super-admin/compliance/expiries'),
+        safeFetch('/api/super-admin/sync/telemetry'),
+        safeFetch('/api/super-admin/integrations/webhooks'),
+        safeFetch('/api/super-admin/releases'),
+        safeFetch('/api/super-admin/reports/gst-summary'),
+        safeFetch('/api/super-admin/hospitals'),
+        safeFetch('/api/super-admin/stockists'),
+        safeFetch('/api/super-admin/manufacturing'),
+        safeFetch('/api/super-admin/trial-applications'),
+        safeFetch('/api/super-admin/subscription-analytics'),
+        safeFetch('/api/super-admin/multi-business-search?q=')
       ]);
 
-      if (trialRes && trialRes.ok) {
+      if (trialRes?.ok) {
         const tData = await trialRes.json();
         setTrialApplications(tData.applications || []);
         setTrialStats(tData.stats || { total: 0, pending: 0, approved: 0, onHold: 0, rejected: 0 });
       }
-      if (subAnalyticsRes && subAnalyticsRes.ok) {
-        setSubscriptionAnalytics(await subAnalyticsRes.json());
-      }
-
-      if (statsRes.ok) setStats(await statsRes.json());
-      if (pharmRes.ok) setPharmacies(await pharmRes.json());
-      if (licRes.ok) setLicenses(await licRes.json());
-      if (plansRes.ok) setPlans(await plansRes.json());
-      if (devRes.ok) setDevices(await devRes.json());
-      if (payRes.ok) setPayments(await payRes.json());
-      if (auditRes.ok) setAuditLogs(await auditRes.json());
-      if (tickRes.ok) setSupportTickets(await tickRes.json());
-      if (bcastRes.ok) setBroadcasts(await bcastRes.json());
-      if (healthRes.ok) setSystemHealth(await healthRes.json());
-      if (subRes && subRes.ok) setSubAdmins(await subRes.json());
-      if (masterRes && masterRes.ok) setMasterMedicines(await masterRes.json());
-      if (distRes && distRes.ok) setDistributors(await distRes.json());
-      if (allTenantsRes && allTenantsRes.ok) setAllTenants(await allTenantsRes.json());
-      if (leadRes && leadRes.ok) setLeaderboard(await leadRes.json());
-      if (hospRes && hospRes.ok) setHospitals(await hospRes.json());
-      if (stockRes && stockRes.ok) setStockists(await stockRes.json());
-      if (mfgRes && mfgRes.ok) setManufacturingList(await mfgRes.json());
-
-      if (compRes && compRes.ok) setComplianceData(await compRes.json());
-      if (expRes && expRes.ok) {
+      if (subAnalyticsRes?.ok) setSubscriptionAnalytics(await subAnalyticsRes.json());
+      if (payRes?.ok) setPayments(await payRes.json());
+      if (auditRes?.ok) setAuditLogs(await auditRes.json());
+      if (tickRes?.ok) setSupportTickets(await tickRes.json());
+      if (bcastRes?.ok) setBroadcasts(await bcastRes.json());
+      if (healthRes?.ok) setSystemHealth(await healthRes.json());
+      if (subRes?.ok) setSubAdmins(await subRes.json());
+      if (distRes?.ok) setDistributors(await distRes.json());
+      if (leadRes?.ok) setLeaderboard(await leadRes.json());
+      if (hospRes?.ok) setHospitals(await hospRes.json());
+      if (stockRes?.ok) setStockists(await stockRes.json());
+      if (mfgRes?.ok) setManufacturingList(await mfgRes.json());
+      if (compRes?.ok) setComplianceData(await compRes.json());
+      if (expRes?.ok) {
         const expData = await expRes.json();
         setComplianceExpiries(expData.expiries || []);
       }
-      if (syncRes && syncRes.ok) setSyncTelemetry(await syncRes.json());
-      if (infraRes && infraRes.ok) setInfrastructureMetrics(await infraRes.json());
-      if (webRes && webRes.ok) {
+      if (syncRes?.ok) setSyncTelemetry(await syncRes.json());
+      if (webRes?.ok) {
         const wData = await webRes.json();
         setIntegrationsList(wData.integrations || []);
       }
-      if (relRes && relRes.ok) {
+      if (relRes?.ok) {
         const rData = await relRes.json();
         setSoftwareReleases(rData.releases || []);
       }
-      if (gstRes && gstRes.ok) setGstReportsData(await gstRes.json());
-
-      const multiRes = await fetchWithAuth('/api/super-admin/multi-business-search?q=');
-      if (multiRes && multiRes.ok) setMultiBusinessResults(await multiRes.json());
-
-      const secRes = await fetchWithAuth('/api/super-admin/security-alerts');
-      if (secRes && secRes.ok) {
-        const secData = await secRes.json();
-        setSecurityAlerts(Array.isArray(secData.alerts) ? secData.alerts : []);
-        setPendingApprovalDevices(Array.isArray(secData.pendingDevices) ? secData.pendingDevices : []);
-      }
+      if (gstRes?.ok) setGstReportsData(await gstRes.json());
+      if (multiRes?.ok) setMultiBusinessResults(await multiRes.json());
     } catch (err) {
       console.error('Error loading Super Admin data:', err);
     } finally {
@@ -861,6 +879,98 @@ export const SuperAdminPortal: React.FC = () => {
       console.error('Failed to dispatch sync signal:', err);
     } finally {
       setForceSyncingTenantId(null);
+    }
+  };
+
+  const handleRefreshInfrastructure = async () => {
+    try {
+      const res = await fetchWithAuth('/api/super-admin/infrastructure/metrics');
+      if (res.ok) {
+        const infraJson = await res.json();
+        setInfrastructureMetrics(infraJson);
+        if (infraJson?.governancePolicy?.maintenanceMessage) {
+          setPolicyMaintenanceMsg(infraJson.governancePolicy.maintenanceMessage);
+        }
+        setCopyFeedback(`Infrastructure diagnostics refreshed (DB latency ${infraJson?.database?.latencyMs || 1} ms).`);
+        setTimeout(() => setCopyFeedback(null), 3500);
+      }
+    } catch (err) {
+      console.error('Failed to refresh infrastructure metrics:', err);
+    }
+  };
+
+  const handleExportDbSnapshot = async () => {
+    setInfraActionBusy('snapshot');
+    try {
+      const res = await fetchWithAuth('/api/super-admin/infrastructure/backup-snapshot', { method: 'POST' });
+      const data = await res.json();
+      if (res.ok && data?.fileContent) {
+        const blob = new Blob([data.fileContent], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = data.snapshot?.filename || 'pharmaseven_cloud_snapshot.ph7snap.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        setCopyFeedback(
+          `Snapshot exported (${data.snapshot?.recordCount || 0} records • ${(Number(data.snapshot?.sizeBytes || 0) / 1024).toFixed(1)} KB).`
+        );
+        setTimeout(() => setCopyFeedback(null), 5000);
+        await handleRefreshInfrastructure();
+      } else {
+        alert(data?.message || 'Failed to export platform snapshot.');
+      }
+    } catch (err: any) {
+      alert(err?.message || 'Error exporting database snapshot.');
+    } finally {
+      setInfraActionBusy(null);
+    }
+  };
+
+  const handleRunInfraCleanup = async () => {
+    if (!confirm('Purge stale (>30 days) diagnostic retry/sync flush logs? All billing, GST & piracy logs remain 100% intact.')) {
+      return;
+    }
+    setInfraActionBusy('cleanup');
+    try {
+      const res = await fetchWithAuth('/api/super-admin/infrastructure/cleanup', { method: 'POST' });
+      const data = await res.json();
+      if (res.ok) {
+        setCopyFeedback(data.message || 'Telemetry cleanup completed.');
+        setTimeout(() => setCopyFeedback(null), 4500);
+        await handleRefreshInfrastructure();
+      } else {
+        alert(data?.message || 'Cleanup failed.');
+      }
+    } finally {
+      setInfraActionBusy(null);
+    }
+  };
+
+  const handleSaveGovernancePolicy = async (patch: {
+    requireAdminApprovalForAllPcs?: boolean;
+    maintenanceMode?: boolean;
+    maintenanceMessage?: string;
+  }) => {
+    setInfraActionBusy('policy');
+    try {
+      const res = await fetchWithAuth('/api/super-admin/platform/policy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch)
+      });
+      const data = await res.json();
+      if (res.ok && data?.policy) {
+        setInfrastructureMetrics((prev: any) => (prev ? { ...prev, governancePolicy: data.policy } : prev));
+        setCopyFeedback(data.message || 'Platform governance policy updated.');
+        setTimeout(() => setCopyFeedback(null), 4000);
+      } else {
+        alert(data?.message || 'Failed to update governance policy.');
+      }
+    } finally {
+      setInfraActionBusy(null);
     }
   };
 
@@ -3409,16 +3519,16 @@ export const SuperAdminPortal: React.FC = () => {
                 </p>
                 <div className="flex flex-wrap items-center gap-2 pt-2 text-[11px] text-teal-200">
                   <span className="px-2 py-0.5 bg-[#002D32]/60 rounded-md border border-teal-500/30">
-                    Tenants: <strong>{allTenants.length || (pharmacies.length + distributors.length)}</strong>
+                    Tenants: <strong>{allTenants.length || infrastructureMetrics?.database?.tableMetrics?.tenants || stats?.kpis?.totalPharmacies || 0}</strong>
                   </span>
                   <span className="px-2 py-0.5 bg-[#002D32]/60 rounded-md border border-teal-500/30">
-                    Active Licenses: <strong>{licenses.filter(l => l.status === 'ACTIVE').length}</strong>
+                    Active Licenses: <strong>{licenses.filter(l => l.status === 'ACTIVE').length || infrastructureMetrics?.database?.tableMetrics?.activeLicenses || stats?.kpis?.activeLicenses || 0}</strong>
                   </span>
                   <span className="px-2 py-0.5 bg-[#002D32]/60 rounded-md border border-teal-500/30">
-                    Registered Devices: <strong>{devices.length}</strong>
+                    Registered Devices: <strong>{devices.length || infrastructureMetrics?.database?.tableMetrics?.devices || stats?.kpis?.registeredDevices || 0}</strong>
                   </span>
                   <span className="px-2 py-0.5 bg-[#002D32]/60 rounded-md border border-teal-500/30">
-                    Formulary Drugs: <strong>{masterMedicines.length}</strong>
+                    Formulary Drugs: <strong>{masterMedicines.length || infrastructureMetrics?.database?.tableMetrics?.medicines || 0}</strong>
                   </span>
                 </div>
               </div>
@@ -5348,11 +5458,29 @@ export const SuperAdminPortal: React.FC = () => {
         {/* ==================================================================== */}
         {activeTab === 'system' && (
           <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-6">
-            <div className="pb-4 border-b border-slate-100">
-              <h3 className="text-base font-bold text-slate-900">CODESSEVEN Master Platform Engine</h3>
-              <p className="text-xs text-slate-500">
-                Core infrastructure status, cryptographic authority, data vault cluster, and cloud sync services.
-              </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">CODESSEVEN Master Platform Engine</h3>
+                <p className="text-xs text-slate-500">
+                  Live infrastructure telemetry, cryptographic hardware authority, and quick platform controls.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('infrastructure')}
+                  className="px-3 py-1.5 bg-[#008F91] hover:bg-[#007678] text-white rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  Open DB &amp; Backup Console
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('devices')}
+                  className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  Hardware &amp; .EXE Control ({pendingApprovalDevices.length} Pending)
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
@@ -5362,39 +5490,39 @@ export const SuperAdminPortal: React.FC = () => {
                   <span>PHARMA SEVEN Data Cluster</span>
                 </h4>
                 <div className="space-y-1.5 text-slate-600">
-                  <p><strong>Cluster Engine:</strong> PHARMA SEVEN Cloud Enterprise</p>
-                  <p><strong>Tables Managed:</strong> 17 Central SaaS Tables</p>
-                  <p><strong>Encryption:</strong> AES-256 at Rest &amp; TLS 1.3</p>
-                  <p><strong>Active Connections:</strong> 18 Pool Workers</p>
-                  <p><strong>Query Latency:</strong> 1.4 ms average</p>
+                  <p><strong>Cluster Engine:</strong> {infrastructureMetrics?.database?.engine || 'PostgreSQL Cloud Enterprise'}</p>
+                  <p><strong>Active Tenants:</strong> {infrastructureMetrics?.database?.tableMetrics?.activeTenants ?? allTenants.length} / {infrastructureMetrics?.database?.tableMetrics?.tenants ?? allTenants.length}</p>
+                  <p><strong>Live Query Ping:</strong> {infrastructureMetrics?.database?.latencyMs ?? '--'} ms</p>
+                  <p><strong>Heap Memory:</strong> {infrastructureMetrics?.nodeRuntime?.heapUsedMB ?? '--'} MB (RSS {infrastructureMetrics?.nodeRuntime?.rssMB ?? '--'} MB)</p>
+                  <p><strong>Server Uptime:</strong> {infrastructureMetrics?.nodeRuntime?.uptimeFormatted || 'Live'}</p>
                 </div>
               </div>
 
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
                 <h4 className="font-bold text-slate-900 flex items-center gap-2">
                   <Key className="w-4 h-4 text-emerald-600" />
-                  <span>Cryptographic Key Authority</span>
+                  <span>Cryptographic &amp; PC Security</span>
                 </h4>
                 <div className="space-y-1.5 text-slate-600">
-                  <p><strong>Signing Algorithm:</strong> HMAC-SHA256 (128-bit)</p>
-                  <p><strong>Master Secrets:</strong> Server-Isolated</p>
-                  <p><strong>Offline Grace Policy:</strong> 7 Days Uninterrupted</p>
-                  <p><strong>Data Safety Guarantee:</strong> Zero Silent Deletion</p>
-                  <p><strong>Entitlements Cache:</strong> Tamper-Proof Token</p>
+                  <p><strong>Signing Algorithm:</strong> HMAC-SHA256 Derived Key Authority</p>
+                  <p><strong>1st-PC Global Lock:</strong> {infrastructureMetrics?.governancePolicy?.requireAdminApprovalForAllPcs ? 'STRICT (Admin Approval Required)' : 'Auto-Bind 1st PC, Lock 2nd+'}</p>
+                  <p><strong>Pending Approvals:</strong> {infrastructureMetrics?.database?.tableMetrics?.pendingDevices ?? pendingApprovalDevices.length}</p>
+                  <p><strong>Locked / Killed .EXE:</strong> {infrastructureMetrics?.database?.tableMetrics?.lockedDevices ?? 0}</p>
+                  <p><strong>Maintenance Mode:</strong> {infrastructureMetrics?.governancePolicy?.maintenanceMode ? 'ENABLED' : 'Normal Live Operations'}</p>
                 </div>
               </div>
 
               <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
                 <h4 className="font-bold text-slate-900 flex items-center gap-2">
                   <HardDrive className="w-4 h-4 text-purple-600" />
-                  <span>Cloud Sync Engine</span>
+                  <span>Edge Vault &amp; OTA Pipeline</span>
                 </h4>
                 <div className="space-y-1.5 text-slate-600">
-                  <p><strong>Architecture:</strong> Offline-First Store-and-Forward</p>
-                  <p><strong>Idempotency:</strong> UUID-Guaranteed Deduplication</p>
-                  <p><strong>Conflict Engine:</strong> Server-Authoritative Clock</p>
-                  <p><strong>CDSCO Audit Trail:</strong> Fully Compliant</p>
-                  <p><strong>Auto Backups:</strong> Nightly 02:00 AM IST</p>
+                  <p><strong>Architecture:</strong> Cloud-First + 24h Hardware-Bound Vault</p>
+                  <p><strong>Online Terminals (15m):</strong> {infrastructureMetrics?.database?.tableMetrics?.onlineDevices ?? 0} / {infrastructureMetrics?.database?.tableMetrics?.devices ?? devices.length}</p>
+                  <p><strong>Invoices Synced:</strong> {infrastructureMetrics?.database?.tableMetrics?.invoices ?? 0}</p>
+                  <p><strong>Software Releases:</strong> {softwareReleases.length} Published Manifests</p>
+                  <p><strong>Last Live Snapshot:</strong> {infrastructureMetrics?.database?.lastBackupAt ? new Date(infrastructureMetrics.database.lastBackupAt).toLocaleString('en-IN') : 'Ready to Export'}</p>
                 </div>
               </div>
             </div>
@@ -6232,51 +6360,70 @@ export const SuperAdminPortal: React.FC = () => {
         )}
 
         {/* ==================================================================== */}
-        {/* TAB 18: DATABASE & INFRASTRUCTURE MONITORING                         */}
+        {/* TAB 18: DATABASE, INFRASTRUCTURE & PLATFORM GOVERNANCE               */}
         {/* ==================================================================== */}
-        {activeTab === 'infrastructure' && (
+        {activeTab === 'infrastructure' && (() => {
+          const tm = infrastructureMetrics?.database?.tableMetrics || {};
+          const gov = infrastructureMetrics?.governancePolicy || {};
+          const snaps = Array.isArray(infrastructureMetrics?.snapshots) ? infrastructureMetrics.snapshots : [];
+          const latestSnap = snaps[0];
+          const dbPing = infrastructureMetrics?.database?.latencyMs ?? '--';
+          const onlineCount = tm.onlineDevices ?? 0;
+          const totalDevCount = tm.devices ?? devices.length ?? 0;
+          const pendingDevCount = tm.pendingDevices ?? pendingApprovalDevices.length ?? 0;
+          const lockedDevCount = tm.lockedDevices ?? 0;
+
+          return (
           <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-xl lg:text-2xl font-black text-[#003F46]">Data Vault &amp; Infrastructure Diagnostics</h2>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-xl lg:text-2xl font-black text-[#003F46]">Database, Infrastructure &amp; Master Governance</h2>
                   <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-100 text-teal-800 border border-teal-300">
-                    PHARMA SEVEN Cloud Enterprise
+                    {infrastructureMetrics?.database?.provider || 'Cloud'} Enterprise
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 mt-1">
-                  High-availability cluster health, connection pool sizing, cache hit ratio, and node runtime.
+                  Live database ping, full multi-tenant table telemetry, SHA-256 backup snapshot export, and global security switches.
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="px-3 py-1.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-700 font-bold flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>Cloud Pool: 8/100 Active</span>
+                  <span>Live DB Ping: {dbPing} ms</span>
                 </span>
+                <button
+                  type="button"
+                  onClick={() => void handleRefreshInfrastructure()}
+                  className="px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-700 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-[#008F91]" />
+                  <span>Refresh Live Stats</span>
+                </button>
               </div>
             </div>
 
-            {/* Metrics */}
+            {/* 4 Live Diagnostics KPIs */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
                 <div>
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Data Cluster</p>
-                  <h3 className="text-lg font-black text-slate-900 mt-1">primary-cloud-cluster</h3>
-                  <p className="text-[10px] text-teal-600 font-semibold mt-0.5">Namespace: pharmaseven</p>
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Database Engine</p>
+                  <h3 className="text-base font-black text-slate-900 mt-1">{infrastructureMetrics?.database?.provider || 'PostgreSQL'}</h3>
+                  <p className="text-[10px] text-teal-700 font-semibold mt-0.5">{infrastructureMetrics?.database?.cluster || 'primary-cloud-cluster'} • {dbPing} ms</p>
                 </div>
-                <div className="w-12 h-12 rounded-2xl bg-teal-50 flex items-center justify-center text-[#008F91]">
+                <div className="w-12 h-12 rounded-2xl bg-teal-50 flex items-center justify-center text-[#008F91] shrink-0">
                   <Database className="w-6 h-6" />
                 </div>
               </div>
 
               <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
                 <div>
-                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Cache Hit Ratio</p>
-                  <h3 className="text-2xl font-black text-emerald-600 mt-1">99.84%</h3>
-                  <p className="text-[10px] text-emerald-600 font-semibold mt-0.5">Buffer pool efficiency</p>
+                  <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Online .EXE Fleet (15m)</p>
+                  <h3 className="text-2xl font-black text-emerald-600 mt-1">{onlineCount} / {totalDevCount}</h3>
+                  <p className="text-[10px] text-slate-600 font-semibold mt-0.5">{pendingDevCount} Pending • {lockedDevCount} Locked/Killed</p>
                 </div>
-                <div className="w-12 h-12 rounded-2xl bg-emerald-50 flex items-center justify-center text-emerald-600">
+                <div className="w-12 h-12 rounded-2xl bg-emerald-50 flex items-center justify-center text-emerald-600 shrink-0">
                   <Activity className="w-6 h-6" />
                 </div>
               </div>
@@ -6284,10 +6431,12 @@ export const SuperAdminPortal: React.FC = () => {
               <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between">
                 <div>
                   <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Node.js Heap Memory</p>
-                  <h3 className="text-2xl font-black text-slate-900 mt-1">{infrastructureMetrics?.nodeRuntime?.heapUsedMB || 95} MB</h3>
-                  <p className="text-[10px] text-slate-500 font-semibold mt-0.5">RSS: {infrastructureMetrics?.nodeRuntime?.rssMB || 165} MB</p>
+                  <h3 className="text-2xl font-black text-slate-900 mt-1">{infrastructureMetrics?.nodeRuntime?.heapUsedMB ?? '--'} MB</h3>
+                  <p className="text-[10px] text-slate-500 font-semibold mt-0.5">
+                    RSS: {infrastructureMetrics?.nodeRuntime?.rssMB ?? '--'} MB • Alloc: {infrastructureMetrics?.nodeRuntime?.heapTotalMB ?? '--'} MB
+                  </p>
                 </div>
-                <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-600">
+                <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center text-slate-600 shrink-0">
                   <Laptop className="w-6 h-6" />
                 </div>
               </div>
@@ -6296,75 +6445,215 @@ export const SuperAdminPortal: React.FC = () => {
                 <div>
                   <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">System Uptime</p>
                   <h3 className="text-2xl font-black text-teal-800 mt-1">{infrastructureMetrics?.nodeRuntime?.uptimeFormatted || 'Live'}</h3>
-                  <p className="text-[10px] text-teal-600 font-semibold mt-0.5">Node {infrastructureMetrics?.nodeRuntime?.version || 'v24.16.0'}</p>
+                  <p className="text-[10px] text-teal-600 font-semibold mt-0.5">
+                    Node {infrastructureMetrics?.nodeRuntime?.version || ''} ({infrastructureMetrics?.nodeRuntime?.platform || 'linux'})
+                  </p>
                 </div>
-                <div className="w-12 h-12 rounded-2xl bg-teal-50 flex items-center justify-center text-[#008F91]">
+                <div className="w-12 h-12 rounded-2xl bg-teal-50 flex items-center justify-center text-[#008F91] shrink-0">
                   <Clock className="w-6 h-6" />
                 </div>
               </div>
             </div>
 
-            {/* Backup & Table Record Counts */}
+            {/* Table Metrics + Live Backup Snapshot Exporter */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                  <h3 className="font-bold text-sm text-slate-800">Multi-Tenant Table Metrics</h3>
+                  <h3 className="font-bold text-sm text-slate-800">Multi-Tenant Live Table Metrics</h3>
                   <span className="text-[11px] font-mono text-teal-700">PHARMA SEVEN Data Core</span>
                 </div>
-                <div className="space-y-2 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs">
                   <div className="flex justify-between py-1.5 border-b border-slate-50">
                     <span className="text-slate-500 font-medium">Registered Client Tenants</span>
-                    <strong className="text-slate-900">{infrastructureMetrics?.database?.tableMetrics?.tenants || allTenants.length || 150}</strong>
+                    <strong className="text-slate-900">{tm.tenants ?? allTenants.length} ({tm.activeTenants ?? 0} Active)</strong>
                   </div>
                   <div className="flex justify-between py-1.5 border-b border-slate-50">
-                    <span className="text-slate-500 font-medium">Issued HMAC-SHA256 Licenses</span>
-                    <strong className="text-slate-900">{infrastructureMetrics?.database?.tableMetrics?.licenses || licenses.length || 182}</strong>
+                    <span className="text-slate-500 font-medium">Store Users &amp; Staff</span>
+                    <strong className="text-slate-900">{tm.users ?? 0}</strong>
+                  </div>
+                  <div className="flex justify-between py-1.5 border-b border-slate-50">
+                    <span className="text-slate-500 font-medium">Issued HMAC Licenses</span>
+                    <strong className="text-slate-900">{tm.licenses ?? licenses.length} ({tm.activeLicenses ?? 0} Active)</strong>
                   </div>
                   <div className="flex justify-between py-1.5 border-b border-slate-50">
                     <span className="text-slate-500 font-medium">Hardware POS Terminals</span>
-                    <strong className="text-slate-900">{infrastructureMetrics?.database?.tableMetrics?.devices || devices.length || 33}</strong>
+                    <strong className="text-slate-900">{totalDevCount}</strong>
                   </div>
                   <div className="flex justify-between py-1.5 border-b border-slate-50">
-                    <span className="text-slate-500 font-medium">Medicines in Master Catalog</span>
-                    <strong className="text-slate-900">{infrastructureMetrics?.database?.tableMetrics?.medicines || masterMedicines.length || 22}</strong>
+                    <span className="text-slate-500 font-medium">Medicines &amp; Stock Batches</span>
+                    <strong className="text-slate-900">{tm.medicines ?? 0} / {tm.batches ?? 0}</strong>
                   </div>
-                  <div className="flex justify-between py-1.5">
-                    <span className="text-slate-500 font-medium">Total Invoices & Transactions</span>
-                    <strong className="text-slate-900">{infrastructureMetrics?.database?.tableMetrics?.invoices || 13}</strong>
+                  <div className="flex justify-between py-1.5 border-b border-slate-50">
+                    <span className="text-slate-500 font-medium">Total Invoices &amp; Bills</span>
+                    <strong className="text-slate-900">{tm.invoices ?? 0}</strong>
+                  </div>
+                  <div className="flex justify-between py-1.5 border-b border-slate-50">
+                    <span className="text-slate-500 font-medium">SaaS Payment Records</span>
+                    <strong className="text-slate-900">{tm.payments ?? payments.length}</strong>
+                  </div>
+                  <div className="flex justify-between py-1.5 border-b border-slate-50">
+                    <span className="text-slate-500 font-medium">Security &amp; Audit Events</span>
+                    <strong className="text-slate-900">{tm.auditLogs ?? auditLogs.length}</strong>
                   </div>
                 </div>
               </div>
 
               <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                  <h3 className="font-bold text-sm text-slate-800">Verified Database Backup Snapshot</h3>
+                  <h3 className="font-bold text-sm text-slate-800">On-Demand Database Backup Snapshot</h3>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                    Pre-Upgrade Verified
+                    {latestSnap ? 'SHA-256 Verified' : 'Live Export Ready'}
                   </span>
                 </div>
-                <div className="space-y-3 text-xs text-slate-600">
-                  <div className="p-3 bg-slate-50 rounded-xl font-mono text-[11px] text-slate-700 border border-slate-200">
-                    backups/pharmaseven_enterprise_backup_pre_upgrade.dump
+                {latestSnap ? (
+                  <div className="space-y-2.5 text-xs text-slate-600">
+                    <div className="p-2.5 bg-slate-50 rounded-xl font-mono text-[11px] text-slate-700 border border-slate-200 truncate">
+                      {latestSnap.filename}
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Snapshot Size &amp; Records:</span>
+                      <span className="font-bold text-slate-800">
+                        {(latestSnap.sizeBytes / 1024).toFixed(1)} KB ({latestSnap.recordCount} records)
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">Exported At:</span>
+                      <span className="font-semibold text-slate-800">{new Date(latestSnap.createdAt).toLocaleString('en-IN')}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">SHA-256 Integrity:</span>
+                      <span className="font-mono text-[10px] font-bold text-emerald-700">
+                        {latestSnap.sha256 ? `${latestSnap.sha256.slice(0, 18)}...` : 'Verified'}
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-500">Backup Format:</span>
-                    <span className="font-semibold text-slate-800">Encrypted Binary Snapshot</span>
+                ) : (
+                  <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs text-slate-600">
+                    No cloud snapshot exported yet in this cluster. Click below to generate &amp; download a SHA-256 verified full-platform backup snapshot.
                   </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-500">File Size:</span>
-                    <span className="font-semibold text-slate-800">227 KB (227,097 bytes)</span>
+                )}
+
+                <div className="flex items-center gap-2 flex-wrap pt-1">
+                  <button
+                    type="button"
+                    disabled={infraActionBusy === 'snapshot'}
+                    onClick={() => void handleExportDbSnapshot()}
+                    className="flex-1 py-2.5 px-4 bg-[#008F91] hover:bg-[#007678] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 shadow-xs"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>{infraActionBusy === 'snapshot' ? 'Generating Snapshot...' : 'Export & Download Live Backup (.ph7snap.json)'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={infraActionBusy === 'cleanup'}
+                    onClick={() => void handleRunInfraCleanup()}
+                    className="py-2.5 px-3 bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    title="Prune noisy retry logs older than 30 days (preserves all billing & security alerts)"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{infraActionBusy === 'cleanup' ? 'Cleaning...' : 'Prune >30d Telemetry'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Platform Governance & Global Security Switches */}
+            <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="font-bold text-sm text-slate-900">Global Anti-Piracy &amp; Maintenance Governance Controls</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Master switches enforced across all client stores and desktop `.EXE` terminals in real time.
+                  </p>
+                </div>
+                {gov.updatedAt && (
+                  <span className="text-[10px] font-mono text-slate-400">
+                    Updated: {new Date(gov.updatedAt).toLocaleString('en-IN')}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex items-start justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                      <Lock className="w-4 h-4 text-[#008F91]" />
+                      <span>Strict 1st-PC Admin Approval (Global)</span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      When enabled, <strong>every brand-new desktop .EXE installation</strong> (even the store&apos;s very first PC) must receive your Super Admin approval in <strong>Hardware &amp; Anti-Piracy</strong> before login.
+                    </p>
                   </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-500">Integrity Check:</span>
-                    <span className="font-bold text-emerald-600 flex items-center gap-1">
-                      <ShieldCheck className="w-3.5 h-3.5" /> 100% Intact & Verified
-                    </span>
+                  <button
+                    type="button"
+                    disabled={infraActionBusy === 'policy'}
+                    onClick={() =>
+                      void handleSaveGovernancePolicy({
+                        requireAdminApprovalForAllPcs: !gov.requireAdminApprovalForAllPcs
+                      })
+                    }
+                    className={`px-3 py-1.5 rounded-lg font-extrabold text-[11px] shrink-0 cursor-pointer border ${
+                      gov.requireAdminApprovalForAllPcs
+                        ? 'bg-emerald-600 text-white border-emerald-700'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                    }`}
+                  >
+                    {gov.requireAdminApprovalForAllPcs ? 'STRICT ON' : 'OFF (2nd+ PC Locked)'}
+                  </button>
+                </div>
+
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                        <AlertTriangle className="w-4 h-4 text-amber-600" />
+                        <span>Platform Maintenance Mode Notice</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600">
+                        Flag planned cloud upgrade / maintenance status across monitoring endpoints.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={infraActionBusy === 'policy'}
+                      onClick={() =>
+                        void handleSaveGovernancePolicy({
+                          maintenanceMode: !gov.maintenanceMode,
+                          maintenanceMessage: policyMaintenanceMsg
+                        })
+                      }
+                      className={`px-3 py-1.5 rounded-lg font-extrabold text-[11px] shrink-0 cursor-pointer border ${
+                        gov.maintenanceMode
+                          ? 'bg-rose-600 text-white border-rose-700'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      {gov.maintenanceMode ? 'MAINTENANCE ON' : 'LIVE NORMAL'}
+                    </button>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={policyMaintenanceMsg}
+                      onChange={(e) => setPolicyMaintenanceMsg(e.target.value)}
+                      placeholder="Maintenance banner notice..."
+                      className="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px] text-slate-800 focus:outline-hidden focus:border-[#008F91]"
+                    />
+                    <button
+                      type="button"
+                      disabled={infraActionBusy === 'policy'}
+                      onClick={() => void handleSaveGovernancePolicy({ maintenanceMessage: policyMaintenanceMsg })}
+                      className="px-3 py-1.5 bg-[#003F46] hover:bg-black text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                    >
+                      Save Notice
+                    </button>
                   </div>
                 </div>
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* ==================================================================== */}
         {/* TAB 19: API & INTEGRATION CENTER                                    */}

@@ -401,6 +401,30 @@ export class SuperAdminController {
     return this.saService.getInfrastructureMetrics();
   }
 
+  @Post('infrastructure/backup-snapshot')
+  @UseGuards(SuperAdminGuard)
+  async exportInfrastructureSnapshot() {
+    return this.saService.exportInfrastructureSnapshot();
+  }
+
+  @Post('infrastructure/cleanup')
+  @UseGuards(SuperAdminGuard)
+  async runInfrastructureCleanup() {
+    return this.saService.runInfrastructureCleanup();
+  }
+
+  @Get('platform/policy')
+  @UseGuards(SuperAdminGuard)
+  async getPlatformPolicy() {
+    return this.saService.getPlatformGovernancePolicy();
+  }
+
+  @Post('platform/policy')
+  @UseGuards(SuperAdminGuard)
+  async updatePlatformPolicy(@Body() body: any) {
+    return this.saService.updatePlatformGovernancePolicy(body);
+  }
+
   // 4. API & WEBHOOKS INTEGRATION
   @Get('integrations/webhooks')
   @UseGuards(SuperAdminGuard)

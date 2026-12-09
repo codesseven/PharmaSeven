@@ -330,9 +330,33 @@ async function run() {
     })()`);
     await cdp.waitFor(`document.body.textContent.includes('Online .EXE Remote Control') && document.body.textContent.includes('Anti-Piracy')`);
     await cdp.waitFor(`document.body.textContent.includes('UNAPPROVED-LAPTOP-3') && document.body.textContent.includes('Kill .EXE')`);
+
+    // 7. Verify Infrastructure Diagnostics, Live DB Snapshot Export & Global Governance Policy APIs + UI
+    const snapRes = await (await fetch(`${baseUrl}/api/super-admin/infrastructure/backup-snapshot`, {
+      method: 'POST',
+      headers: saHeaders
+    })).json();
+    assert.equal(snapRes.success, true);
+    assert.ok(snapRes.snapshot?.sha256?.length === 64, 'Expected SHA-256 snapshot digest');
+    assert.ok(snapRes.snapshot?.recordCount >= 1, 'Expected real snapshot record count');
+
+    const polSave = await (await fetch(`${baseUrl}/api/super-admin/platform/policy`, {
+      method: 'POST',
+      headers: saHeaders,
+      body: JSON.stringify({ requireAdminApprovalForAllPcs: true, maintenanceMode: false })
+    })).json();
+    assert.equal(polSave.success, true);
+    assert.equal(polSave.policy?.requireAdminApprovalForAllPcs, true);
+
+    await cdp.eval(`(() => {
+      const infraBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Database & Infrastructure'));
+      if (infraBtn) infraBtn.click();
+      return true;
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Live DB Ping:') && document.body.textContent.includes('Strict 1st-PC Admin Approval')`);
     const uiErrs = await cdp.eval(`window.__p7Errors || []`);
     assert.deepEqual(uiErrs, [], `Unexpected Super Admin UI errors: ${JSON.stringify(uiErrs)}`);
-    console.log('[PASS] Super Admin Portal Chrome check: Pending Approval Queue, Kill .EXE controls & Anti-Piracy Log verified cleanly');
+    console.log('[PASS] Super Admin Portal Chrome check: Pending Approval Queue, Kill .EXE, Live Infrastructure & Governance Policy verified cleanly');
   } finally {
     try { cdp?.close(); } catch {}
     try { chromeProc?.kill(); } catch {}

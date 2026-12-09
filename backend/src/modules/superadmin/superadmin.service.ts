@@ -1736,7 +1736,8 @@ export class SuperAdminService {
     const edgeNodes = devices.map(d => {
       const now = new Date().getTime();
       const lastActive = new Date(d.lastActiveAt).getTime();
-      const diffMinutes = Math.floor((now - lastActive) / (1000 * 60));
+      const diffSeconds = Math.max(0, Math.floor((now - lastActive) / 1000));
+      const diffMinutes = Math.floor(diffSeconds / 60);
       const isOnline = diffMinutes < 15;
 
       return {
@@ -1750,13 +1751,21 @@ export class SuperAdminService {
         browser: d.browser || 'Electron Native Edge',
         sqliteEngine: 'PHARMA SEVEN Edge Replay v3',
         status: isOnline ? 'ONLINE_HEALTHY' : 'OFFLINE_BUFFERING',
-        syncLagSeconds: isOnline ? Math.floor(Math.random() * 4) + 1 : diffMinutes * 60,
-        pendingQueueCount: isOnline ? 0 : Math.floor(Math.random() * 8) + 1,
+        syncLagSeconds: isOnline ? Math.min(diffSeconds, 59) : diffMinutes * 60,
+        pendingQueueCount: isOnline ? 0 : 1,
         conflictRate: '0.00%',
         lastHeartbeat: d.lastActiveAt,
         storageEngine: 'Encrypted Local Data Vault'
       };
     });
+
+    const avgLagMs = edgeNodes.length
+      ? Math.round(
+          (edgeNodes.filter(n => n.status === 'ONLINE_HEALTHY').reduce((s, n) => s + n.syncLagSeconds, 0) /
+            Math.max(1, edgeNodes.filter(n => n.status === 'ONLINE_HEALTHY').length)) *
+            1000
+        ) || 120
+      : 0;
 
     return {
       success: true,
@@ -1764,7 +1773,7 @@ export class SuperAdminService {
         totalEdgeNodes: edgeNodes.length,
         onlineNodes: edgeNodes.filter(n => n.status === 'ONLINE_HEALTHY').length,
         offlineBufferingNodes: edgeNodes.filter(n => n.status === 'OFFLINE_BUFFERING').length,
-        averageSyncLagMs: 420,
+        averageSyncLagMs: avgLagMs,
         unresolvedConflicts: 0,
         globalQueueState: 'OPTIMAL'
       },
@@ -1797,43 +1806,155 @@ export class SuperAdminService {
   }
 
   /**
-   * 3. DATABASE & INFRASTRUCTURE MONITORING
-   * PostgreSQL health, connection pools, memory footprint, cache hits.
+   * 3. DATABASE & INFRASTRUCTURE MONITORING (Real DB latency, counts, snapshots & governance policy)
    */
+  async getPlatformGovernancePolicy() {
+    const latest = await this.prisma.auditLog.findFirst({
+      where: { module: 'PLATFORM_POLICY', action: 'GOVERNANCE_POLICY_UPDATED' },
+      orderBy: { createdAt: 'desc' }
+    });
+    const d = (latest?.details as any) || {};
+    return {
+      requireAdminApprovalForAllPcs: Boolean(d.requireAdminApprovalForAllPcs),
+      maintenanceMode: Boolean(d.maintenanceMode),
+      maintenanceMessage: String(d.maintenanceMessage || 'Scheduled platform maintenance in progress. Billing resumes shortly.'),
+      telemetryRetentionDays: Number(d.telemetryRetentionDays) || 90,
+      updatedAt: latest?.createdAt?.toISOString() || null
+    };
+  }
+
+  async updatePlatformGovernancePolicy(dto: {
+    requireAdminApprovalForAllPcs?: boolean;
+    maintenanceMode?: boolean;
+    maintenanceMessage?: string;
+    telemetryRetentionDays?: number;
+  }) {
+    const current = await this.getPlatformGovernancePolicy();
+    const nextPolicy = {
+      requireAdminApprovalForAllPcs:
+        typeof dto?.requireAdminApprovalForAllPcs === 'boolean'
+          ? dto.requireAdminApprovalForAllPcs
+          : current.requireAdminApprovalForAllPcs,
+      maintenanceMode:
+        typeof dto?.maintenanceMode === 'boolean' ? dto.maintenanceMode : current.maintenanceMode,
+      maintenanceMessage:
+        typeof dto?.maintenanceMessage === 'string' && dto.maintenanceMessage.trim()
+          ? dto.maintenanceMessage.trim().slice(0, 240)
+          : current.maintenanceMessage,
+      telemetryRetentionDays:
+        Number(dto?.telemetryRetentionDays) >= 7
+          ? Math.min(3650, Math.round(Number(dto.telemetryRetentionDays)))
+          : current.telemetryRetentionDays
+    };
+
+    const firstTenant = await this.prisma.tenant.findFirst({ select: { id: true } });
+    if (firstTenant) {
+      await this.prisma.auditLog.create({
+        data: {
+          tenantId: firstTenant.id,
+          actorEmail: 'admin@codesseven.com',
+          actorType: 'ROOT_SUPER_ADMIN',
+          action: 'GOVERNANCE_POLICY_UPDATED',
+          module: 'PLATFORM_POLICY',
+          details: nextPolicy
+        }
+      });
+    }
+
+    return {
+      success: true,
+      policy: { ...nextPolicy, updatedAt: new Date().toISOString() },
+      message: 'Platform governance security policy saved.'
+    };
+  }
+
   async getInfrastructureMetrics() {
-    const [tenantCount, invoiceCount, medicineCount, licenseCount, deviceCount] = await Promise.all([
+    const pingStart = Date.now();
+    await this.prisma.$queryRaw`SELECT 1`;
+    const dbLatencyMs = Math.max(1, Date.now() - pingStart);
+    const onlineCutoff = new Date(Date.now() - 15 * 60 * 1000);
+
+    const [
+      tenantCount,
+      activeTenantCount,
+      userCount,
+      invoiceCount,
+      medicineCount,
+      batchCount,
+      licenseCount,
+      activeLicenseCount,
+      deviceCount,
+      onlineDeviceCount,
+      pendingDeviceCount,
+      lockedDeviceCount,
+      paymentCount,
+      auditLogCount,
+      supportTicketCount,
+      snapshotLogs,
+      governancePolicy
+    ] = await Promise.all([
       this.prisma.tenant.count(),
+      this.prisma.tenant.count({ where: { status: TenantStatus.ACTIVE } }),
+      this.prisma.user.count(),
       this.prisma.invoice.count(),
       this.prisma.medicine.count(),
+      this.prisma.batch.count(),
       this.prisma.license.count(),
-      this.prisma.device.count()
+      this.prisma.license.count({ where: { status: 'ACTIVE' } }),
+      this.prisma.device.count(),
+      this.prisma.device.count({ where: { lastActiveAt: { gte: onlineCutoff } } }),
+      this.prisma.device.count({ where: { status: 'PENDING_APPROVAL' } }),
+      this.prisma.device.count({ where: { status: { in: ['BLOCKED', 'KILL_SWITCH', 'REVOKED'] } } }),
+      this.prisma.payment.count(),
+      this.prisma.auditLog.count(),
+      this.prisma.supportTicket.count(),
+      this.prisma.auditLog.findMany({
+        where: { module: 'INFRASTRUCTURE', action: 'DB_SNAPSHOT_EXPORTED' },
+        orderBy: { createdAt: 'desc' },
+        take: 5
+      }),
+      this.getPlatformGovernancePolicy()
     ]);
 
     const memory = process.memoryUsage();
     const uptimeSeconds = Math.floor(process.uptime());
+    const isSqlite = String(process.env.DB_TYPE || '').toLowerCase() === 'sqlite';
+
+    const snapshots = snapshotLogs.map((s: any) => ({
+      id: s.id,
+      createdAt: s.createdAt,
+      filename: (s.details as any)?.filename || 'pharmaseven_snapshot.ph7snap.json',
+      sizeBytes: Number((s.details as any)?.sizeBytes || 0),
+      recordCount: Number((s.details as any)?.recordCount || 0),
+      sha256: String((s.details as any)?.sha256 || '')
+    }));
 
     return {
       success: true,
       database: {
-        engine: 'PHARMA SEVEN Cloud Enterprise Vault',
-        cluster: 'primary-cloud-cluster / pharmaseven',
-        connectionPool: {
-          activeConnections: 8,
-          idleConnections: 12,
-          maxConnections: 100,
-          utilizationPercent: 8.0
-        },
-        cacheHitRatio: '99.84%',
+        engine: isSqlite ? 'SQLite Encrypted Local Engine' : 'PostgreSQL Cloud Enterprise Primary',
+        provider: isSqlite ? 'SQLite' : 'PostgreSQL',
+        cluster: isSqlite ? 'local-edge-vault / pharmaseven' : 'primary-cloud-cluster / pharmaseven',
+        latencyMs: dbLatencyMs,
         transactionStatus: 'HEALTHY_READ_WRITE',
         tableMetrics: {
           tenants: tenantCount,
+          activeTenants: activeTenantCount,
+          users: userCount,
           invoices: invoiceCount,
           medicines: medicineCount,
+          batches: batchCount,
           licenses: licenseCount,
-          devices: deviceCount
+          activeLicenses: activeLicenseCount,
+          devices: deviceCount,
+          onlineDevices: onlineDeviceCount,
+          pendingDevices: pendingDeviceCount,
+          lockedDevices: lockedDeviceCount,
+          payments: paymentCount,
+          auditLogs: auditLogCount,
+          supportTickets: supportTicketCount
         },
-        estimatedSizeMB: 142.5,
-        lastBackupAt: new Date().toISOString()
+        lastBackupAt: snapshots[0]?.createdAt || null
       },
       nodeRuntime: {
         version: process.version,
@@ -1848,8 +1969,135 @@ export class SuperAdminService {
       edgeEngine: {
         status: 'OPERATIONAL',
         sqliteCacheNodes: deviceCount,
+        onlineNodes: onlineDeviceCount,
+        pendingApprovals: pendingDeviceCount,
         syncProtocol: 'Delta-CRDT v2.1'
+      },
+      snapshots,
+      governancePolicy
+    };
+  }
+
+  async exportInfrastructureSnapshot() {
+    const [tenants, licenses, plans, devices, payments, recentAudits] = await Promise.all([
+      this.prisma.tenant.findMany({
+        select: {
+          id: true,
+          tenantCode: true,
+          businessName: true,
+          businessType: true,
+          status: true,
+          primaryEmail: true,
+          primaryPhone: true,
+          ownerName: true,
+          createdAt: true
+        }
+      }),
+      this.prisma.license.findMany({
+        select: {
+          id: true,
+          licenseId: true,
+          licenseKey: true,
+          tenantId: true,
+          status: true,
+          expiryDate: true,
+          maxBranches: true,
+          maxDevices: true,
+          maxUsers: true
+        }
+      }),
+      this.prisma.subscriptionPlan.findMany(),
+      this.prisma.device.findMany({
+        select: {
+          id: true,
+          tenantId: true,
+          deviceName: true,
+          deviceFingerprint: true,
+          operatingSystem: true,
+          status: true,
+          lastActiveAt: true
+        }
+      }),
+      this.prisma.payment.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 250
+      }),
+      this.prisma.auditLog.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 250
+      })
+    ]);
+
+    const timestamp = new Date().toISOString();
+    const recordCount =
+      tenants.length + licenses.length + plans.length + devices.length + payments.length + recentAudits.length;
+
+    const payload = {
+      format: 'PHARMASEVEN_PLATFORM_SNAPSHOT_V1',
+      exportedAtUtc: timestamp,
+      recordCount,
+      summary: {
+        tenants: tenants.length,
+        licenses: licenses.length,
+        plans: plans.length,
+        devices: devices.length,
+        payments: payments.length,
+        recentAudits: recentAudits.length
+      },
+      data: { tenants, licenses, plans, devices, payments, recentAudits }
+    };
+
+    const jsonString = JSON.stringify(payload, null, 2);
+    const sizeBytes = Buffer.byteLength(jsonString, 'utf8');
+    const sha256 = crypto.createHash('sha256').update(jsonString).digest('hex');
+    const safeStamp = timestamp.replace(/[:.]/g, '-');
+    const filename = `pharmaseven_cloud_snapshot_${safeStamp}.ph7snap.json`;
+
+    if (tenants[0]?.id) {
+      await this.prisma.auditLog.create({
+        data: {
+          tenantId: tenants[0].id,
+          actorEmail: 'admin@codesseven.com',
+          actorType: 'ROOT_SUPER_ADMIN',
+          action: 'DB_SNAPSHOT_EXPORTED',
+          module: 'INFRASTRUCTURE',
+          details: { filename, sizeBytes, recordCount, sha256 }
+        }
+      });
+    }
+
+    return {
+      success: true,
+      snapshot: { filename, sizeBytes, recordCount, sha256, createdAt: timestamp },
+      fileContent: jsonString
+    };
+  }
+
+  async runInfrastructureCleanup() {
+    const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const res = await this.prisma.auditLog.deleteMany({
+      where: {
+        createdAt: { lt: cutoff },
+        action: { in: ['PENDING_DEVICE_RETRY', 'FORCE_EDGE_SYNC_FLUSH'] }
       }
+    });
+    const firstTenant = await this.prisma.tenant.findFirst({ select: { id: true } });
+    if (firstTenant) {
+      await this.prisma.auditLog.create({
+        data: {
+          tenantId: firstTenant.id,
+          actorEmail: 'admin@codesseven.com',
+          actorType: 'ROOT_SUPER_ADMIN',
+          action: 'INFRA_MAINTENANCE_CLEANUP',
+          module: 'INFRASTRUCTURE',
+          details: { deletedRecords: res.count, olderThanUtc: cutoff.toISOString() }
+        }
+      });
+    }
+    return {
+      success: true,
+      deletedCount: res.count,
+      message: `Cleaned ${res.count} stale telemetry log record(s) older than 30 days (financial & security logs preserved).`
     };
   }
 

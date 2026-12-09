@@ -689,10 +689,15 @@ export class AuthService {
       where: { tenantId: user.tenantId },
       orderBy: { createdAt: 'desc' }
     });
+    const platformPolicyAudit = await this.prisma.auditLog.findFirst({
+      where: { module: 'PLATFORM_POLICY', action: 'GOVERNANCE_POLICY_UPDATED' },
+      orderBy: { createdAt: 'desc' }
+    });
+    const globalStrictFirstPc = Boolean((platformPolicyAudit?.details as any)?.requireAdminApprovalForAllPcs);
     const maxDevices = Number(latestLicense?.maxDevices || 1);
     const customEnt = (latestLicense?.customEntitlements as any) || {};
     const strictPolicy = customEnt.strictDeviceApproval !== false;
-    const requireAdminOnFirstPc = customEnt.requireAdminApprovalForAllPcs === true;
+    const requireAdminOnFirstPc = globalStrictFirstPc || customEnt.requireAdminApprovalForAllPcs === true;
 
     const needsSuperAdminApproval =
       requireAdminOnFirstPc || authorizedDesktopCount >= maxDevices || (strictPolicy && authorizedDesktopCount >= 1);
