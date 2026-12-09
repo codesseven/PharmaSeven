@@ -63,6 +63,8 @@ let activeExeDownloadTask = null;
 let lastDownloadedExeMeta = null;
 let activeOtaStageTask = null;
 let lastUpdateCheckAt = 0;
+let triggerBackgroundUpdateCheck = null;
+let startupRetryScheduled = false;
 let activeBillingBusyState = { busy: false, reason: '' };
 let lastUpdateConfirmedPayload = null;
 let lastRollbackNotice = null;
@@ -1296,7 +1298,7 @@ async function fetchLatestCloudRelease(options = {}) {
   const channel = options.channel || getUpdateChannel();
   try {
     const controller = new AbortController();
-    const t = setTimeout(() => controller.abort(), 8000);
+    const t = setTimeout(() => controller.abort(), 22000);
     let res = await fetch(
       `${cloudUrl}/api/updates/windows/latest?currentVersion=${encodeURIComponent(currentEffectiveVer)}&channel=${encodeURIComponent(channel)}&arch=x64`,
       { signal: controller.signal }
@@ -1464,13 +1466,13 @@ async function createMainWindow() {
   vault.tickTimer({ isOnline: conn.reachable, trustedServerTimeUtc: conn.serverTimeUtc });
 
   const notifyUpdateIfFound = async (manual = false) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return null;
     lastUpdateCheckAt = Date.now();
     const rel = await fetchLatestCloudRelease({ manual });
     if (rel.updateAvailable && rel.updateMode === 'OTA_CLOUD_BUNDLE') {
       // Silently download & stage in background — lights up "Restart to Update ->" in top Header once ready!
       void downloadAndStageOtaBundle(rel.webBundleHash, rel).catch(() => {});
-      return;
+      return rel;
     }
     if (rel.updateAvailable && rel.updateMode === 'EXE_INSTALLER') {
       mainWindow.webContents.send('desktop:update-available', rel);
@@ -1481,7 +1483,7 @@ async function createMainWindow() {
           checksumSha256: rel.checksumSha256
         }).catch(() => {});
       }
-      return;
+      return rel;
     }
     if (rel.reachable && !rel.updateAvailable && desktopUpdateState.status !== 'restarting') {
       emitUpdateState({
@@ -1494,7 +1496,9 @@ async function createMainWindow() {
         message: rel.notice
       });
     }
+    return rel;
   };
+  triggerBackgroundUpdateCheck = notifyUpdateIfFound;
 
   timerInterval = setInterval(async () => {
     const c = await checkCloudConnectivity();
@@ -1605,7 +1609,7 @@ async function createMainWindow() {
   }
   mainWindow.on('closed', () => { mainWindow = null; });
 
-  // Automatic background update auto-download to Desktop UI (startup + focus + reconnect + every 3 mins)
+  // Automatic background update auto-download to Desktop UI (startup + 15s cold-start retry + focus + reconnect + every 60s)
   mainWindow.on('focus', () => {
     if (Date.now() - lastUpdateCheckAt > 45000) {
       void notifyUpdateIfFound(false);
@@ -1614,8 +1618,15 @@ async function createMainWindow() {
       void pollCloudSecurityHeartbeat();
     }
   });
-  setTimeout(() => void notifyUpdateIfFound(false), 2500);
-  updateCheckInterval = setInterval(() => void notifyUpdateIfFound(false), 3 * 60 * 1000);
+  setTimeout(() => {
+    void notifyUpdateIfFound(false).then((rel) => {
+      if ((!rel || !rel.reachable) && !startupRetryScheduled) {
+        startupRetryScheduled = true;
+        setTimeout(() => void notifyUpdateIfFound(false), 15000);
+      }
+    });
+  }, 2500);
+  updateCheckInterval = setInterval(() => void notifyUpdateIfFound(false), 60 * 1000);
 
   // Restore saved security context & enforce offline seal on startup + poll every 15s for Kill-Switch / Remote Lock
   const cfgBoot = readConfig();
@@ -1986,11 +1997,10 @@ ipcMain.handle('desktop:get-sync-queue', async (_evt, tenantCode) => {
 });
 
 ipcMain.handle('desktop:check-updates', async () => {
-  const rel = await fetchLatestCloudRelease({ manual: true });
-  if (rel.updateAvailable && rel.updateMode === 'OTA_CLOUD_BUNDLE') {
-    void downloadAndStageOtaBundle(rel.webBundleHash, rel).catch(() => {});
-  }
-  return { ...rel, desktopUpdateState };
+  const rel = triggerBackgroundUpdateCheck
+    ? await triggerBackgroundUpdateCheck(true)
+    : await fetchLatestCloudRelease({ manual: true });
+  return { ...(rel || {}), desktopUpdateState };
 });
 
 ipcMain.handle('desktop:get-update-state', async () => {
@@ -2504,6 +2514,9 @@ ipcMain.handle('desktop:register-security-session', async (evt, { tenantCode, au
       lastSecurityToken: activeSecurityAuthToken
     });
     void pollCloudSecurityHeartbeat();
+    if (typeof triggerBackgroundUpdateCheck === 'function') {
+      setTimeout(() => void triggerBackgroundUpdateCheck(false), 1500);
+    }
   } else {
     activeSecurityTenantCode = '';
     activeSecurityAuthToken = '';

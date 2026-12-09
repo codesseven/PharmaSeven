@@ -21,6 +21,7 @@ export const DesktopRestartUpdateButton: React.FC = () => {
 
   const [updateState, setUpdateState] = useState<DesktopUpdateState>({ status: 'idle', percent: 0 });
   const [clicking, setClicking] = useState(false);
+  const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
     if (!isElectron || !desktopApi) return;
@@ -77,6 +78,33 @@ export const DesktopRestartUpdateButton: React.FC = () => {
       >
         <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
         <span>Restarting...</span>
+      </button>
+    );
+  }
+
+  if (updateState.status === 'error' && typeof desktopApi?.checkUpdates === 'function') {
+    const handleRetryUpdate = async () => {
+      if (retrying) return;
+      setRetrying(true);
+      try {
+        await desktopApi.checkUpdates();
+      } catch {
+        // Ignore transient failure; main process emits updated status
+      } finally {
+        setRetrying(false);
+      }
+    };
+
+    return (
+      <button
+        type="button"
+        onClick={() => void handleRetryUpdate()}
+        disabled={retrying}
+        title={updateState.message || 'Update download paused or failed — click to retry'}
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+      >
+        <RefreshCw className={`w-3.5 h-3.5 text-amber-700 shrink-0 ${retrying ? 'animate-spin' : ''}`} />
+        <span>{retrying ? 'Checking...' : 'Retry Update'}</span>
       </button>
     );
   }
