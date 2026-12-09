@@ -48,7 +48,7 @@ class EmergencyOfflineVault {
       }
     }
 
-    const machineBind = `${getHardwareFingerprint()}|${os.hostname()}|PHARMASEVEN_HARDWARE_VAULT_V2`;
+    const machineBind = `${getHardwareFingerprint()}|PHARMASEVEN_HARDWARE_VAULT_V3`;
     this.encKey = crypto.createHash('sha256').update(`${rawSecretHex}|ENC|${machineBind}`).digest();
     this.hmacKey = crypto.createHash('sha256').update(`${rawSecretHex}|HMAC|${machineBind}`).digest();
   }
@@ -766,16 +766,19 @@ class EmergencyOfflineVault {
       if (dec && dec.hardwareFingerprint && dec.hardwareFingerprint !== getHardwareFingerprint()) {
         return {
           action: 'DEVICE_REVOKED',
-          reason: 'Copied installation vault detected on mismatched PC hardware.',
-          hardwareFingerprint: getHardwareFingerprint()
+          reason: 'This computer is not authorized for this store session. Contact PHARMA SEVEN Super Admin.',
+          deviceFingerprint: getHardwareFingerprint(),
+          deviceName: os.hostname() || 'Windows PC'
         };
       }
       return dec;
     } catch {
       return {
         action: 'DEVICE_REVOKED',
-        reason: 'Hardware vault verification failed (copied folder or tampered seal).',
-        hardwareFingerprint: getHardwareFingerprint()
+        reason: 'Terminal authorization check required. Please re-verify with PHARMA SEVEN Super Admin.',
+        deviceFingerprint: getHardwareFingerprint(),
+        deviceName: os.hostname() || 'Windows PC',
+        needsCloudReverify: true
       };
     }
   }

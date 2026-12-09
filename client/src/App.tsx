@@ -680,7 +680,7 @@ const MainApp: React.FC = () => {
     );
   }
 
-  // Desktop Hardware Lock / Super Admin Remote Kill-Switch & Device Approval Gate
+  // Desktop Terminal Authorization / Super Admin Remote Lock & Kill-Switch Gate (Stealth UI - zero internal matching hints)
   if (
     desktopSecurityGate &&
     desktopSecurityGate.action &&
@@ -690,7 +690,10 @@ const MainApp: React.FC = () => {
   ) {
     const isKill = desktopSecurityGate.action === 'KILL_EXE';
     const isPending = desktopSecurityGate.action === 'PENDING_DEVICE_APPROVAL';
-    const hwId = desktopSecurityGate.deviceFingerprint || 'PH7-HW-DEVICE';
+    const rawToken = String(desktopSecurityGate.deviceFingerprint || desktopSecurityGate.hardwareFingerprint || '');
+    const terminalRefCode =
+      desktopSecurityGate.requestCode ||
+      (rawToken && rawToken !== 'PH7-HW-DEVICE' ? `REQ-${rawToken.slice(-8)}` : 'REQ-PENDING');
     return (
       <div className="min-h-screen bg-[#071A1D] text-white flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-white text-slate-900 rounded-2xl p-7 shadow-2xl border border-slate-200 space-y-4 text-center">
@@ -701,30 +704,43 @@ const MainApp: React.FC = () => {
             isPending ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'
           }`}>
             {isKill
-              ? 'Remote Shutdown Active'
+              ? 'Remote Session Stopped'
               : isPending
-              ? 'Super Admin Device Approval Required'
-              : 'Device Locked / Revoked'}
+              ? 'Super Admin Approval Required'
+              : 'Terminal Access Restricted'}
           </span>
           <h1 className="text-xl font-black text-[#003F46]">
             {isKill
               ? 'Desktop Application Stopping...'
               : isPending
-              ? 'Unregistered PC Detected'
-              : 'Terminal Access Locked by Super Admin'}
+              ? 'New Computer Authorization Required'
+              : 'Access Restricted by Super Admin'}
           </h1>
           <p className="text-xs text-slate-600 leading-relaxed">
             {desktopSecurityGate.reason ||
-              'Software sharing and unauthorized terminals are protected. Only Super Admin approved hardware PCs can access this store.'}
+              'For security, access on this computer must be verified and approved by PHARMA SEVEN Super Admin. Share your Terminal Reference Code below to request access.'}
           </p>
-          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-left space-y-1 text-[11px]">
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-left space-y-1.5 text-[11px]">
             <div className="flex justify-between">
-              <span className="text-slate-500 font-semibold">PC Name:</span>
+              <span className="text-slate-500 font-semibold">Computer Name:</span>
               <strong className="font-mono text-slate-800">{desktopSecurityGate.deviceName || 'Windows PC'}</strong>
             </div>
             <div className="flex justify-between items-center gap-2">
-              <span className="text-slate-500 font-semibold">Hardware ID:</span>
-              <strong className="font-mono text-[#008F91] select-all truncate">{hwId}</strong>
+              <span className="text-slate-500 font-semibold">Terminal Ref Code:</span>
+              <div className="flex items-center gap-1.5">
+                <strong className="font-mono text-[#008F91] select-all">{terminalRefCode}</strong>
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      navigator.clipboard?.writeText(terminalRefCode);
+                    } catch {}
+                  }}
+                  className="px-1.5 py-0.5 text-[10px] font-bold bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded cursor-pointer"
+                >
+                  Copy
+                </button>
+              </div>
             </div>
             {desktopSecurityGate.tenantCode && (
               <div className="flex justify-between">
@@ -754,7 +770,7 @@ const MainApp: React.FC = () => {
                 className="flex-1 py-2.5 bg-[#008F91] hover:bg-[#007476] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${checkingSecurityStatus ? 'animate-spin' : ''}`} />
-                <span>{checkingSecurityStatus ? 'Checking...' : 'Re-Verify Approval'}</span>
+                <span>{checkingSecurityStatus ? 'Checking...' : 'Check Approval Status'}</span>
               </button>
               <button
                 type="button"

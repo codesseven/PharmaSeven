@@ -26,6 +26,7 @@ function buildCloudProxyHeaders(reqHeaders = {}, desktopIdentity = null) {
   }
   if (desktopIdentity && desktopIdentity.fingerprint) {
     forwardHeaders['x-device-fingerprint'] = String(desktopIdentity.fingerprint);
+    if (desktopIdentity.attestation) forwardHeaders['x-device-attestation'] = String(desktopIdentity.attestation);
     if (desktopIdentity.deviceName) forwardHeaders['x-device-name'] = String(desktopIdentity.deviceName);
     if (desktopIdentity.operatingSystem) forwardHeaders['x-device-os'] = String(desktopIdentity.operatingSystem);
     forwardHeaders['x-app-client'] = 'ELECTRON_DESKTOP';

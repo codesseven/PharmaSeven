@@ -20,6 +20,7 @@ export class AuthController {
     const forwarded = String(headers['x-forwarded-for'] || '').split(',')[0].trim();
     const deviceMeta = {
       deviceFingerprint: String(headers['x-device-fingerprint'] || '').trim(),
+      deviceAttestation: String(headers['x-device-attestation'] || '').trim(),
       deviceName: String(headers['x-device-name'] || '').trim(),
       operatingSystem: String(headers['x-device-os'] || '').trim(),
       appClient: String(headers['x-app-client'] || '').trim(),

@@ -157,16 +157,16 @@ export class TenantGuard implements CanActivate {
         });
         if (dev) {
           if (dev.status === 'KILL_SWITCH') {
-            throw new ForbiddenException('DEVICE_KILL_SWITCH: This desktop application has been remotely shut down by Super Admin.');
+            throw new ForbiddenException('DEVICE_KILL_SWITCH: This desktop application session has been stopped by Super Admin.');
           }
           if (dev.status === 'BLOCKED') {
-            throw new ForbiddenException('DEVICE_BLOCKED: This terminal is locked by Super Admin. Contact support.');
+            throw new ForbiddenException('DEVICE_BLOCKED: Access on this terminal has been locked by Super Admin. Contact support.');
           }
           if (dev.status === 'REVOKED') {
-            throw new ForbiddenException('DEVICE_REVOKED: This terminal has been revoked by administration.');
+            throw new ForbiddenException('DEVICE_REVOKED: Access on this terminal has been revoked by Super Admin.');
           }
           if (dev.status === 'PENDING_APPROVAL') {
-            throw new ForbiddenException('DEVICE_PENDING_APPROVAL: This PC is awaiting Super Admin hardware approval.');
+            throw new ForbiddenException('DEVICE_PENDING_APPROVAL: This computer is awaiting Super Admin authorization.');
           }
         }
       }

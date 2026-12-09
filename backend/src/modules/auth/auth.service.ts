@@ -537,6 +537,7 @@ export class AuthService {
     user: any,
     deviceMeta: {
       deviceFingerprint?: string;
+      deviceAttestation?: string;
       deviceName?: string;
       operatingSystem?: string;
       appClient?: string;
@@ -545,10 +546,12 @@ export class AuthService {
     }
   ) {
     const fp = String(deviceMeta.deviceFingerprint || '').trim();
+    const att = String(deviceMeta.deviceAttestation || '').trim();
     const dName = (deviceMeta.deviceName || 'Windows Billing PC').slice(0, 140);
     const dOs = (deviceMeta.operatingSystem || 'Windows').slice(0, 95);
     const dVer = (deviceMeta.appVersion ? `Desktop EXE v${deviceMeta.appVersion}` : 'Desktop EXE').slice(0, 95);
     const dIp = (deviceMeta.ipAddress || '').slice(0, 44);
+    const reqCode = `REQ-${fp.slice(-8)}`;
 
     const existing = await this.prisma.device.findFirst({
       where: { tenantId: user.tenantId, deviceFingerprint: fp }
@@ -566,6 +569,8 @@ export class AuthService {
             ipAddress: dIp || null,
             details: {
               deviceFingerprint: fp,
+              requestCode: reqCode,
+              attestationPrefix: att ? att.slice(0, 12) : undefined,
               deviceName: dName,
               operatingSystem: dOs,
               appVersion: deviceMeta.appVersion || '1.0.0',
@@ -579,6 +584,36 @@ export class AuthService {
     };
 
     if (existing) {
+      // Silent multi-signal attestation continuity check (never exposes matched criteria to client)
+      if (att) {
+        const lastAttAudit = await this.prisma.auditLog.findFirst({
+          where: {
+            tenantId: user.tenantId,
+            module: 'DEVICE_SECURITY',
+            action: 'DEVICE_ATTESTATION_BOUND'
+          },
+          orderBy: { createdAt: 'desc' }
+        });
+        const prevFp = String((lastAttAudit?.details as any)?.deviceFingerprint || '');
+        const prevAtt = String((lastAttAudit?.details as any)?.attestationPrefix || '');
+        if (prevFp === fp && prevAtt && prevAtt !== att.slice(0, 12)) {
+          await recordSecurityAudit(
+            'UNAUTHORIZED_SHARE_ATTEMPT',
+            `Silent attestation mismatch detected on "${dName}" (${reqCode})`
+          );
+          throw new ForbiddenException({
+            statusCode: 403,
+            error: 'DEVICE_PENDING_APPROVAL',
+            requestCode: reqCode,
+            deviceName: dName,
+            message: `Authorization required: Terminal ${reqCode} requires PHARMA SEVEN Super Admin verification.`
+          });
+        }
+        if (!prevAtt || prevFp !== fp) {
+          await recordSecurityAudit('DEVICE_ATTESTATION_BOUND', `Bound silent attestation for ${reqCode}`);
+        }
+      }
+
       await this.prisma.device.update({
         where: { id: existing.id },
         data: {
@@ -594,9 +629,9 @@ export class AuthService {
         throw new ForbiddenException({
           statusCode: 403,
           error: 'DEVICE_KILL_SWITCH',
-          deviceFingerprint: fp,
+          requestCode: reqCode,
           deviceName: dName,
-          message: `DEVICE_KILL_SWITCH: This desktop application (${fp}) has been remotely shut down by Super Admin.`
+          message: 'This desktop application session has been closed by PHARMA SEVEN Super Admin.'
         });
       }
       if (existing.status === 'BLOCKED') {
@@ -604,9 +639,9 @@ export class AuthService {
         throw new ForbiddenException({
           statusCode: 403,
           error: 'DEVICE_BLOCKED',
-          deviceFingerprint: fp,
+          requestCode: reqCode,
           deviceName: dName,
-          message: `DEVICE_BLOCKED: Terminal ${dName} (${fp}) is locked by Super Admin. Contact support to unlock.`
+          message: `Access on this computer (${reqCode}) has been locked by PHARMA SEVEN Super Admin.`
         });
       }
       if (existing.status === 'REVOKED') {
@@ -614,9 +649,9 @@ export class AuthService {
         throw new ForbiddenException({
           statusCode: 403,
           error: 'DEVICE_REVOKED',
-          deviceFingerprint: fp,
+          requestCode: reqCode,
           deviceName: dName,
-          message: `DEVICE_REVOKED: PC ${dName} (${fp}) is revoked. Software sharing is strictly disabled by Super Admin.`
+          message: `Access on this computer (${reqCode}) has been revoked by PHARMA SEVEN Super Admin.`
         });
       }
       if (existing.status === 'PENDING_APPROVAL') {
@@ -624,22 +659,23 @@ export class AuthService {
         throw new ForbiddenException({
           statusCode: 403,
           error: 'DEVICE_PENDING_APPROVAL',
-          deviceFingerprint: fp,
+          requestCode: reqCode,
           deviceName: dName,
-          message: `DEVICE_PENDING_APPROVAL: PC "${dName}" (${fp}) requires Super Admin approval before opening this store.`
+          message: `Authorization required: This computer (${reqCode}) is waiting for PHARMA SEVEN Super Admin approval.`
         });
       }
 
       return {
         id: existing.id,
         deviceFingerprint: existing.deviceFingerprint,
+        requestCode: reqCode,
         status: existing.status,
         deviceName: existing.deviceName
       };
     }
 
-    // New PC Hardware ID attempting activation:
-    // First desktop PC auto-binds cleanly (if 0 authorized desktop devices yet);
+    // New PC attempting activation:
+    // First desktop PC auto-binds cleanly unless requireAdminApprovalForAllPcs is enabled;
     // Any 2nd+ different PC is queued as PENDING_APPROVAL and raises an UNAUTHORIZED_SHARE_ATTEMPT alert to Super Admin!
     const authorizedDesktopCount = await this.prisma.device.count({
       where: {
@@ -654,10 +690,12 @@ export class AuthService {
       orderBy: { createdAt: 'desc' }
     });
     const maxDevices = Number(latestLicense?.maxDevices || 1);
-    const strictPolicy = (latestLicense?.customEntitlements as any)?.strictDeviceApproval !== false;
+    const customEnt = (latestLicense?.customEntitlements as any) || {};
+    const strictPolicy = customEnt.strictDeviceApproval !== false;
+    const requireAdminOnFirstPc = customEnt.requireAdminApprovalForAllPcs === true;
 
     const needsSuperAdminApproval =
-      authorizedDesktopCount >= maxDevices || (strictPolicy && authorizedDesktopCount >= 1);
+      requireAdminOnFirstPc || authorizedDesktopCount >= maxDevices || (strictPolicy && authorizedDesktopCount >= 1);
 
     if (needsSuperAdminApproval) {
       await this.prisma.device.create({
@@ -675,15 +713,15 @@ export class AuthService {
 
       await recordSecurityAudit(
         'UNAUTHORIZED_SHARE_ATTEMPT',
-        `Setup/EXE opened on unapproved second PC (${dName}). Queued for Super Admin approval.`
+        `New/unrecognized PC "${dName}" (${reqCode}) queued for Super Admin approval.`
       );
 
       throw new ForbiddenException({
         statusCode: 403,
         error: 'DEVICE_PENDING_APPROVAL',
-        deviceFingerprint: fp,
+        requestCode: reqCode,
         deviceName: dName,
-        message: `DEVICE_PENDING_APPROVAL: This license is already bound to an authorized PC. New PC "${dName}" (${fp}) requires Super Admin approval.`
+        message: `Authorization required: Share Terminal Reference Code ${reqCode} with PHARMA SEVEN Super Admin to unlock this computer.`
       });
     }
 
@@ -700,11 +738,15 @@ export class AuthService {
       }
     });
 
-    await recordSecurityAudit('PRIMARY_DESKTOP_BOUND', `Primary desktop PC (${dName}) authorized and bound.`);
+    await recordSecurityAudit('PRIMARY_DESKTOP_BOUND', `Primary desktop PC (${dName} / ${reqCode}) authorized and bound.`);
+    if (att) {
+      await recordSecurityAudit('DEVICE_ATTESTATION_BOUND', `Bound silent attestation for ${reqCode}`);
+    }
 
     return {
       id: created.id,
       deviceFingerprint: created.deviceFingerprint,
+      requestCode: reqCode,
       status: created.status,
       deviceName: created.deviceName
     };
@@ -801,7 +843,7 @@ export class AuthService {
         return {
           action: 'KILL_EXE',
           commandId: `KILL-${dev.id.slice(0, 8)}`,
-          reason: 'This desktop application (.EXE) has been remotely stopped by Super Admin.',
+          reason: 'This desktop application session has been stopped by Super Admin.',
           tenantStatus: tenant.status,
           deviceStatus: dev.status,
           deviceFingerprint: fp,
@@ -812,7 +854,7 @@ export class AuthService {
         return {
           action: 'LOCK_SCREEN',
           commandId: `LOCK-${dev.id.slice(0, 8)}`,
-          reason: 'This PC terminal has been locked remotely by Super Admin. Contact your administrator to unlock.',
+          reason: 'Access on this terminal has been locked by Super Admin. Contact your administrator to unlock.',
           tenantStatus: tenant.status,
           deviceStatus: dev.status,
           deviceFingerprint: fp,
@@ -823,7 +865,7 @@ export class AuthService {
         return {
           action: 'DEVICE_REVOKED',
           commandId: `REV-${dev.id.slice(0, 8)}`,
-          reason: 'This PC license authorization has been revoked by Super Admin (sharing/transfer blocked).',
+          reason: 'Access on this computer has been revoked by Super Admin.',
           tenantStatus: tenant.status,
           deviceStatus: dev.status,
           deviceFingerprint: fp,
@@ -834,7 +876,7 @@ export class AuthService {
         return {
           action: 'PENDING_DEVICE_APPROVAL',
           commandId: `PEND-${dev.id.slice(0, 8)}`,
-          reason: `PC "${dev.deviceName}" (${fp}) is awaiting Super Admin approval.`,
+          reason: `Authorization required: Share Ref Code REQ-${fp.slice(-8)} with PHARMA SEVEN Super Admin to unlock this computer.`,
           tenantStatus: tenant.status,
           deviceStatus: dev.status,
           deviceFingerprint: fp,

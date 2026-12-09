@@ -586,6 +586,7 @@ async function pollCloudSecurityHeartbeat() {
       'Content-Type': 'application/json',
       'x-tenant-id': tenantCode,
       'x-device-fingerprint': hw.fingerprint,
+      'x-device-attestation': hw.attestation || '',
       'x-device-name': hw.deviceName,
       'x-device-os': hw.operatingSystem,
       'x-app-client': 'ELECTRON_DESKTOP',
@@ -618,6 +619,7 @@ async function pollCloudSecurityHeartbeat() {
         deviceStatus: data.deviceStatus || 'NONE',
         tenantStatus: data.tenantStatus || 'ACTIVE',
         deviceFingerprint: hw.fingerprint,
+        requestCode: hw.requestCode || `REQ-${String(hw.fingerprint || '').slice(-8)}`,
         deviceName: hw.deviceName,
         tenantCode,
         checkedAt: new Date().toISOString()
@@ -1637,11 +1639,16 @@ async function createMainWindow() {
   if (activeSecurityTenantCode) {
     const sealed = vault.getDesktopSecurityState(activeSecurityTenantCode);
     if (sealed && sealed.action && sealed.action !== 'ALLOW') {
-      currentDesktopSecurityState = sealed;
-      setTimeout(() => emitDesktopSecurityState(sealed), 800);
+      if (sealed.needsCloudReverify) {
+        // Re-verify silently with Cloud first (handles seamless vault upgrades without false locks)
+        setTimeout(() => void pollCloudSecurityHeartbeat(), 150);
+      } else {
+        currentDesktopSecurityState = sealed;
+        setTimeout(() => emitDesktopSecurityState(sealed), 800);
+      }
     }
   }
-  setTimeout(() => void pollCloudSecurityHeartbeat(), 1800);
+  setTimeout(() => void pollCloudSecurityHeartbeat(), 1200);
   securityHeartbeatInterval = setInterval(() => void pollCloudSecurityHeartbeat(), 15000);
 
   // Fast 1.2s hardware scanner plug/unplug watcher
@@ -2522,7 +2529,12 @@ ipcMain.handle('desktop:register-security-session', async (evt, { tenantCode, au
     activeSecurityAuthToken = '';
     saveConfig({ lastSecurityTenantCode: '', lastSecurityToken: '' });
   }
-  return { ok: true, deviceFingerprint: getHardwareFingerprint() };
+  const hw = getHardwareDescriptor();
+  return {
+    ok: true,
+    deviceFingerprint: hw.fingerprint,
+    requestCode: hw.requestCode || `REQ-${String(hw.fingerprint || '').slice(-8)}`
+  };
 });
 
 ipcMain.handle('desktop:check-security-status', async (evt) => {
@@ -2532,9 +2544,13 @@ ipcMain.handle('desktop:check-security-status', async (evt) => {
 
 ipcMain.handle('desktop:get-security-state', async (evt) => {
   assertLocalSender(evt);
+  const hw = getHardwareDescriptor();
   return {
     ...currentDesktopSecurityState,
-    ...getHardwareDescriptor(),
+    deviceFingerprint: hw.fingerprint,
+    requestCode: hw.requestCode || `REQ-${String(hw.fingerprint || '').slice(-8)}`,
+    deviceName: hw.deviceName,
+    operatingSystem: hw.operatingSystem,
     appVersion: APP_VERSION
   };
 });

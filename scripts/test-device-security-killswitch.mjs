@@ -93,9 +93,14 @@ async function runUnitChecks() {
   assert.match(fp1, /^PH7-HW-[0-9A-F]{32}$/);
 
   const desc = getHardwareDescriptor();
+  assert.match(desc.requestCode, /^REQ-[0-9A-F]{8}$/);
+  assert.match(desc.attestation, /^[0-9A-F]{32}$/);
+  assert.equal('cpuModel' in desc, false, 'Must not expose raw CPU hardware details');
+  assert.equal('hasHardwareUuid' in desc, false, 'Must not expose internal UUID presence');
   const headers = buildCloudProxyHeaders({ host: '127.0.0.1:5177', origin: 'http://127.0.0.1:5177' }, { ...desc, appVersion: '1.0.0' });
   assert.equal('origin' in headers, false);
   assert.equal(headers['x-device-fingerprint'], fp1);
+  assert.equal(headers['x-device-attestation'], desc.attestation);
   assert.equal(headers['x-app-client'], 'ELECTRON_DESKTOP');
 
   const vault = new EmergencyOfflineVault();
@@ -190,6 +195,8 @@ async function run() {
     assert.equal(pc2LoginRes.status, 403, 'Copied EXE on second PC must be blocked by hardware lock');
     const pc2Body = await pc2LoginRes.json();
     assert.equal(pc2Body.error, 'DEVICE_PENDING_APPROVAL');
+    assert.equal(String(pc2Body.message || '').includes(pc2Fp), false, 'Client error must not leak full hardware fingerprint');
+    assert.match(String(pc2Body.requestCode || ''), /^REQ-[0-9A-F]{8}$/);
 
     const alertsRes = await (await fetch(`${baseUrl}/api/super-admin/security-alerts`, { headers: saHeaders })).json();
     assert.equal(alertsRes.pendingCount >= 1, true, 'Expected pending PC in Super Admin approval queue');

@@ -542,6 +542,7 @@ export const SuperAdminPortal: React.FC = () => {
   const [securityAlerts, setSecurityAlerts] = useState<any[]>([]);
   const [pendingApprovalDevices, setPendingApprovalDevices] = useState<any[]>([]);
   const [deviceActionBusyId, setDeviceActionBusyId] = useState<string | null>(null);
+  const [deviceSearchQuery, setDeviceSearchQuery] = useState<string>('');
   const [payments, setPayments] = useState<SaaSPayment[]>([]);
   const [subAdmins, setSubAdmins] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
@@ -4438,9 +4439,40 @@ export const SuperAdminPortal: React.FC = () => {
           const authCount = devices.filter((d: any) => d.status === 'AUTHORIZED').length;
           const lockedKilledCount = devices.filter((d: any) => ['BLOCKED', 'KILL_SWITCH', 'REVOKED'].includes(d.status)).length;
           const shareAttemptCount = securityAlerts.filter((a: any) => String(a.action || '').includes('UNAUTHORIZED')).length;
+          const qDev = deviceSearchQuery.trim().toLowerCase();
+          const filteredDevices = !qDev
+            ? devices
+            : devices.filter((d: any) => {
+                const refCode = `req-${String(d.deviceFingerprint || '').slice(-8).toLowerCase()}`;
+                return (
+                  String(d.deviceName || '').toLowerCase().includes(qDev) ||
+                  String(d.tenant?.businessName || d.tenantName || '').toLowerCase().includes(qDev) ||
+                  String(d.tenant?.tenantCode || '').toLowerCase().includes(qDev) ||
+                  String(d.deviceFingerprint || '').toLowerCase().includes(qDev) ||
+                  refCode.includes(qDev)
+                );
+              });
 
           return (
           <div className="space-y-4">
+            {/* Super Admin Authorization Workflow Banner */}
+            <div className="bg-teal-50/80 border border-teal-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="space-y-0.5">
+                <p className="font-black text-[#003F46] text-sm">
+                  How Super Admin Grants Access to a New PC (.EXE):
+                </p>
+                <p className="text-slate-700">
+                  1) Client signs in on a new PC → app locks &amp; displays a short <strong>Terminal Ref Code (REQ-XXXXXXXX)</strong> (internal matching rules stay hidden). 2) Request appears below in <strong>Pending PC Approval Queue</strong>. 3) Click <strong>Approve New PC</strong> or <strong>Swap Old PC</strong> — client unlocks automatically within 15s.
+                </p>
+              </div>
+              <input
+                type="text"
+                value={deviceSearchQuery}
+                onChange={(e) => setDeviceSearchQuery(e.target.value)}
+                placeholder="Search Store, PC, or REQ- Code..."
+                className="px-3 py-2 bg-white border border-teal-300 rounded-xl text-xs font-semibold text-slate-800 w-full sm:w-64 focus:outline-hidden focus:border-[#008F91]"
+              />
+            </div>
             {/* Security KPI Strip */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs">
@@ -4495,8 +4527,14 @@ export const SuperAdminPortal: React.FC = () => {
                           PENDING APPROVAL
                         </span>
                       </div>
-                      <div className="text-[11px] font-mono bg-slate-50 p-2 rounded-lg border border-slate-200 text-slate-700 break-all">
-                        HW ID: {dev.deviceFingerprint} &bull; IP: {dev.ipAddress || 'Unknown'} &bull; {dev.operatingSystem}
+                      <div className="text-[11px] font-mono bg-slate-50 p-2 rounded-lg border border-slate-200 text-slate-700 break-all space-y-1">
+                        <div>
+                          <span className="inline-block px-2 py-0.5 bg-teal-100 text-[#003F46] font-extrabold rounded mr-2">
+                            Ref: REQ-{String(dev.deviceFingerprint || '').slice(-8)}
+                          </span>
+                          <span>IP: {dev.ipAddress || 'Unknown'} &bull; {dev.operatingSystem}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-500">Internal Anchor: {dev.deviceFingerprint}</div>
                       </div>
                       <div className="flex items-center gap-1.5 flex-wrap pt-1">
                         <button
@@ -4555,14 +4593,16 @@ export const SuperAdminPortal: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {devices.map((dev: any) => (
+                    {filteredDevices.map((dev: any) => (
                       <tr key={dev.id} className="hover:bg-slate-50/70 transition-colors">
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-2">
                             <Laptop className="w-4 h-4 text-slate-500" />
                             <span className="font-bold text-slate-900">{dev.deviceName}</span>
                           </div>
-                          <p className="text-[10px] text-slate-400 font-mono mt-0.5">{dev.id}</p>
+                          <p className="text-[10px] font-mono font-bold text-[#008F91] mt-0.5">
+                            Ref: REQ-{String(dev.deviceFingerprint || '').slice(-8)}
+                          </p>
                         </td>
                         <td className="py-3 px-4 font-semibold text-slate-800">
                           {dev.tenant?.businessName || dev.tenantName || 'Main Store'}
