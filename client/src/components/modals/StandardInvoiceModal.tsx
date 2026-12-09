@@ -3,7 +3,7 @@
 // Dynamically branded per client Medical Store Profile (Custom Logo, Store Name, DL, UPI QR)
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { Printer, X, Download, ShieldCheck, QrCode } from 'lucide-react';
+import { Printer, X, ShieldCheck, QrCode } from 'lucide-react';
 import type { Invoice } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { generateUpiQrDataUrl } from '../../utils/upiQr';
@@ -25,6 +25,11 @@ export const StandardInvoiceModal: React.FC<StandardInvoiceModalProps> = ({
   const isExe = isExeDesktopApp();
   const shortcutMap = useDesktopShortcutMap();
   const [upiQrDataUrl, setUpiQrDataUrl] = useState<string>('');
+  const [logoLoadError, setLogoLoadError] = useState(false);
+
+  useEffect(() => {
+    setLogoLoadError(false);
+  }, [isOpen, storeProfile.logoUrl]);
 
   useEffect(() => {
     if (!isOpen || !invoice) {
@@ -116,59 +121,65 @@ export const StandardInvoiceModal: React.FC<StandardInvoiceModalProps> = ({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-2 sm:p-4 overflow-hidden">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[92vh] border border-slate-200 overflow-hidden flex flex-col my-auto animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 backdrop-blur-xs p-2 sm:p-4 overflow-hidden print:static print:inset-auto print:block print:p-0 print:bg-transparent print:overflow-visible">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[94vh] border border-slate-200 overflow-hidden flex flex-col my-auto animate-in fade-in zoom-in-95 duration-150 print:max-w-none print:max-h-none print:rounded-none print:border-none print:shadow-none print:overflow-visible">
         {/* Top Control Bar */}
-        <div className="px-5 py-3.5 bg-[#003F46] text-white flex items-center justify-between shrink-0 no-print">
-          <div className="flex items-center gap-3">
-            <ShieldCheck className="w-5 h-5 text-[#16B8B0]" />
-            <div>
-              <h3 className="font-bold text-sm sm:text-base">Standard GST Tax Invoice (A4)</h3>
-              <p className="text-[11px] text-teal-200">
+        <div className="px-5 py-3 bg-[#003F46] text-white flex items-center justify-between shrink-0 no-print">
+          <div className="flex items-center gap-3 min-w-0">
+            <ShieldCheck className="w-5 h-5 text-[#16B8B0] shrink-0" />
+            <div className="min-w-0">
+              <h3 className="font-bold text-sm sm:text-base truncate">Standard GST Tax Invoice (A4)</h3>
+              <p className="text-[11px] text-teal-200 truncate">
                 {storeProfile.storeName} • Invoice #{invoice.invoiceNumber}
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer transition-colors"
+            aria-label="Close invoice modal"
+            className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* A4 Invoice Preview Body */}
-        <div className="p-4 sm:p-6 bg-slate-100/70 overflow-y-auto flex-1 min-h-0 flex justify-center">
-          <div className="printable-area a4-invoice bg-white p-6 sm:p-8 w-full max-w-2xl border border-slate-300 shadow-sm text-slate-800 font-sans text-xs leading-normal">
+        {/* A4 Invoice Preview Body (block scroll wrapper preserves top & bottom padding cleanly) */}
+        <div className="p-4 sm:p-6 bg-slate-100/80 overflow-y-auto flex-1 min-h-0 modal-print-container">
+          <div className="printable-area a4-invoice mx-auto bg-white p-5 sm:p-6 w-full max-w-3xl border border-slate-300 shadow-sm text-slate-800 font-sans text-xs leading-normal">
             {/* Header with Client Medical Store Logo & PharmaSeven Co-Branding */}
-            <div className="flex items-start justify-between pb-4 border-b-2 border-[#008F91]">
-              <div className="flex flex-col gap-1 max-w-xs">
-                {/* Custom Store Logo if uploaded */}
-                {storeProfile.logoUrl && storeProfile.printCustomLogo ? (
-                  <div className="flex items-center gap-2 mb-1">
-                    <img
-                      src={storeProfile.logoUrl}
-                      alt={storeProfile.storeName}
-                      className="h-12 w-auto max-w-[180px] object-contain object-left"
-                    />
-                    <div className="border-l border-slate-300 pl-2">
-                      <p className="text-[9px] font-bold text-teal-800 uppercase tracking-tight">
-                        PHARMA SEVEN
-                      </p>
-                      <p className="text-[8px] text-slate-400">Powered by Codesseven</p>
+            <div className="flex items-start justify-between gap-4 pb-3 border-b-2 border-[#008F91]">
+              <div className="flex flex-col gap-0.5 max-w-sm">
+                {/* Custom Store Logo if uploaded & loaded cleanly */}
+                {storeProfile.logoUrl && storeProfile.printCustomLogo && !logoLoadError ? (
+                  <>
+                    <div className="flex items-center gap-2.5 mb-1">
+                      <img
+                        src={storeProfile.logoUrl}
+                        alt={storeProfile.storeName}
+                        onError={() => setLogoLoadError(true)}
+                        className="h-11 w-auto max-w-[140px] object-contain object-left rounded-md"
+                      />
+                      <div className="border-l border-slate-300 pl-2.5">
+                        <p className="text-[9px] font-bold text-teal-800 uppercase tracking-tight">
+                          PHARMA SEVEN
+                        </p>
+                        <p className="text-[8px] text-slate-400">Powered by Codesseven</p>
+                      </div>
                     </div>
-                  </div>
+                    <h2 className="text-sm font-black text-[#003F46] tracking-tight">
+                      {storeProfile.storeName}
+                    </h2>
+                  </>
                 ) : (
-                  <div className="flex flex-col gap-0.5">
+                  <div className="flex flex-col gap-0.5 mb-0.5">
                     <h2 className="text-base font-black text-[#003F46] tracking-tight">
                       {storeProfile.storeName}
                     </h2>
-                    <p className="text-[10px] text-[#008F91] font-semibold">{storeProfile.tagline}</p>
+                    {storeProfile.tagline && (
+                      <p className="text-[10px] text-[#008F91] font-semibold">{storeProfile.tagline}</p>
+                    )}
                     <p className="text-[9px] text-slate-400">Powered by PHARMA SEVEN (CODESSEVEN)</p>
                   </div>
-                )}
-                {storeProfile.logoUrl && (
-                  <p className="text-sm font-bold text-slate-900">{storeProfile.storeName}</p>
                 )}
                 <p className="text-[10px] text-slate-600">
                   {storeProfile.address}, {storeProfile.city} - {storeProfile.pincode}
@@ -179,7 +190,7 @@ export const StandardInvoiceModal: React.FC<StandardInvoiceModalProps> = ({
                 </p>
               </div>
 
-              <div className="text-right text-[11px] text-slate-600 space-y-0.5">
+              <div className="text-right text-[11px] text-slate-600 space-y-0.5 shrink-0">
                 <span className="inline-block px-2.5 py-0.5 bg-teal-50 border border-teal-200 text-teal-800 font-black rounded text-[11px] mb-1">
                   GST TAX INVOICE
                 </span>
@@ -193,37 +204,51 @@ export const StandardInvoiceModal: React.FC<StandardInvoiceModalProps> = ({
                 {storeProfile.fssaiNumber && (
                   <p className="text-[10px] text-slate-500">FSSAI: {storeProfile.fssaiNumber}</p>
                 )}
-                <p className="text-[10px] text-slate-500">
-                  Pharmacist: {storeProfile.pharmacistInCharge} (Reg: {storeProfile.pharmacistCouncilReg})
-                </p>
+                {storeProfile.pharmacistInCharge && (
+                  <p className="text-[10px] text-slate-500">
+                    Pharmacist: {storeProfile.pharmacistInCharge}
+                    {storeProfile.pharmacistCouncilReg ? ` (Reg: ${storeProfile.pharmacistCouncilReg})` : ''}
+                  </p>
+                )}
               </div>
             </div>
 
             {/* Bill Details & Customer/Doctor Info */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-3 border-b border-slate-200 text-xs">
-              <div className="space-y-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-2.5 border-b border-slate-200 text-xs items-start">
+              <div className="space-y-0.5">
                 <p className="text-[10px] font-bold uppercase text-slate-400">Bill To / Patient</p>
                 <p className="font-bold text-sm text-slate-900">{invoice.customerName}</p>
                 {invoice.customerPhone && <p className="text-slate-600">Contact: {invoice.customerPhone}</p>}
                 {invoice.doctorName && (
-                  <div className="mt-1.5 pt-1.5 border-t border-slate-100 text-slate-700">
+                  <div className="mt-1 pt-1 border-t border-slate-100 text-slate-700">
                     <p><span className="font-semibold">Prescribing Doctor:</span> {invoice.doctorName}</p>
                     {invoice.doctorRegNo && <p><span className="font-semibold">Doctor Reg No:</span> {invoice.doctorRegNo}</p>}
                   </div>
                 )}
               </div>
 
-              <div className="space-y-1 text-right">
+              <div className="space-y-0.5 sm:text-right">
                 <p className="text-[10px] font-bold uppercase text-slate-400">Invoice Information</p>
                 <p><span className="font-semibold text-slate-600">Invoice Number:</span> <span className="font-bold text-slate-900">{invoice.invoiceNumber}</span></p>
                 <p><span className="font-semibold text-slate-600">Invoice Date &amp; Time:</span> <span className="font-bold text-slate-800">{invoiceDate} • {invoiceTime}</span></p>
                 <p><span className="font-semibold text-slate-600">Payment Mode:</span> <span className="font-bold text-teal-700">{invoice.paymentMethod}</span></p>
-                <p><span className="font-semibold text-slate-600">Payment Status:</span> <span className="font-bold text-emerald-700">Paid</span></p>
+                <p>
+                  <span className="font-semibold text-slate-600">Payment Status:</span>{' '}
+                  <span
+                    className={`font-bold ${
+                      String(invoice.paymentStatus || 'Paid').toLowerCase() === 'paid'
+                        ? 'text-emerald-700'
+                        : 'text-amber-700'
+                    }`}
+                  >
+                    {invoice.paymentStatus || 'Paid'}
+                  </span>
+                </p>
               </div>
             </div>
 
             {/* Items Table */}
-            <div className="py-3 overflow-x-auto">
+            <div className="py-2.5 overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-300 text-[10px] uppercase font-bold text-slate-600 bg-slate-50">
@@ -278,7 +303,7 @@ export const StandardInvoiceModal: React.FC<StandardInvoiceModalProps> = ({
                     <p className="text-[9px] text-slate-500">{storeProfile.upiPayeeName || storeProfile.storeName}</p>
                     <p className="text-[9px] text-slate-400">GPay • PhonePe • Paytm • BHIM</p>
                     {storeProfile.upiDynamicAmount !== false && (
-                      <p className="font-bold text-slate-900 text-[11px] pt-0.5">Amount: ₹{invoice.grandTotal.toFixed(2)}</p>
+                      <p className="font-bold text-slate-900 text-[11px] pt-0.5">Amount: ₹{Number(invoice.grandTotal || 0).toFixed(2)}</p>
                     )}
                   </div>
                 </div>
@@ -331,19 +356,19 @@ export const StandardInvoiceModal: React.FC<StandardInvoiceModalProps> = ({
             </div>
 
             {/* Signature & Statutory Verification */}
-            <div className="mt-6 pt-4 border-t border-slate-200 flex items-end justify-between">
-              <div className="text-[9px] text-slate-600 max-w-sm space-y-0.5">
+            <div className="mt-4 pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-[1fr_200px] gap-6 items-end">
+              <div className="text-[9px] text-slate-600 space-y-0.5">
                 <p className="font-bold text-slate-800 uppercase tracking-wider text-[10px]">Terms &amp; Conditions:</p>
                 {termsList.map((term, idx) => (
-                  <p key={idx} className="leading-tight">{term}</p>
+                  <p key={idx} className="leading-snug">{term}</p>
                 ))}
                 {storeProfile.receiptJurisdiction && (
                   <p className="text-slate-500 font-medium italic pt-0.5">{storeProfile.receiptJurisdiction}</p>
                 )}
               </div>
 
-              <div className="text-center">
-                <div className="h-9 border-b border-slate-400 w-44 mb-1"></div>
+              <div className="text-center justify-self-end">
+                <div className="h-8 border-b border-slate-400 w-44 mx-auto mb-1"></div>
                 <p className="text-[10px] font-bold text-slate-800">Authorized Signatory / Pharmacist</p>
                 <p className="text-[9px] text-slate-500">For {storeProfile.storeName}</p>
                 {storeProfile.showPharmacistOnReceipt !== false && storeProfile.pharmacistInCharge && (
@@ -357,7 +382,7 @@ export const StandardInvoiceModal: React.FC<StandardInvoiceModalProps> = ({
         </div>
 
         {/* Footer Actions */}
-        <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0 no-print">
+        <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 shrink-0 no-print">
           <span className="text-xs text-slate-500">
             Compliant with CBIC GST E-Invoicing &amp; Drugs &amp; Cosmetics Rules 1945
           </span>
