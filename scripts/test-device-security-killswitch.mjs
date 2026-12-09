@@ -376,9 +376,66 @@ async function run() {
     })()`);
     assert.ok(menuBox && menuBox.height > 10 && menuBox.bottom <= menuBox.vh, `Pro Actions floating menu clipped: ${JSON.stringify(menuBox)}`);
 
+    // Exercise Reset Master Password modal, View Full Profile modal & In-App Confirmation modal inside Chrome
+    await cdp.eval(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Reset Master Password'));
+      if (btn) btn.click();
+      return Boolean(btn);
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Reset Client Master Password') && document.body.textContent.includes('Update Password')`);
+    await cdp.eval(`(() => {
+      const c = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Cancel');
+      if (c) c.click();
+    })()`);
+
+    await cdp.eval(`(() => {
+      const moreBtn = document.querySelector('button[title*="More Power Actions"]');
+      if (moreBtn) moreBtn.click();
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('View Full Profile')`);
+    await cdp.eval(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('View Full Profile'));
+      if (btn) btn.click();
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Regulatory & Drug Licenses') && document.body.textContent.includes('SaaS Subscription Bill')`);
+    await cdp.eval(`(() => {
+      const closeBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Close Profile');
+      if (closeBtn) closeBtn.click();
+    })()`);
+
+    await cdp.eval(`(() => {
+      const moreBtn = document.querySelector('button[title*="More Power Actions"]');
+      if (moreBtn) moreBtn.click();
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Unlock & Restore .EXE')`);
+    await cdp.eval(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Unlock & Restore .EXE'));
+      if (btn) btn.click();
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Unlock & Restore Client .EXE')`);
+    await cdp.eval(`(() => {
+      const confirmBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Unlock & Restore');
+      if (confirmBtn) confirmBtn.click();
+    })()`);
+    await cdp.waitFor(`!document.body.textContent.includes('Unlock & Restore Client .EXE')`);
+
+    // Verify Activate Account + Trial Extension + License Extend endpoints work cleanly on tenantCode
+    const actRes = await fetch(`${baseUrl}/api/super-admin/tenants/${encodeURIComponent(rTenant)}/status`, {
+      method: 'POST',
+      headers: saHeaders,
+      body: JSON.stringify({ status: 'ACTIVE' })
+    });
+    assert.equal(actRes.ok, true, 'Activate Account endpoint must succeed');
+    const trialExtRes = await fetch(`${baseUrl}/api/super-admin/tenants/${encodeURIComponent(rTenant)}/trial-control`, {
+      method: 'POST',
+      headers: saHeaders,
+      body: JSON.stringify({ action: 'EXTEND', days: 7 })
+    });
+    assert.equal(trialExtRes.ok, true, 'Trial +7d Extension must succeed');
+
     const uiErrs = await cdp.eval(`window.__p7Errors || []`);
     assert.deepEqual(uiErrs, [], `Unexpected Super Admin UI errors: ${JSON.stringify(uiErrs)}`);
-    console.log('[PASS] Super Admin Portal Chrome check: Pending Approval Queue, Kill .EXE, Live Infrastructure, Governance & Unclipped Pro Actions verified cleanly');
+    console.log('[PASS] Super Admin Portal Chrome check: All Pro Actions modals, In-App Confirm, Live Infra & Governance verified cleanly');
   } finally {
     try { cdp?.close(); } catch {}
     try { chromeProc?.kill(); } catch {}

@@ -910,14 +910,39 @@ export class SuperAdminService {
     const validStatus = status === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE';
     const updated = await this.prisma.tenant.update({
       where: { id: tenant.id },
-      data: { status: validStatus }
+      data: {
+        status: validStatus,
+        ...(validStatus === 'ACTIVE' ? { suspensionReason: null } : {})
+      }
     });
 
-    // Also update tenant's licenses
-    await this.prisma.license.updateMany({
-      where: { tenantId: tenant.id },
-      data: { status: validStatus }
-    });
+    // Update tenant's licenses & restore expired dates if Super Admin explicitly activates the account
+    if (validStatus === 'ACTIVE') {
+      const latestLic = await this.prisma.license.findFirst({
+        where: { tenantId: tenant.id },
+        orderBy: [{ expiryDate: 'desc' }, { createdAt: 'desc' }]
+      });
+      await this.prisma.license.updateMany({
+        where: { tenantId: tenant.id, status: { in: ['SUSPENDED', 'EXPIRED'] } },
+        data: { status: 'ACTIVE' }
+      });
+      if (latestLic && new Date(latestLic.expiryDate).getTime() <= Date.now()) {
+        const renewedExpiry = new Date(Date.now() + 30 * 86400000);
+        await this.prisma.license.update({
+          where: { id: latestLic.id },
+          data: { status: 'ACTIVE', expiryDate: renewedExpiry, graceEndDate: renewedExpiry }
+        });
+      }
+      await this.prisma.device.updateMany({
+        where: { tenantId: tenant.id, status: { in: ['BLOCKED', 'KILL_SWITCH'] } },
+        data: { status: 'AUTHORIZED' }
+      });
+    } else {
+      await this.prisma.license.updateMany({
+        where: { tenantId: tenant.id },
+        data: { status: validStatus }
+      });
+    }
 
     await this.syncTenantSubscriptionRealtime(tenant.id);
 
@@ -3119,6 +3144,10 @@ export class SuperAdminService {
       await this.prisma.tenant.update({
         where: { id: tenant.id },
         data: { status: TenantStatus.ACTIVE, suspensionReason: null }
+      });
+      await this.prisma.license.updateMany({
+        where: { tenantId: tenant.id, status: 'SUSPENDED' },
+        data: { status: 'ACTIVE' }
       });
       await this.prisma.device.updateMany({
         where: { tenantId: tenant.id, status: { in: ['BLOCKED', 'KILL_SWITCH'] } },

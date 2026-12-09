@@ -1217,25 +1217,33 @@ export const SuperAdminPortal: React.FC = () => {
     }
   };
 
-  // Super Admin: Toggle Tenant Status
-  const handleToggleTenant = async (tenantId: string, currentStatus: string) => {
+  // Super Admin: Toggle Tenant Status (via In-App Confirmation Modal)
+  const handleToggleTenant = (tenantId: string, currentStatus: string) => {
     const nextStatus = currentStatus === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
-    if (!confirm(`Are you sure you want to ${nextStatus.toLowerCase()} this client account?`)) return;
-    try {
-      const res = await fetchWithAuth(`/api/super-admin/tenants/${tenantId}/status`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: nextStatus })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setCopyFeedback(`Client account is now ${nextStatus}`);
-        setTimeout(() => setCopyFeedback(null), 3000);
-        await loadAllData();
+    setConfirmModal({
+      title: nextStatus === 'SUSPENDED' ? 'Suspend Client Account' : 'Activate & Unlock Client Account',
+      message:
+        nextStatus === 'SUSPENDED'
+          ? 'This store will be suspended immediately and switched to restricted view.'
+          : 'This will restore ACTIVE store status, un-suspend licenses, and unlock all blocked desktop .EXE terminals.',
+      tone: nextStatus === 'SUSPENDED' ? 'danger' : 'teal',
+      confirmLabel: nextStatus === 'SUSPENDED' ? 'Suspend Account' : 'Activate Account',
+      onConfirm: async () => {
+        const res = await fetchWithAuth(`/api/super-admin/tenants/${tenantId}/status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: nextStatus })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.success) {
+          setCopyFeedback(`Client account is now ${nextStatus}`);
+          setTimeout(() => setCopyFeedback(null), 3500);
+          await loadAllData();
+        } else {
+          alert(data.message || 'Failed to update client status.');
+        }
       }
-    } catch (err) {
-      console.error('Failed to update tenant status:', err);
-    }
+    });
   };
 
   // Export Clients to CSV
@@ -1952,22 +1960,6 @@ export const SuperAdminPortal: React.FC = () => {
     }
   };
 
-  // Change Pharmacy Status (Active/Suspended)
-  const handleChangePharmacyStatus = async (tenantId: string, status: string) => {
-    const reason = prompt(`Enter reason for marking pharmacy as ${status}:`, `Administrative policy enforcement`);
-    if (reason === null) return;
-    try {
-      const res = await fetchWithAuth(`/api/super-admin/pharmacies/${tenantId}/status`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status, reason })
-      });
-      if (res.ok) await loadAllData();
-    } catch (err) {
-      console.error('Failed to update pharmacy status:', err);
-    }
-  };
-
   // Submit In-App Reset Client Password Modal (works identically in Web & Electron EXE without window.prompt)
   const handleSubmitResetPassModal = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2046,34 +2038,52 @@ export const SuperAdminPortal: React.FC = () => {
     }
   };
 
-  // Client-Level Remote EXE Control (Stop / Lock / Unlock All PCs of a Client)
-  const handleTenantRemoteExe = async (
+  // Client-Level Remote EXE Control (Stop / Lock / Unlock All PCs of a Client via In-App Confirmation Modal)
+  const handleTenantRemoteExe = (
     tenantId: string,
     action: 'KILL_ALL_EXE' | 'LOCK_ALL_EXE' | 'UNLOCK_ALL_EXE',
     clientName: string
   ) => {
-    const promptMsg =
+    const meta =
       action === 'KILL_ALL_EXE'
-        ? `Shut down ALL online desktop .EXE instances for "${clientName}" immediately?`
+        ? {
+            title: 'Stop Client .EXE (Remote Kill)',
+            message: `Immediately shut down all running Windows .EXE terminals for "${clientName}"?`,
+            tone: 'danger' as const,
+            confirmLabel: 'Stop All .EXE Now'
+          }
         : action === 'LOCK_ALL_EXE'
-        ? `Lock all desktop .EXE terminals for "${clientName}"?`
-        : `Unlock & restore desktop .EXE access for "${clientName}"?`;
-    if (!confirm(promptMsg)) return;
-    try {
-      const res = await fetchWithAuth(`/api/super-admin/tenants/${tenantId}/remote-exe-control`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        setCopyFeedback(data.message || `${action} enforced.`);
-        setTimeout(() => setCopyFeedback(null), 5000);
-        await loadAllData();
+        ? {
+            title: 'Lock Client .EXE Screen',
+            message: `Lock all Windows .EXE terminals for "${clientName}" with Super Admin restriction screen?`,
+            tone: 'amber' as const,
+            confirmLabel: 'Lock Terminals'
+          }
+        : {
+            title: 'Unlock & Restore Client .EXE',
+            message: `Restore full active POS & ERP access across all desktop terminals for "${clientName}"?`,
+            tone: 'teal' as const,
+            confirmLabel: 'Unlock & Restore'
+          };
+
+    setConfirmModal({
+      ...meta,
+      onConfirm: async () => {
+        const res = await fetchWithAuth(`/api/super-admin/tenants/${tenantId}/remote-exe-control`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          setCopyFeedback(data.message || `${action} enforced.`);
+          setTimeout(() => setCopyFeedback(null), 5000);
+          await loadAllData();
+        } else {
+          alert(data.message || 'Remote .EXE control failed.');
+        }
       }
-    } catch (err) {
-      console.error('Failed to execute tenant remote EXE control:', err);
-    }
+    });
   };
 
   // Record Offline Payment
@@ -2445,6 +2455,14 @@ export const SuperAdminPortal: React.FC = () => {
     newPassword: string;
     saving: boolean;
   } | null>(null);
+  const [confirmModal, setConfirmModal] = useState<{
+    title: string;
+    message: string;
+    tone: 'danger' | 'amber' | 'teal';
+    confirmLabel: string;
+    busy?: boolean;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
 
   useEffect(() => {
     if (!openActionMenu) return;
@@ -2617,34 +2635,34 @@ export const SuperAdminPortal: React.FC = () => {
             type="button"
             onClick={() => {
               setOpenActionMenu(null);
-              void handleTenantRemoteExe(client.id, 'KILL_ALL_EXE', client.businessName);
+              handleTenantRemoteExe(client.id, 'KILL_ALL_EXE', client.businessName);
             }}
             className="w-full px-3 py-2 rounded-xl hover:bg-rose-50 text-rose-700 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
           >
             <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-            <span>⛔ Stop Client .EXE (Remote Kill)</span>
+            <span>Stop Client .EXE (Remote Kill)</span>
           </button>
           <button
             type="button"
             onClick={() => {
               setOpenActionMenu(null);
-              void handleTenantRemoteExe(client.id, 'LOCK_ALL_EXE', client.businessName);
+              handleTenantRemoteExe(client.id, 'LOCK_ALL_EXE', client.businessName);
             }}
             className="w-full px-3 py-2 rounded-xl hover:bg-amber-50 text-amber-800 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
           >
             <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-            <span>🔒 Lock Client .EXE Screen</span>
+            <span>Lock Client .EXE Screen</span>
           </button>
           <button
             type="button"
             onClick={() => {
               setOpenActionMenu(null);
-              void handleTenantRemoteExe(client.id, 'UNLOCK_ALL_EXE', client.businessName);
+              handleTenantRemoteExe(client.id, 'UNLOCK_ALL_EXE', client.businessName);
             }}
             className="w-full px-3 py-2 rounded-xl hover:bg-emerald-50 text-emerald-800 font-bold text-[11px] flex items-center gap-2 cursor-pointer"
           >
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-            <span>🔓 Unlock &amp; Restore .EXE</span>
+            <span>Unlock &amp; Restore .EXE</span>
           </button>
         </div>
       </>
@@ -8904,7 +8922,7 @@ export const SuperAdminPortal: React.FC = () => {
                   <div>
                     <span className="text-[10px] text-slate-400 font-bold uppercase">Drug License 20B/21B</span>
                     <p className="font-mono font-bold text-slate-800">
-                      {selectedClientForProfile.pharmacyDetails?.drugLicence20B || selectedClientForProfile.distributorDetails?.wholesaleDlNo20B || 'MH-MZ4-20B-ACTIVE'}
+                      {selectedClientForProfile.pharmacyDetails?.drugLicence20B || selectedClientForProfile.distributorDetails?.drugLicence20B || selectedClientForProfile.distributorDetails?.wholesaleDlNo20B || 'MH-MZ4-20B-ACTIVE'}
                     </p>
                   </div>
                   <div>
@@ -9184,6 +9202,70 @@ export const SuperAdminPortal: React.FC = () => {
 
       {/* Viewport-Anchored Floating Pro Actions Menu (never clipped by overflow-x-auto tables) */}
       {renderFloatingClientActionMenu()}
+
+      {/* In-App Confirmation Modal (Web + Electron safe) */}
+      {confirmModal && (
+        <div className="fixed inset-0 z-[115] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 font-sans">
+          <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in duration-150">
+            <div
+              className={`px-6 py-4 text-white flex items-center justify-between ${
+                confirmModal.tone === 'danger'
+                  ? 'bg-rose-600'
+                  : confirmModal.tone === 'amber'
+                  ? 'bg-amber-600'
+                  : 'bg-[#003F46]'
+              }`}
+            >
+              <div className="flex items-center gap-2 font-black text-sm">
+                <ShieldCheck className="w-4 h-4" />
+                <span>{confirmModal.title}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => !confirmModal.busy && setConfirmModal(null)}
+                className="p-1 rounded-lg hover:bg-white/10 text-white/80 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4 text-xs">
+              <p className="text-slate-700 leading-relaxed">{confirmModal.message}</p>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={confirmModal.busy}
+                  onClick={() => setConfirmModal(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={confirmModal.busy}
+                  onClick={async () => {
+                    const fn = confirmModal.onConfirm;
+                    setConfirmModal((prev) => (prev ? { ...prev, busy: true } : null));
+                    try {
+                      await fn();
+                    } finally {
+                      setConfirmModal(null);
+                    }
+                  }}
+                  className={`px-5 py-2 rounded-xl text-white font-bold shadow-md disabled:opacity-50 cursor-pointer ${
+                    confirmModal.tone === 'danger'
+                      ? 'bg-rose-600 hover:bg-rose-700'
+                      : confirmModal.tone === 'amber'
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : 'bg-[#008F91] hover:bg-[#007476]'
+                  }`}
+                >
+                  {confirmModal.busy ? 'Applying...' : confirmModal.confirmLabel}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* In-App Reset Client Master Password Modal (Web + Electron safe) */}
       {resetPassModal && (

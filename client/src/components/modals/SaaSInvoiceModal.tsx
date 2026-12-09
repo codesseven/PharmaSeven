@@ -54,6 +54,9 @@ export const SaaSInvoiceModal: React.FC<SaaSInvoiceModalProps> = ({
   };
 
   const handleCopyWhatsApp = () => {
+    const originHost = typeof window !== 'undefined' && !window.location.origin.includes('127.0.0.1') && !window.location.origin.includes('localhost')
+      ? `${window.location.origin}/#/login`
+      : 'https://pharmaseven-erp.onrender.com/#/login';
     const text = `*PHARMA SEVEN - SaaS SUBSCRIPTION INVOICE*\n` +
       `Invoice No: ${inv.invoiceNumber}\n` +
       `Store: ${tenant.businessName} (${tenant.tenantCode})\n` +
@@ -63,7 +66,7 @@ export const SaaSInvoiceModal: React.FC<SaaSInvoiceModalProps> = ({
       `Amount: ₹${Number(inv.totalAmount).toLocaleString('en-IN')}${isTrial ? ' (100% Free Trial Provision)' : ''}\n` +
       `Status: PAID / CLEARED\n` +
       `Onboarded By: ${inv.registeredBy}\n` +
-      `Login URL: http://localhost:3000/#/login\n` +
+      `Login URL: ${originHost}\n` +
       `Support: billing@codesseven.com | +91 98220 77889`;
 
     navigator.clipboard.writeText(text);
@@ -72,7 +75,7 @@ export const SaaSInvoiceModal: React.FC<SaaSInvoiceModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50 animate-fadeIn font-sans overflow-y-auto">
+    <div className="fixed inset-0 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-[70] animate-fadeIn font-sans overflow-y-auto">
       <div className="bg-white rounded-3xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-y-auto my-6 max-h-[92dvh] modal-responsive-panel">
         
         {/* ACTION TOOLBAR (Hidden during print) */}
