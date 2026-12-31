@@ -126,6 +126,43 @@ function runUnitChecks() {
     'Matching baseBundledHash OTA update must still activate cleanly'
   );
 
+  // 4. Anti-downgrade guard: stamped newer EXE must reject older/unstamped Cloud OTA even with same baseBundledHash
+  fs.writeFileSync(path.join(bundledDir, '.ph7-build.json'), JSON.stringify({ builtAtMs: 2000000 }));
+  assert.equal(
+    shouldUseOtaBundle({
+      meta: {
+        baseAppVersion: '1.0.0',
+        webBundleHash: 'stale-cloud-hash',
+        baseBundledHash: 'current-exe-hash',
+        webBundleBuiltAtMs: 1000000
+      },
+      appVersion: '1.0.0',
+      bundledDistDir: bundledDir,
+      bundledHash: 'current-exe-hash',
+      otaDistDir: otaDir,
+      compareSemver: cmp
+    }),
+    false,
+    'Newer stamped EXE must reject older Cloud OTA bundle'
+  );
+  assert.equal(
+    shouldUseOtaBundle({
+      meta: {
+        baseAppVersion: '1.0.0',
+        webBundleHash: 'newer-cloud-hash',
+        baseBundledHash: 'current-exe-hash',
+        webBundleBuiltAtMs: 3000000
+      },
+      appVersion: '1.0.0',
+      bundledDistDir: bundledDir,
+      bundledHash: 'current-exe-hash',
+      otaDistDir: otaDir,
+      compareSemver: cmp
+    }),
+    true,
+    'Newer Cloud OTA bundle timestamp must activate cleanly over EXE'
+  );
+
   console.log('[PASS] Unit checks: proxy header sanitization, auth route detection, and stale OTA invalidation');
 }
 

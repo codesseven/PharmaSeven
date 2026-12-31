@@ -276,6 +276,7 @@ export class UpdatesService {
       authenticodeThumbprint: rec.authenticodeThumbprint || null,
       manifest: signed.manifest,
       webBundleHash: ota.webBundleHash || '',
+      webBundleBuiltAtMs: ota.webBundleBuiltAtMs || 0,
       webBundleFileCount: ota.fileCount || 0,
       webBundleTotalBytes: ota.totalSizeBytes || 0
     };

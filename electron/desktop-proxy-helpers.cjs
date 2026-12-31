@@ -52,6 +52,21 @@ function isAuthCloudRequiredPath(pathname = '') {
   );
 }
 
+function readClientDistBuiltAtMs(distDir) {
+  try {
+    if (!distDir) return 0;
+    const metaPath = path.join(distDir, '.ph7-build.json');
+    if (fs.existsSync(metaPath)) {
+      const parsed = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+      const ms = Number(parsed?.builtAtMs || Date.parse(parsed?.builtAtIso || '') || 0);
+      if (Number.isFinite(ms) && ms > 0) return ms;
+    }
+  } catch {
+    // ignore invalid build meta
+  }
+  return 0;
+}
+
 /**
  * Decide whether an already-staged OTA web bundle should override the
  * client/dist bundled inside this installed Windows EXE.
@@ -67,6 +82,18 @@ function shouldUseOtaBundle({
   if (!meta || !meta.webBundleHash) return false;
   if (!otaDistDir || !fs.existsSync(path.join(otaDistDir, 'index.html'))) return false;
   if (compareSemver(String(meta.baseAppVersion || '0.0.0'), appVersion) < 0) return false;
+
+  // Never allow an older or un-stamped OTA bundle (e.g. from an un-redeployed server)
+  // to downgrade a newer bundled EXE UI.
+  const bundledBuiltAtMs = readClientDistBuiltAtMs(bundledDistDir);
+  if (bundledBuiltAtMs > 0) {
+    const otaBuiltAtMs =
+      Number(meta.webBundleBuiltAtMs || 0) ||
+      readClientDistBuiltAtMs(otaDistDir);
+    if (!otaBuiltAtMs || otaBuiltAtMs < bundledBuiltAtMs) {
+      return false;
+    }
+  }
 
   // If this EXE carries an updated bundled client/dist whose hash differs from the base bundle
   // present when OTA was staged (and isn't identical to the OTA hash itself), prefer the fresh EXE UI.
@@ -96,5 +123,6 @@ function shouldUseOtaBundle({
 module.exports = {
   buildCloudProxyHeaders,
   isAuthCloudRequiredPath,
+  readClientDistBuiltAtMs,
   shouldUseOtaBundle
 };

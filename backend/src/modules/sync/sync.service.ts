@@ -25,6 +25,7 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
   private webBundleCache: {
     indexStamp: string;
     webBundleHash: string;
+    webBundleBuiltAtMs: number;
     totalSizeBytes: number;
     files: Array<{ relPath: string; sha256: string; size: number }>;
     distRoot: string;
@@ -902,6 +903,7 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
       return {
         distRoot: '',
         webBundleHash: '',
+        webBundleBuiltAtMs: 0,
         totalSizeBytes: 0,
         files: [] as Array<{ relPath: string; sha256: string; size: number }>
       };
@@ -935,7 +937,19 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
     const webBundleHash = files.length > 0 ? crypto.createHash('sha256').update(manifestString).digest('hex') : '';
     const totalSizeBytes = files.reduce((acc, f) => acc + f.size, 0);
 
-    this.webBundleCache = { indexStamp, distRoot, webBundleHash, totalSizeBytes, files };
+    let webBundleBuiltAtMs = Math.round(st.mtimeMs || 0);
+    const buildMetaPath = path.join(distRoot, '.ph7-build.json');
+    try {
+      if (fs.existsSync(buildMetaPath)) {
+        const parsed = JSON.parse(fs.readFileSync(buildMetaPath, 'utf8'));
+        const ms = Number(parsed?.builtAtMs || Date.parse(parsed?.builtAtIso || '') || 0);
+        if (Number.isFinite(ms) && ms > 0) webBundleBuiltAtMs = ms;
+      }
+    } catch {
+      // fallback to index.html mtime
+    }
+
+    this.webBundleCache = { indexStamp, distRoot, webBundleHash, webBundleBuiltAtMs, totalSizeBytes, files };
     return this.webBundleCache;
   }
 
@@ -944,6 +958,7 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
     return {
       success: Boolean(snap.webBundleHash),
       webBundleHash: snap.webBundleHash,
+      webBundleBuiltAtMs: snap.webBundleBuiltAtMs || 0,
       fileCount: snap.files.length,
       totalSizeBytes: snap.totalSizeBytes,
       files: snap.files
@@ -1179,6 +1194,7 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
     return {
       ...best,
       webBundleHash: bundle.webBundleHash,
+      webBundleBuiltAtMs: bundle.webBundleBuiltAtMs || 0,
       webBundleFileCount: bundle.files.length,
       webBundleTotalBytes: bundle.totalSizeBytes
     };

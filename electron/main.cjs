@@ -21,6 +21,7 @@ const updaterEngine = require('./updater.cjs');
 const {
   buildCloudProxyHeaders,
   isAuthCloudRequiredPath,
+  readClientDistBuiltAtMs,
   shouldUseOtaBundle
 } = require('./desktop-proxy-helpers.cjs');
 const { getHardwareFingerprint, getHardwareDescriptor } = require('./machine-fingerprint.cjs');
@@ -369,7 +370,8 @@ function readOtaMeta() {
 function resolveClientDistDir() {
   const bundledDist = resolveBundledClientDistDir();
   const bundledHash = computeClientDistHash(bundledDist);
-  const otaDist = path.join(resolveOtaRootDir(), 'dist');
+  const otaRoot = resolveOtaRootDir();
+  const otaDist = path.join(otaRoot, 'dist');
   const meta = readOtaMeta();
   if (
     shouldUseOtaBundle({
@@ -382,6 +384,12 @@ function resolveClientDistDir() {
     })
   ) {
     return otaDist;
+  }
+  // Purge rejected/stale OTA bundle (e.g. older bundle downloaded from an un-updated server)
+  if (meta || fs.existsSync(otaDist)) {
+    try { fs.rmSync(otaDist, { recursive: true, force: true }); } catch {}
+    try { fs.rmSync(path.join(otaRoot, 'ready'), { recursive: true, force: true }); } catch {}
+    try { fs.rmSync(path.join(otaRoot, 'ota-meta.json'), { force: true }); } catch {}
   }
   return bundledDist;
 }
@@ -1339,6 +1347,12 @@ async function fetchLatestCloudRelease(options = {}) {
     const minSupportedVersion = String(data.minSupportedVersion || '1.0.0').replace(/^v/i, '');
     const previousSupportedVersion = String(data.previousSupportedVersion || '1.0.0').replace(/^v/i, '');
     const cloudWebHash = String(data.webBundleHash || '').trim();
+    const cloudBuiltAtMs = Number(data.webBundleBuiltAtMs || 0);
+    const localBuiltAtMs = Math.max(
+      readClientDistBuiltAtMs(resolveBundledClientDistDir()),
+      readClientDistBuiltAtMs(activeDist)
+    );
+    const otaIsNewerThanLocal = localBuiltAtMs <= 0 ? true : cloudBuiltAtMs > localBuiltAtMs;
     const rawDownloadUrl = String(data.downloadUrl || '').trim();
     const resolvedDownloadUrl = rawDownloadUrl ? new URL(rawDownloadUrl, cloudUrl).toString() : '';
 
@@ -1370,7 +1384,11 @@ async function fetchLatestCloudRelease(options = {}) {
       };
     }
 
-    const otaUpdateAvailable = Boolean(cloudWebHash) && Boolean(localWebHash) && cloudWebHash !== localWebHash;
+    const otaUpdateAvailable =
+      Boolean(cloudWebHash) &&
+      Boolean(localWebHash) &&
+      cloudWebHash !== localWebHash &&
+      otaIsNewerThanLocal;
     const binaryUpdateAvailable =
       (compareSemver(latestVersion, APP_VERSION) > 0 || (policy.isRollback && Boolean(resolvedDownloadUrl))) &&
       Boolean(resolvedDownloadUrl);
@@ -2183,6 +2201,15 @@ async function downloadAndStageOtaBundle(expectedHash, relInfo = {}) {
         throw new Error('INTEGRITY_ERROR: Aggregate Cloud OTA bundle SHA-256 verification failed.');
       }
 
+      const bundledDirPath = resolveBundledClientDistDir();
+      const bundledBuiltAtMs = readClientDistBuiltAtMs(bundledDirPath);
+      const otaBuiltAtMs =
+        Number(manifest.webBundleBuiltAtMs || relInfo.webBundleBuiltAtMs || 0) ||
+        readClientDistBuiltAtMs(stagingDist);
+      if (bundledBuiltAtMs > 0 && (!otaBuiltAtMs || otaBuiltAtMs < bundledBuiltAtMs)) {
+        throw new Error('SKIPPED_OLDER_CLOUD_OTA: Cloud web bundle is older than installed desktop EXE.');
+      }
+
       // Move verified files cleanly into ready/dist
       fs.mkdirSync(otaRoot, { recursive: true });
       fs.rmSync(readyRoot, { recursive: true, force: true });
@@ -2192,8 +2219,9 @@ async function downloadAndStageOtaBundle(expectedHash, relInfo = {}) {
 
       const stagedMeta = {
         webBundleHash: manifest.webBundleHash,
+        webBundleBuiltAtMs: otaBuiltAtMs,
         baseAppVersion: APP_VERSION,
-        baseBundledHash: computeClientDistHash(resolveBundledClientDistDir()),
+        baseBundledHash: computeClientDistHash(bundledDirPath),
         installedVersion: relInfo.latestVersion || APP_VERSION,
         title: relInfo.title || 'New Software Update Ready',
         features: Array.isArray(relInfo.features) ? relInfo.features : [],
