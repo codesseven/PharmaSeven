@@ -159,6 +159,7 @@ async function run() {
     const standardTabCount = countByMatch((m) => !m.name.toLowerCase().includes('generic') && (m.name.includes('Tablet') || m.name.includes('Capsule')));
     const syrupCount = countByMatch((m) => /(syrup|suspension|solution|gel|drops|elixir|linctus)/i.test(`${m.name} ${m.unit || ''}`));
     const cosmeticCount = countByMatch((m) => m.category === 'Cosmetics & Beauty');
+    const shampooCount = countByMatch((m) => m.category === 'Shampoo & Hair Care');
     const coldDrinkCount = countByMatch((m) => m.category === 'Cold Drinks & Beverages');
     const balmCount = countByMatch((m) => m.category === 'Balm, Rubs & Pain Relief');
     const hygieneCount = countByMatch((m) => m.category === 'Sanitary Pads & Hygiene');
@@ -166,13 +167,30 @@ async function run() {
     assert.ok(genericCount >= 3500, `Expected >=3500 Generic medicines/tablets, got ${genericCount}`);
     assert.ok(standardTabCount >= 4000, `Expected >=4000 Standard tablets/capsules, got ${standardTabCount}`);
     assert.ok(syrupCount >= 700, `Expected >=700 Syrups & Suspensions, got ${syrupCount}`);
-    assert.ok(cosmeticCount >= 150, `Expected >=150 Cosmetics, got ${cosmeticCount}`);
+    assert.ok(cosmeticCount >= 400, `Expected >=400 Cosmetics & Face Washes, got ${cosmeticCount}`);
+    assert.ok(shampooCount >= 250, `Expected >=250 Shampoo & Hair Care packs, got ${shampooCount}`);
     assert.ok(coldDrinkCount >= 200, `Expected >=200 Cold Drinks & Beverages, got ${coldDrinkCount}`);
     assert.ok(balmCount >= 50, `Expected >=50 Balms & Pain Relief, got ${balmCount}`);
     assert.ok(hygieneCount >= 50, `Expected >=50 Sanitary Pads & Hygiene, got ${hygieneCount}`);
 
-    // 3. POS Instant Search works across Generic, Standard, Syrup, Cosmetic, Cold Drink & Pharma Company
-    for (const q of ['Coca-Cola', 'Generic', 'Lakme', 'Ascoril', 'Zandu Balm', 'Jan Aushadhi', 'Dolo 650']) {
+    // 3. POS Instant Search works across Pune Tab-10 Regulars, Generic, Standard, Syrup, Shampoo/Face Wash (Small to Big), Cold Drink & Pharma Company
+    for (const q of [
+      'Coca-Cola',
+      'Generic',
+      'Lakme',
+      'Ascoril',
+      'Zandu Balm',
+      'Jan Aushadhi',
+      'Dolo 650',
+      'Zerodol-P',
+      'Kailas Jeevan',
+      'Pan 40',
+      'Head & Shoulders',
+      'Clean & Clear',
+      '10 Tab',
+      'Sachet',
+      '1000ml'
+    ]) {
       const searchRes = await fetch(`${baseUrl}/api/pos/search?q=${encodeURIComponent(q)}`, { headers: retailHeaders });
       assert.equal(searchRes.status, 200);
       const hits = await searchRes.json();
@@ -294,7 +312,7 @@ async function run() {
         document.querySelector('button[type="submit"]').click();
         return true;
       })()`);
-      await cdp.waitFor(`Boolean(document.querySelector('aside'))`, 20000);
+      await cdp.waitFor(`Boolean(document.querySelector('aside'))`, 30000);
 
       // Navigate to Medicine Master and verify paginated render + Generic / Cosmetics / Cold Drinks pills
       await cdp.eval(`(() => {
@@ -302,8 +320,8 @@ async function run() {
         btn.click();
         return true;
       })()`);
-      await cdp.waitFor(`(document.body?.textContent || '').includes('Generic Tablets & Meds')`, 20000);
-      await cdp.waitFor(`document.querySelectorAll('tbody tr').length > 0 && !(document.body?.textContent || '').includes('Loading Store Inventory')`, 20000);
+      await cdp.waitFor(`(document.body?.textContent || '').includes('Generic Tablets & Meds')`, 30000);
+      await cdp.waitFor(`document.querySelectorAll('tbody tr').length > 0 && !(document.body?.textContent || '').includes('Loading Store Inventory')`, 30000);
 
       const medUiStats = await cdp.eval(`({
         renderedRows: document.querySelectorAll('tbody tr').length,

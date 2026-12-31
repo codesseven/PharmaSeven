@@ -35,7 +35,7 @@ export async function seedDefaultCatalogForTenant(
   const {
     tenantId,
     isWholesale = false,
-    minExpectedCount = 10000,
+    minExpectedCount,
     productTypes,
     explicitIds,
     openingQtyOverride
@@ -50,13 +50,15 @@ export async function seedDefaultCatalogForTenant(
   }
 
   const job = (async () => {
+    const fullCatalog = getDefaultMedicalCatalog();
+    const thresholdCount = minExpectedCount ?? Math.max(10000, fullCatalog.length - 20);
     const existingCount = await prisma.medicine.count({ where: { tenantId } });
     const hasFilter = (productTypes && productTypes.length > 0) || (explicitIds && explicitIds.length > 0);
-    if (!hasFilter && existingCount >= minExpectedCount) {
+    if (!hasFilter && existingCount >= thresholdCount) {
       return { skipped: true, existingCount, addedCount: 0 };
     }
 
-    let catalog = getDefaultMedicalCatalog();
+    let catalog = fullCatalog;
     if (explicitIds && explicitIds.length > 0) {
       const idSet = new Set(explicitIds);
       catalog = catalog.filter(item => idSet.has(item.id));

@@ -30,6 +30,7 @@ export class PosService {
                 { manufacturer: { contains: q, mode: 'insensitive' } },
                 { category: { contains: q, mode: 'insensitive' } },
                 { salt: { contains: q, mode: 'insensitive' } },
+                { unit: { contains: q, mode: 'insensitive' } },
                 { barcode: { contains: q, mode: 'insensitive' } },
                 { rackNumber: { contains: q, mode: 'insensitive' } }
               ]

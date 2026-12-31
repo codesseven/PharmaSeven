@@ -78,7 +78,18 @@ function getProductSegmentBadge(item: { name: string; genericName?: string; bran
   const cat = String(item.category || '').toLowerCase();
   if (lower.includes('generic')) return { label: 'GENERIC', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
   if (cat.includes('cold drinks') || cat.includes('beverage') || lower.includes('cold drink')) return { label: 'COLD DRINK', cls: 'bg-sky-50 text-sky-700 border-sky-200' };
-  if (cat.includes('cosmetic') || cat.includes('shampoo') || lower.includes('cosmetic')) return { label: 'COSMETIC', cls: 'bg-pink-50 text-pink-700 border-pink-200' };
+  if (
+    cat.includes('cosmetic') ||
+    cat.includes('shampoo') ||
+    cat.includes('soaps, body wash') ||
+    lower.includes('cosmetic') ||
+    lower.includes('shampoo') ||
+    lower.includes('face wash') ||
+    lower.includes('sunscreen') ||
+    lower.includes('moisturiz')
+  ) {
+    return { label: 'COSMETIC', cls: 'bg-pink-50 text-pink-700 border-pink-200' };
+  }
   if (lower.includes('syrup') || lower.includes('suspension') || lower.includes('elixir') || lower.includes('drops')) return { label: 'SYRUP / LIQUID', cls: 'bg-amber-50 text-amber-700 border-amber-200' };
   if (cat.includes('surgical') || cat.includes('hygiene') || cat.includes('balm')) return { label: 'MEDICAL FMCG', cls: 'bg-slate-100 text-slate-700 border-slate-200' };
   return { label: 'STANDARD', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
@@ -95,7 +106,13 @@ function matchesProductSegmentFilter(
 
   if (filterType === 'Generic') return lowerName.includes('generic');
   if (filterType === 'Standard') {
-    return !lowerName.includes('generic') && !cat.includes('Cold Drinks') && !cat.includes('Cosmetics');
+    return (
+      !lowerName.includes('generic') &&
+      !cat.includes('Cold Drinks') &&
+      !cat.includes('Cosmetics') &&
+      !cat.includes('Shampoo') &&
+      !cat.includes('Soaps, Body Wash')
+    );
   }
   if (filterType === 'Tablet') {
     return formLower.includes('tablet') || formLower.includes('tab') || formLower.includes('capsule') || formLower.includes('strip');
@@ -104,7 +121,16 @@ function matchesProductSegmentFilter(
     return formLower.includes('syrup') || formLower.includes('suspension') || formLower.includes('drops') || formLower.includes('gel') || formLower.includes('elixir');
   }
   if (filterType === 'Cosmetic') {
-    return cat === 'Cosmetics & Beauty' || cat === 'Shampoo & Hair Care' || cat === 'Soaps, Body Wash & Sanitizers';
+    return (
+      cat === 'Cosmetics & Beauty' ||
+      cat === 'Shampoo & Hair Care' ||
+      cat === 'Soaps, Body Wash & Sanitizers' ||
+      formLower.includes('shampoo') ||
+      formLower.includes('face wash') ||
+      formLower.includes('cleanser') ||
+      formLower.includes('sunscreen') ||
+      formLower.includes('body wash')
+    );
   }
   if (filterType === 'Beverage') {
     return cat === 'Cold Drinks & Beverages' || cat === 'Health Drinks & Nutrition';
@@ -524,6 +550,7 @@ export const MedicineMasterPage: React.FC = () => {
         (m.salt || '').toLowerCase().includes(q) ||
         (m.brand || '').toLowerCase().includes(q) ||
         (m.manufacturer || '').toLowerCase().includes(q) ||
+        (m.unit || '').toLowerCase().includes(q) ||
         (m.barcode || '').includes(searchTerm.trim()) ||
         (m.rackNumber || '').toLowerCase().includes(q);
       const matchCat = selectedCategory === 'All' || m.category === selectedCategory;
@@ -579,6 +606,7 @@ export const MedicineMasterPage: React.FC = () => {
         (m.brand || '').toLowerCase().includes(q) ||
         (m.manufacturer || '').toLowerCase().includes(q) ||
         (m.category || '').toLowerCase().includes(q) ||
+        (m.standardPackaging || '').toLowerCase().includes(q) ||
         (m.barcode || '').includes(masterSearch.trim())
       );
     });
@@ -1091,17 +1119,23 @@ export const MedicineMasterPage: React.FC = () => {
             <span>Camera Scan</span>
           </button>
 
-          {/* 1-Click Sync All Default 13,600+ Products when missing */}
-          {medicines.length < 10000 && (
+          {/* 1-Click Sync All Default Directory Products when missing */}
+          {!loading &&
+            (medicines.length < 10000 ||
+              (masterMedicines.length > 0 && medicines.length < masterMedicines.length - 5)) && (
             <button
               type="button"
               disabled={isSyncingDefaults}
               onClick={() => handleSyncFullDefaultCatalog('ALL')}
               className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
-              title="Populate all 13,600+ default Tablets, Generics, Syrups, Cosmetics & Cold Drinks into your store"
+              title="Populate all default Tablets, Generics, Syrups, Cosmetics, Shampoos, Face Wash & Cold Drinks into your store"
             >
               <Database className="w-4 h-4 text-amber-600" />
-              <span>{isSyncingDefaults ? 'Syncing 13,600+...' : 'Sync Default Catalog (13,600+)'}</span>
+              <span>
+                {isSyncingDefaults
+                  ? `Syncing ${(masterMedicines.length || 14300).toLocaleString('en-IN')}+...`
+                  : `Sync Default Catalog (${(masterMedicines.length || 14300).toLocaleString('en-IN')}+)`}
+              </span>
             </button>
           )}
 

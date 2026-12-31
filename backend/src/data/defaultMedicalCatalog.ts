@@ -1,6 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vm from 'vm';
+import {
+  PUNE_REGULAR_MEDICAL_ITEMS,
+  SHAMPOO_AND_HAIR_CARE_GROUPS,
+  FACE_WASH_AND_SKIN_COSMETIC_GROUPS,
+  type CosmeticPackMatrixGroup
+} from './puneAndCosmeticCatalog';
 
 export interface DefaultCatalogItem {
   id: string;
@@ -574,9 +580,9 @@ export function getDefaultMedicalCatalog(): DefaultCatalogItem[] {
     const idx = serial++;
     const rackBand = String.fromCharCode(65 + (idx % 8)); // A..H
     const rackRow = ((idx % 12) + 1).toString().padStart(2, '0');
-    const mrp = Math.max(5, Math.round(item.standardMrp * 100) / 100);
-    const purchasePrice = Math.max(2, Math.round(item.purchasePrice * 100) / 100);
-    const sellingPrice = Math.max(2, Math.round(item.sellingPrice * 100) / 100);
+    const mrp = Math.max(1, Math.round(item.standardMrp * 100) / 100);
+    const purchasePrice = Math.max(0.5, Math.round(item.purchasePrice * 100) / 100);
+    const sellingPrice = Math.max(1, Math.round(item.sellingPrice * 100) / 100);
 
     catalog.push({
       id: item.explicitId || `MM-${String(idx).padStart(5, '0')}`,
@@ -629,8 +635,8 @@ export function getDefaultMedicalCatalog(): DefaultCatalogItem[] {
     });
   }
 
-  // 2. Curated Flagships across Tablets, Syrups, Cosmetics, Cold Drinks, Balms, Pads, Surgical
-  for (const item of CURATED_MEDICAL_AND_FMCG) {
+  // 2. Curated Flagships + Pune/Maharashtra Regular Counter Tab-10 & Fast-Moving Medicines
+  for (const item of [...CURATED_MEDICAL_AND_FMCG, ...PUNE_REGULAR_MEDICAL_ITEMS]) {
     const pRate = item.productType === 'Beverage' || item.productType === 'FMCG' ? 0.82 : 0.74;
     const sRate = item.productType === 'Beverage' ? 1.0 : 0.92;
     pushUnique({
@@ -682,6 +688,49 @@ export function getDefaultMedicalCatalog(): DefaultCatalogItem[] {
       });
     });
   }
+
+  // 3b. All Shampoo, Hair Care, Face Wash & Cosmetic Brands across Small-to-Big Pack Sizes
+  const appendCosmeticPackMatrix = (groups: CosmeticPackMatrixGroup[]) => {
+    for (const grp of groups) {
+      grp.variants.forEach((variantName, vIdx) => {
+        grp.packs.forEach((packSpec) => {
+          const rawMrp = Math.round(grp.baseMrp100 * packSpec.mrpMultiplier + (vIdx % 4) * 5);
+          const boundedMrp =
+            packSpec.minMrp !== undefined && packSpec.maxMrp !== undefined
+              ? Math.min(packSpec.maxMrp, Math.max(packSpec.minMrp, rawMrp))
+              : packSpec.minMrp !== undefined
+              ? Math.max(packSpec.minMrp, rawMrp)
+              : rawMrp;
+          const displayName = variantName.toLowerCase().includes(grp.brand.toLowerCase().split(' ')[0])
+            ? `${variantName} (${packSpec.label})`
+            : `${grp.brand} ${variantName} (${packSpec.label})`;
+
+          pushUnique({
+            name: displayName,
+            genericName: `${grp.brand} ${variantName} — ${packSpec.label}`,
+            brand: grp.brand,
+            manufacturer: grp.manufacturer,
+            composition: `${variantName} — Pack Size ${packSpec.label}`,
+            category: grp.category,
+            salt: variantName,
+            hsnCode: grp.hsnCode,
+            gstRate: grp.gstRate,
+            standardMrp: boundedMrp,
+            purchasePrice: boundedMrp * 0.78,
+            sellingPrice: boundedMrp * (boundedMrp <= 10 ? 1.0 : 0.95),
+            prescriptionCategory: 'OTC',
+            dosageForm: grp.dosageForm,
+            productType: grp.productType,
+            standardPackaging: packSpec.label,
+            therapeuticClass: `${grp.category} • ${packSpec.label}`
+          });
+        });
+      });
+    }
+  };
+
+  appendCosmeticPackMatrix(SHAMPOO_AND_HAIR_CARE_GROUPS);
+  appendCosmeticPackMatrix(FACE_WASH_AND_SKIN_COSMETIC_GROUPS);
 
   // 4. Cold Drinks, Balms, Hygiene, Baby Care, Oral & Surgical Extensions (~850 SKUs)
   for (const group of COLD_DRINK_AND_FMCG_LINES) {
@@ -766,7 +815,7 @@ export function getDefaultMedicalCatalog(): DefaultCatalogItem[] {
         prescriptionCategory: mol.schedule,
         dosageForm: mol.form,
         productType: 'Standard',
-        standardPackaging: mol.pack,
+        standardPackaging: mol.pack === 'Strip of 10' ? '10 Tab Strip' : mol.pack,
         therapeuticClass: mol.therapeuticClass
       });
     });
@@ -794,7 +843,7 @@ export function getDefaultMedicalCatalog(): DefaultCatalogItem[] {
         prescriptionCategory: mol.schedule,
         dosageForm: `Generic ${mol.form}`,
         productType: 'Generic',
-        standardPackaging: mol.pack,
+        standardPackaging: mol.pack === 'Strip of 10' ? '10 Tab Strip' : mol.pack,
         therapeuticClass: `Generic • ${mol.therapeuticClass}`
       });
     });
