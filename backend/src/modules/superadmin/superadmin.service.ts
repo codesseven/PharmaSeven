@@ -1140,10 +1140,122 @@ export class SuperAdminService {
     return updated;
   }
 
+  private static readonly ALLOWED_SUBADMIN_ROLES = new Set([
+    'CUSTOMER_SUPPORT',
+    'LICENSE_OFFICER',
+    'FINANCE_OFFICER',
+    'TECH_OPS',
+    'CUSTOM'
+  ]);
+
+  private static readonly ALLOWED_SUBADMIN_SCOPES = new Set([
+    'SUPPORT_TICKETS_VIEW',
+    'SUPPORT_TICKETS_RESOLVE',
+    'PAYMENTS_VIEW',
+    'PAYMENTS_APPROVE',
+    'DEVICES_VIEW',
+    'DEVICES_REVOKE',
+    'LICENSES_VIEW',
+    'LICENSES_EXTEND',
+    'LICENSES_GENERATE',
+    'BROADCAST_VIEW',
+    'TENANTS_VIEW',
+    'SUBSCRIPTIONS_VIEW',
+    'SYSTEM_HEALTH_VIEW',
+    'AUDIT_VIEW'
+  ]);
+
+  private normalizeSubAdminRole(raw?: string): 'CUSTOMER_SUPPORT' | 'LICENSE_OFFICER' | 'FINANCE_OFFICER' | 'TECH_OPS' | 'CUSTOM' {
+    const val = String(raw || '').trim().toUpperCase();
+    if (val === 'ROOT' || val === 'SUPER_ADMIN' || val === 'ROOT_SUPER_ADMIN') {
+      throw new BadRequestException('Privilege escalation blocked: Sub-Admins cannot hold ROOT role.');
+    }
+    if (val === 'LICENSE_ASSISTANT' || val === 'LICENSING_OFFICER') return 'LICENSE_OFFICER';
+    if (val === 'COMPLIANCE_AUDITOR') return 'CUSTOM';
+    if (SuperAdminService.ALLOWED_SUBADMIN_ROLES.has(val)) {
+      return val as any;
+    }
+    return 'CUSTOMER_SUPPORT';
+  }
+
+  private sanitizeSubAdminScopes(raw: unknown): string[] {
+    const list = Array.isArray(raw)
+      ? raw
+      : typeof raw === 'string'
+      ? raw.split(/[\s,]+/)
+      : [];
+    const normalized = new Set<string>();
+    for (const entry of list) {
+      const s = String(entry || '').trim().toUpperCase();
+      if (!s || s === 'ALL' || s === 'ROOT' || s === 'SUPER_ADMIN') continue;
+      const mapped =
+        s === 'HARDWARE_VIEW'
+          ? 'DEVICES_VIEW'
+          : s === 'HARDWARE_REVOKE'
+          ? 'DEVICES_REVOKE'
+          : s === 'LICENSES_MANAGE'
+          ? 'LICENSES_EXTEND'
+          : s;
+      if (SuperAdminService.ALLOWED_SUBADMIN_SCOPES.has(mapped)) {
+        normalized.add(mapped);
+      }
+    }
+    if (normalized.size === 0) {
+      normalized.add('SUPPORT_TICKETS_VIEW');
+    }
+    return Array.from(normalized);
+  }
+
+  private async recordSubAdminAudit(
+    action: string,
+    details: Record<string, any>,
+    superAdmin?: { id?: string; email?: string } | null
+  ) {
+    await this.prisma.auditLog.create({
+      data: {
+        actorType: 'ROOT_SUPER_ADMIN',
+        actorEmail: superAdmin?.email || 'admin@codesseven.com',
+        ...(superAdmin?.id ? { superAdminId: superAdmin.id } : {}),
+        action,
+        module: 'SUB_ADMIN_GOVERNANCE',
+        details
+      }
+    }).catch(() => {});
+  }
+
+  private serializeSubAdmin(sa: any, assignedTicketsCount = 0) {
+    const { passwordHash: _passwordHash, ...safe } = sa || {};
+    const scopes = Array.isArray(sa?.permissionScopes)
+      ? sa.permissionScopes.map(String)
+      : [];
+    return {
+      ...safe,
+      adminLevel: 'SUB_ADMIN',
+      subAdminRole: sa.role || 'CUSTOMER_SUPPORT',
+      role: sa.role || 'CUSTOMER_SUPPORT',
+      permissionScopes: scopes,
+      assignedTicketsCount
+    };
+  }
+
   async getSubAdmins() {
-    return this.prisma.subAdmin.findMany({
-      orderBy: { createdAt: 'desc' }
-    });
+    const [subAdmins, assignedTickets] = await Promise.all([
+      this.prisma.subAdmin.findMany({
+        orderBy: { createdAt: 'desc' }
+      }),
+      this.prisma.supportTicket.findMany({
+        where: { assignedAdminId: { not: null } },
+        select: { assignedAdminId: true }
+      })
+    ]);
+
+    const ticketCounts = new Map<string, number>();
+    for (const t of assignedTickets) {
+      if (!t.assignedAdminId) continue;
+      ticketCounts.set(t.assignedAdminId, (ticketCounts.get(t.assignedAdminId) || 0) + 1);
+    }
+
+    return subAdmins.map((sa) => this.serializeSubAdmin(sa, ticketCounts.get(sa.id) || 0));
   }
 
   async getSupportTickets() {
@@ -1349,31 +1461,63 @@ export class SuperAdminService {
   }
 
   async createSubAdmin(dto: any) {
+    const email = String(dto.email || '').trim().toLowerCase();
+    if (!email || !email.includes('@')) {
+      throw new BadRequestException('Valid official email address is required.');
+    }
+
+    const duplicate = await this.prisma.subAdmin.findUnique({ where: { email } });
+    if (duplicate) {
+      throw new BadRequestException(`An officer account with "${email}" already exists.`);
+    }
+
+    const rawPassword = String(dto.password || 'Support@Codesseven2026').trim();
+    if (rawPassword.length < 6) {
+      throw new BadRequestException('Sub-Admin password must be at least 6 characters.');
+    }
+
     const root = await this.prisma.superAdmin.findFirst();
-    const rawPassword = dto.password || 'Support@Codesseven2026';
     const hash = await bcrypt.hash(rawPassword, 10);
-    const roleVal = dto.role || dto.subAdminRole || 'CUSTOMER_SUPPORT';
+    const roleVal = this.normalizeSubAdminRole(dto.role || dto.subAdminRole);
+    const safeScopes = this.sanitizeSubAdminScopes(dto.permissionScopes);
+
     const sub = await this.prisma.subAdmin.create({
       data: {
-        email: dto.email.trim().toLowerCase(),
+        email,
         passwordHash: hash,
-        fullName: dto.fullName || 'Sub Admin Officer',
-        phone: dto.phone || null,
+        fullName: String(dto.fullName || 'Sub Admin Officer').trim(),
+        phone: dto.phone ? String(dto.phone).trim() : null,
         role: roleVal,
-        permissionScopes: dto.permissionScopes || ['SUPPORT_TICKETS_VIEW', 'SUPPORT_TICKETS_RESOLVE'],
+        permissionScopes: safeScopes,
+        twoFactorEnabled: dto.twoFactorEnabled !== undefined ? Boolean(dto.twoFactorEnabled) : true,
+        isActive: dto.isActive !== undefined ? Boolean(dto.isActive) : true,
         createdById: root?.id
       }
     });
-    return { success: true, subAdmin: sub };
+
+    await this.recordSubAdminAudit(
+      'CREATE_SUB_ADMIN',
+      { subAdminId: sub.id, email: sub.email, role: roleVal, scopeCount: safeScopes.length },
+      root
+    );
+
+    return {
+      success: true,
+      message: `Sub-Admin "${sub.fullName}" provisioned safely with ${roleVal} authority.`,
+      subAdmin: this.serializeSubAdmin(sub, 0)
+    };
   }
 
   async deleteSubAdmin(id: string) {
+    const existing = await this.prisma.subAdmin.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Sub-Admin account not found');
     await this.prisma.supportTicket.updateMany({
       where: { assignedAdminId: id },
       data: { assignedAdminId: null }
     });
     await this.prisma.subAdmin.delete({ where: { id } });
-    return { success: true, message: 'Sub-Admin account revoked successfully.' };
+    await this.recordSubAdminAudit('DELETE_SUB_ADMIN', { subAdminId: id, email: existing.email });
+    return { success: true, message: `Sub-Admin "${existing.fullName}" revoked permanently.` };
   }
 
   async toggleSubAdminStatus(id: string) {
@@ -1383,7 +1527,12 @@ export class SuperAdminService {
       where: { id },
       data: { isActive: !sub.isActive }
     });
-    return { success: true, subAdmin: updated };
+    await this.recordSubAdminAudit(updated.isActive ? 'ENABLE_SUB_ADMIN' : 'DISABLE_SUB_ADMIN', {
+      subAdminId: id,
+      email: updated.email,
+      isActive: updated.isActive
+    });
+    return { success: true, subAdmin: this.serializeSubAdmin(updated, 0) };
   }
 
   async getAuditLogs() {
@@ -3657,18 +3806,44 @@ export class SuperAdminService {
 
     const data: any = {};
     if (dto.fullName !== undefined) data.fullName = String(dto.fullName).trim();
-    if (dto.email !== undefined) data.email = String(dto.email).trim().toLowerCase();
+    if (dto.email !== undefined) {
+      const nextEmail = String(dto.email).trim().toLowerCase();
+      if (nextEmail !== existing.email) {
+        const dup = await this.prisma.subAdmin.findUnique({ where: { email: nextEmail } });
+        if (dup) throw new BadRequestException(`Email "${nextEmail}" is already assigned to another officer.`);
+      }
+      data.email = nextEmail;
+    }
     if (dto.phone !== undefined) data.phone = dto.phone || null;
-    if (dto.role !== undefined || dto.subAdminRole !== undefined) data.role = dto.role || dto.subAdminRole;
-    if (dto.permissionScopes !== undefined) data.permissionScopes = dto.permissionScopes;
+    if (dto.role !== undefined || dto.subAdminRole !== undefined) {
+      data.role = this.normalizeSubAdminRole(dto.role || dto.subAdminRole);
+    }
+    if (dto.permissionScopes !== undefined) {
+      data.permissionScopes = this.sanitizeSubAdminScopes(dto.permissionScopes);
+    }
     if (dto.isActive !== undefined) data.isActive = Boolean(dto.isActive);
     if (dto.twoFactorEnabled !== undefined) data.twoFactorEnabled = Boolean(dto.twoFactorEnabled);
-    if (dto.password && String(dto.password).trim().length >= 6) {
-      data.passwordHash = await bcrypt.hash(String(dto.password).trim(), 10);
+    if (dto.password && String(dto.password).trim().length > 0) {
+      const cleanPwd = String(dto.password).trim();
+      if (cleanPwd.length < 6) {
+        throw new BadRequestException('New password must be at least 6 characters.');
+      }
+      data.passwordHash = await bcrypt.hash(cleanPwd, 10);
     }
 
     const updated = await this.prisma.subAdmin.update({ where: { id }, data });
-    return { success: true, message: `Sub-Admin "${updated.fullName}" updated successfully.`, subAdmin: updated };
+    await this.recordSubAdminAudit('UPDATE_SUB_ADMIN', {
+      subAdminId: id,
+      email: updated.email,
+      role: updated.role,
+      isActive: updated.isActive
+    });
+
+    return {
+      success: true,
+      message: `Sub-Admin "${updated.fullName}" updated successfully.`,
+      subAdmin: this.serializeSubAdmin(updated, 0)
+    };
   }
 
   async updateTrialApplication(id: string, dto: any) {

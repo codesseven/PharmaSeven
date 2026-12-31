@@ -518,9 +518,106 @@ async function run() {
     });
     assert.equal(delPlanRes.ok, true);
 
+    // 10. Verify Zero-Trust Sub-Admins & Roles API Security + Chrome Hierarchy Console + Security Matrix
+    const rootBlockRes = await fetch(`${baseUrl}/api/super-admin/sub-admins`, {
+      method: 'POST',
+      headers: saHeaders,
+      body: JSON.stringify({
+        email: 'escalate@codesseven.com',
+        password: 'TestPassword@123',
+        fullName: 'Privilege Test',
+        role: 'ROOT',
+        permissionScopes: ['ALL']
+      })
+    });
+    assert.equal(rootBlockRes.status, 400, 'Privilege escalation to ROOT role must be strictly rejected');
+
+    const createLicOfficerRes = await fetch(`${baseUrl}/api/super-admin/sub-admins`, {
+      method: 'POST',
+      headers: saHeaders,
+      body: JSON.stringify({
+        email: 'lic.test@codesseven.com',
+        password: 'LicOfficer@2027',
+        fullName: 'Test Licensing Officer',
+        role: 'LICENSE_OFFICER',
+        permissionScopes: ['ALL', 'LICENSES_VIEW', 'DEVICES_VIEW']
+      })
+    });
+    assert.equal(createLicOfficerRes.status, 200);
+    const createdOfficer = (await createLicOfficerRes.json()).subAdmin;
+    assert.equal(createdOfficer.passwordHash, undefined, 'passwordHash must NEVER be exposed by Super Admin API');
+    assert.equal(createdOfficer.subAdminRole, 'LICENSE_OFFICER');
+    assert.equal(createdOfficer.permissionScopes.includes('ALL'), false, 'ALL wildcard scope must be stripped cleanly');
+
+    const officerLoginRes = await fetch(`${baseUrl}/api/sub-admin/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'lic.test@codesseven.com', password: 'LicOfficer@2027' })
+    });
+    assert.equal(officerLoginRes.ok, true);
+    const officerAuth = await officerLoginRes.json();
+    const officerHeaders = { Authorization: `Bearer ${officerAuth.token}`, 'Content-Type': 'application/json' };
+
+    const allowedLicRes = await fetch(`${baseUrl}/api/sub-admin/licenses`, { headers: officerHeaders });
+    assert.equal(allowedLicRes.status, 200, 'Officer with LICENSES_VIEW should access /api/sub-admin/licenses');
+    const forbiddenRootRes = await fetch(`${baseUrl}/api/super-admin/tenants`, { headers: officerHeaders });
+    assert.equal(forbiddenRootRes.status, 403, 'Sub-Admin MUST NOT access Root SuperAdmin endpoints');
+    const forbiddenPayApproveRes = await fetch(`${baseUrl}/api/sub-admin/payments`, { headers: officerHeaders });
+    assert.equal(forbiddenPayApproveRes.status, 403, 'Sub-Admin without PAYMENTS_VIEW MUST get 403');
+
+    await cdp.eval(`(() => {
+      const refBtn = document.querySelector('button[title="Refresh Central Store"]');
+      if (refBtn) refBtn.click();
+      const btn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Sub Admins & Roles'));
+      if (btn) btn.click();
+      return Boolean(btn);
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Delegated Sub-Admin Hierarchy (Level 2)') && document.body.textContent.includes('Zero-Trust DB Guard Active') && document.body.textContent.includes('Test Licensing Officer')`);
+
+    const subRoleText = await cdp.eval(`document.querySelector('table')?.textContent || ''`);
+    assert.equal(subRoleText.includes('LICENSE_OFFICER'), true, 'Role badge & code must render cleanly (not blank)');
+
+    await cdp.eval(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Security Matrix'));
+      if (btn) btn.click();
+      return Boolean(btn);
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Role-Based Access Control (RBAC) Security Matrix') && document.body.textContent.includes('BLOCKED')`);
+
+    await cdp.eval(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Officers ('));
+      if (btn) btn.click();
+      return Boolean(btn);
+    })()`);
+    await cdp.waitFor(`Boolean(Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Create Delegated Sub-Admin')))`);
+    await cdp.eval(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Create Delegated Sub-Admin'));
+      if (btn) btn.click();
+      return Boolean(btn);
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Provision Delegated Sub-Admin Account') && document.body.textContent.includes('DEVICES_REVOKE') && document.body.textContent.includes('Auto-Generate Strong')`);
+    await cdp.eval(`(() => {
+      const cancelBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Cancel');
+      if (cancelBtn) cancelBtn.click();
+    })()`);
+
+    // Toggle Disable -> immediate Sub-Admin session cutoff (401), then cleanup
+    const toggleRes = await fetch(`${baseUrl}/api/super-admin/sub-admins/${createdOfficer.id}/toggle-status`, {
+      method: 'POST',
+      headers: saHeaders
+    });
+    assert.equal(toggleRes.ok, true, 'Toggle Sub-Admin status must return 200');
+    const cutoffRes = await fetch(`${baseUrl}/api/sub-admin/licenses`, { headers: officerHeaders });
+    assert.equal(cutoffRes.status, 401, 'Disabled Sub-Admin token must be cut off immediately on live DB check');
+    const delOfficerRes = await fetch(`${baseUrl}/api/super-admin/sub-admins/${createdOfficer.id}`, {
+      method: 'DELETE',
+      headers: saHeaders
+    });
+    assert.equal(delOfficerRes.ok, true);
+
     const uiErrs = await cdp.eval(`window.__p7Errors || []`);
     assert.deepEqual(uiErrs, [], `Unexpected Super Admin UI errors: ${JSON.stringify(uiErrs)}`);
-    console.log('[PASS] Super Admin Portal Chrome check: All Pro Actions modals, Pricing Studio (KPIs, GST Toggle, Matrix, Clone), In-App Confirm, Live Infra & Governance verified cleanly');
+    console.log('[PASS] Super Admin Portal Chrome check: All Pro Actions modals, Pricing Studio, Sub-Admin Zero-Trust Roles & Matrix, In-App Confirm, Live Infra & Governance verified cleanly');
   } finally {
     try { cdp?.close(); } catch {}
     try { chromeProc?.kill(); } catch {}

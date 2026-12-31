@@ -7,6 +7,7 @@ import { getJwtSecret } from '../config/security.config';
 let guardPrisma: PrismaClient | null = null;
 function getPrisma(injected?: PrismaService): PrismaClient {
   if (injected) return injected;
+  if (PrismaService.activeInstance) return PrismaService.activeInstance;
   if (!guardPrisma) guardPrisma = new PrismaClient();
   return guardPrisma;
 }
@@ -47,6 +48,21 @@ export class SuperAdminGuard implements CanActivate {
     request.user = decoded;
     return true;
   }
+}
+
+const SCOPE_ALIASES: Record<string, string[]> = {
+  DEVICES_VIEW: ['HARDWARE_VIEW'],
+  HARDWARE_VIEW: ['DEVICES_VIEW'],
+  DEVICES_REVOKE: ['HARDWARE_REVOKE'],
+  HARDWARE_REVOKE: ['DEVICES_REVOKE'],
+  LICENSES_EXTEND: ['LICENSES_MANAGE'],
+  LICENSES_MANAGE: ['LICENSES_EXTEND']
+};
+
+function hasEffectiveSubAdminScope(liveScopes: string[], requiredScope: string): boolean {
+  if (liveScopes.includes(requiredScope)) return true;
+  const aliases = SCOPE_ALIASES[requiredScope] || [];
+  return aliases.some((alias) => liveScopes.includes(alias));
 }
 
 @Injectable()
@@ -108,7 +124,7 @@ export class SubAdminGuard implements CanActivate {
       return true;
     }
 
-    if (this.requiredScope && !liveScopes.includes(this.requiredScope)) {
+    if (this.requiredScope && !hasEffectiveSubAdminScope(liveScopes, this.requiredScope)) {
       throw new ForbiddenException(`PRIVILEGE_RESTRICTED: Missing required scope: ${this.requiredScope}`);
     }
 

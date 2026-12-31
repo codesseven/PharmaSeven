@@ -128,6 +128,59 @@ const QUICK_PLAN_FEATURES = [
   'Priority Phone, WhatsApp & SLA Support'
 ];
 
+const SUBADMIN_ROLE_META: Record<
+  string,
+  { label: string; description: string; badgeCls: string; defaultScopes: string[] }
+> = {
+  CUSTOMER_SUPPORT: {
+    label: 'Customer Support',
+    description: 'Ticket triage, customer replies, system broadcasts & read-only client lookup',
+    badgeCls: 'bg-amber-50 text-amber-800 border-amber-200',
+    defaultScopes: ['SUPPORT_TICKETS_VIEW', 'SUPPORT_TICKETS_RESOLVE', 'BROADCAST_VIEW', 'TENANTS_VIEW']
+  },
+  LICENSE_OFFICER: {
+    label: 'Licensing Officer',
+    description: 'License registry, 7-day trial grace extensions, key issuance & terminal visibility',
+    badgeCls: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+    defaultScopes: ['LICENSES_VIEW', 'LICENSES_EXTEND', 'LICENSES_GENERATE', 'DEVICES_VIEW', 'TENANTS_VIEW']
+  },
+  FINANCE_OFFICER: {
+    label: 'Finance Officer',
+    description: 'SaaS revenue ledger verification, offline NEFT/RTGS/Cheque payment approvals & audit read',
+    badgeCls: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    defaultScopes: ['PAYMENTS_VIEW', 'PAYMENTS_APPROVE', 'SUBSCRIPTIONS_VIEW', 'AUDIT_VIEW', 'TENANTS_VIEW']
+  },
+  TECH_OPS: {
+    label: 'Tech Ops & Hardware',
+    description: 'POS terminal authorization, cloned .EXE anti-piracy revocation, infrastructure health & audit logs',
+    badgeCls: 'bg-cyan-50 text-cyan-800 border-cyan-200',
+    defaultScopes: ['DEVICES_VIEW', 'DEVICES_REVOKE', 'SYSTEM_HEALTH_VIEW', 'AUDIT_VIEW']
+  },
+  CUSTOM: {
+    label: 'Custom Scoped Officer',
+    description: 'Zero-trust custom officer restricted strictly to manually checked scopes below',
+    badgeCls: 'bg-violet-50 text-violet-800 border-violet-200',
+    defaultScopes: ['SUPPORT_TICKETS_VIEW', 'TENANTS_VIEW']
+  }
+};
+
+const CANONICAL_SUBADMIN_SCOPES: Array<{ scope: string; module: string; label: string }> = [
+  { scope: 'SUPPORT_TICKETS_VIEW', module: 'Support', label: 'View Support Tickets' },
+  { scope: 'SUPPORT_TICKETS_RESOLVE', module: 'Support', label: 'Reply & Resolve Tickets' },
+  { scope: 'BROADCAST_VIEW', module: 'Support', label: 'View System Broadcasts' },
+  { scope: 'PAYMENTS_VIEW', module: 'Finance', label: 'View Finance Ledger' },
+  { scope: 'PAYMENTS_APPROVE', module: 'Finance', label: 'Approve Offline Payments' },
+  { scope: 'SUBSCRIPTIONS_VIEW', module: 'Finance', label: 'View Subscription Plans' },
+  { scope: 'LICENSES_VIEW', module: 'Licensing', label: 'View Client Licenses' },
+  { scope: 'LICENSES_EXTEND', module: 'Licensing', label: 'Grant Grace Extensions' },
+  { scope: 'LICENSES_GENERATE', module: 'Licensing', label: 'Generate New Keys' },
+  { scope: 'DEVICES_VIEW', module: 'Hardware', label: 'View Hardware Terminals' },
+  { scope: 'DEVICES_REVOKE', module: 'Hardware', label: 'Block / Revoke .EXE Terminals' },
+  { scope: 'TENANTS_VIEW', module: 'Directory', label: 'View Store Profiles' },
+  { scope: 'SYSTEM_HEALTH_VIEW', module: 'Infra', label: 'View Cluster Health' },
+  { scope: 'AUDIT_VIEW', module: 'Security', label: 'View Security Audit Logs' }
+];
+
 const PLAN_STUDIO_TEMPLATES = [
   {
     label: 'Retail Starter (30d)',
@@ -372,13 +425,14 @@ const ADV_ENTITY_SCHEMAS: Record<AdvEntityKind, { title: string; endpoint: strin
         label: 'Delegated Role',
         type: 'select',
         options: [
-          { value: 'CUSTOMER_SUPPORT', label: 'CUSTOMER_SUPPORT' },
-          { value: 'FINANCE_OFFICER', label: 'FINANCE_OFFICER' },
-          { value: 'TECH_OPS', label: 'TECH_OPS' },
-          { value: 'COMPLIANCE_AUDITOR', label: 'COMPLIANCE_AUDITOR' }
+          { value: 'CUSTOMER_SUPPORT', label: 'CUSTOMER_SUPPORT (Support Desk)' },
+          { value: 'LICENSE_OFFICER', label: 'LICENSE_OFFICER (Licensing & Grace)' },
+          { value: 'FINANCE_OFFICER', label: 'FINANCE_OFFICER (Payments & GST)' },
+          { value: 'TECH_OPS', label: 'TECH_OPS (Hardware & Device Security)' },
+          { value: 'CUSTOM', label: 'CUSTOM (Granular Scoped Officer)' }
         ]
       },
-      { key: 'password', label: 'New Password (leave blank to keep existing)', type: 'text', placeholder: 'Min 6 chars (optional)' },
+      { key: 'password', label: 'Reset Password (optional)', type: 'text', placeholder: 'Min 6 chars (leave blank to keep)' },
       { key: 'scopesText', label: 'Permission Scopes (comma-separated)', type: 'text' },
       { key: 'isActive', label: 'Account Active', type: 'boolean' },
       { key: 'twoFactorEnabled', label: '2FA Enforced', type: 'boolean' }
@@ -781,13 +835,25 @@ export const SuperAdminPortal: React.FC = () => {
   const [selectedPharmacyForDetail, setSelectedPharmacyForDetail] = useState<Tenant | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
 
-  // Form States: Sub-Admin Creation
+  // Form States: Sub-Admin Creation & Security Console
   const [subEmail, setSubEmail] = useState<string>('');
   const [subPassword, setSubPassword] = useState<string>('');
   const [subFullName, setSubFullName] = useState<string>('');
   const [subPhone, setSubPhone] = useState<string>('');
   const [subRole, setSubRole] = useState<string>('CUSTOMER_SUPPORT');
-  const [subScopes, setSubScopes] = useState<string[]>(['SUPPORT_TICKETS_VIEW', 'SUPPORT_TICKETS_RESOLVE']);
+  const [subScopes, setSubScopes] = useState<string[]>(SUBADMIN_ROLE_META.CUSTOMER_SUPPORT.defaultScopes);
+  const [subEnforce2Fa, setSubEnforce2Fa] = useState<boolean>(true);
+  const [subSearchQuery, setSubSearchQuery] = useState<string>('');
+  const [subRoleFilter, setSubRoleFilter] = useState<string>('ALL');
+  const [subViewMode, setSubViewMode] = useState<'directory' | 'matrix'>('directory');
+  const [subFormError, setSubFormError] = useState<string | null>(null);
+  const [subFormSaving, setSubFormSaving] = useState<boolean>(false);
+  const [subResetPwdModal, setSubResetPwdModal] = useState<{
+    admin: any;
+    password: string;
+    saving: boolean;
+    error?: string;
+  } | null>(null);
 
   // Form States: License Generation
   const [genPlanId, setGenPlanId] = useState<string>('PLAN-YEARLY-365D');
@@ -1885,33 +1951,78 @@ export const SuperAdminPortal: React.FC = () => {
     }
   };
 
+  const generateStrongSubPassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789@#';
+    let out = 'Ph7@';
+    for (let i = 0; i < 10; i++) {
+      out += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return out;
+  };
+
   // Create Delegated Sub Admin
   const handleCreateSubAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubFormError(null);
+    setSubFormSaving(true);
     try {
       const res = await fetchWithAuth('/api/super-admin/sub-admins', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: subEmail,
+          email: subEmail.trim().toLowerCase(),
           password: subPassword,
-          fullName: subFullName,
-          phone: subPhone,
+          fullName: subFullName.trim(),
+          phone: subPhone.trim(),
+          role: subRole,
           subAdminRole: subRole,
-          permissionScopes: subScopes
+          permissionScopes: subScopes,
+          twoFactorEnabled: subEnforce2Fa
         })
       });
-      const data = await res.json();
-      if (data.success) {
-        setIsCreateSubAdminModalOpen(false);
-        setSubEmail('');
-        setSubPassword('');
-        setSubFullName('');
-        setSubPhone('');
-        await loadAllData();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data?.message || 'Failed to provision Sub-Admin account');
       }
-    } catch (err) {
-      console.error('Failed to create Sub Admin:', err);
+      setIsCreateSubAdminModalOpen(false);
+      setSubEmail('');
+      setSubPassword('');
+      setSubFullName('');
+      setSubPhone('');
+      setSubRole('CUSTOMER_SUPPORT');
+      setSubScopes(SUBADMIN_ROLE_META.CUSTOMER_SUPPORT.defaultScopes);
+      setCopyFeedback(data.message || 'Sub-Admin officer provisioned with strict scope isolation!');
+      setTimeout(() => setCopyFeedback(null), 3500);
+      await loadAllData();
+    } catch (err: any) {
+      setSubFormError(err?.message || 'Failed to provision Sub-Admin account');
+    } finally {
+      setSubFormSaving(false);
+    }
+  };
+
+  const handleSaveSubAdminPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!subResetPwdModal) return;
+    if (subResetPwdModal.password.trim().length < 6) {
+      setSubResetPwdModal({ ...subResetPwdModal, error: 'Password must be at least 6 characters.' });
+      return;
+    }
+    setSubResetPwdModal({ ...subResetPwdModal, saving: true, error: undefined });
+    try {
+      const res = await fetchWithAuth(`/api/super-admin/sub-admins/${subResetPwdModal.admin.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: subResetPwdModal.password.trim() })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.message || 'Failed to update password');
+      setCopyFeedback(`Password updated securely for ${subResetPwdModal.admin.fullName}`);
+      setTimeout(() => setCopyFeedback(null), 3500);
+      setSubResetPwdModal(null);
+      await loadAllData();
+    } catch (err: any) {
+      setSubResetPwdModal({ ...subResetPwdModal, saving: false, error: err?.message || 'Password reset failed' });
     }
   };
 
@@ -5734,319 +5845,673 @@ export const SuperAdminPortal: React.FC = () => {
 
 
         {/* ==================================================================== */}
-        {/* TAB 6B: SUB ADMINS & DELEGATED AUTHORITIES (LEVEL 2) */}
+        {/* TAB 6B: SUB ADMINS & ZERO-TRUST DELEGATED AUTHORITIES (LEVEL 2)      */}
         {/* ==================================================================== */}
-        {activeTab === 'subadmins' && (
-          <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h2 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-                  <Users className="w-6 h-6 text-[#008F91]" />
-                  <span>Delegated Sub-Admin Hierarchy (Level 2)</span>
-                </h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  CODESSEVEN Root Super Admin controls all delegated staff accounts with strict cryptographic scope isolation.
-                </p>
-              </div>
+        {activeTab === 'subadmins' && (() => {
+          const resolveRole = (s: any) => String(s?.subAdminRole || s?.role || 'CUSTOMER_SUPPORT').toUpperCase();
+          const nonRootAdmins = subAdmins.filter((s) => s.adminLevel !== 'ROOT_SUPER_ADMIN' && resolveRole(s) !== 'ROOT');
+          const activeAdminsCount = nonRootAdmins.filter((s) => s.isActive !== false).length;
+          const twoFaAdminsCount = nonRootAdmins.filter((s) => s.twoFactorEnabled !== false).length;
+          const supportCount = nonRootAdmins.filter((s) => resolveRole(s) === 'CUSTOMER_SUPPORT').length;
+          const licenseCount = nonRootAdmins.filter((s) => resolveRole(s) === 'LICENSE_OFFICER').length;
+          const financeCount = nonRootAdmins.filter((s) => resolveRole(s) === 'FINANCE_OFFICER').length;
+          const techOpsCount = nonRootAdmins.filter((s) => resolveRole(s) === 'TECH_OPS').length;
 
-              <button
-                onClick={() => setIsCreateSubAdminModalOpen(true)}
-                className="px-4 py-2.5 bg-[#008F91] hover:bg-[#16B8B0] text-white rounded-xl text-xs font-bold shadow-md transition-all flex items-center gap-2"
-              >
-                <UserPlus className="w-4 h-4" />
-                <span>Create Delegated Sub-Admin</span>
-              </button>
-            </div>
+          const filteredAdmins = subAdmins.filter((admin) => {
+            const r = admin.adminLevel === 'ROOT_SUPER_ADMIN' ? 'ROOT' : resolveRole(admin);
+            if (subRoleFilter === 'DISABLED' && admin.isActive !== false) return false;
+            if (subRoleFilter !== 'ALL' && subRoleFilter !== 'DISABLED' && r !== subRoleFilter) return false;
+            const q = subSearchQuery.trim().toLowerCase();
+            if (!q) return true;
+            const scopesStr = Array.isArray(admin.permissionScopes) ? admin.permissionScopes.join(' ').toLowerCase() : '';
+            return (
+              String(admin.fullName || '').toLowerCase().includes(q) ||
+              String(admin.email || '').toLowerCase().includes(q) ||
+              String(admin.phone || '').toLowerCase().includes(q) ||
+              r.toLowerCase().includes(q) ||
+              scopesStr.includes(q)
+            );
+          });
 
-            {/* Quick KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
-                <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Sub-Admins</div>
-                <div className="text-2xl font-black text-slate-900 mt-1">
-                  {subAdmins.filter(s => s.adminLevel === 'SUB_ADMIN').length}
+          const roleMatrixRows = [
+            {
+              capability: 'Support Tickets Reply & Resolve',
+              ROOT: true,
+              CUSTOMER_SUPPORT: true,
+              LICENSE_OFFICER: false,
+              FINANCE_OFFICER: false,
+              TECH_OPS: false,
+              CUSTOM: 'Scoped'
+            },
+            {
+              capability: 'Offline Payment Approvals (NEFT / UPI)',
+              ROOT: true,
+              CUSTOMER_SUPPORT: false,
+              LICENSE_OFFICER: false,
+              FINANCE_OFFICER: true,
+              TECH_OPS: false,
+              CUSTOM: 'Scoped'
+            },
+            {
+              capability: 'Issue Keys & +7d Trial Extensions',
+              ROOT: true,
+              CUSTOMER_SUPPORT: false,
+              LICENSE_OFFICER: true,
+              FINANCE_OFFICER: false,
+              TECH_OPS: false,
+              CUSTOM: 'Scoped'
+            },
+            {
+              capability: 'Device Revocation & Remote .EXE Control',
+              ROOT: true,
+              CUSTOMER_SUPPORT: false,
+              LICENSE_OFFICER: false,
+              FINANCE_OFFICER: false,
+              TECH_OPS: true,
+              CUSTOM: 'Scoped'
+            },
+            {
+              capability: 'Pricing Plans, Sub-Admin Creation & Tenant Delete',
+              ROOT: true,
+              CUSTOMER_SUPPORT: false,
+              LICENSE_OFFICER: false,
+              FINANCE_OFFICER: false,
+              TECH_OPS: false,
+              CUSTOM: false
+            }
+          ];
+
+          return (
+            <div className="space-y-6">
+              {/* Header + Controls */}
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-5 rounded-3xl border border-slate-200 shadow-xs">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-xl font-black text-[#003F46] flex items-center gap-2">
+                      <Users className="w-6 h-6 text-[#008F91]" />
+                      <span>Delegated Sub-Admin Hierarchy (Level 2)</span>
+                    </h2>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      Zero-Trust DB Guard Active
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-1">
+                    CODESSEVEN Root Super Admin governs all delegated staff with live DB scope verification, 2FA enforcement &amp; strict privilege isolation.
+                  </p>
                 </div>
-                <div className="text-[10px] text-teal-600 font-semibold mt-1">Delegated Accounts</div>
-              </div>
 
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
-                <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Support Officers</div>
-                <div className="text-2xl font-black text-amber-600 mt-1">
-                  {subAdmins.filter(s => s.subAdminRole === 'CUSTOMER_SUPPORT').length}
-                </div>
-                <div className="text-[10px] text-slate-500 mt-1">Ticket Resolution Scope</div>
-              </div>
-
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
-                <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Finance Officers</div>
-                <div className="text-2xl font-black text-emerald-600 mt-1">
-                  {subAdmins.filter(s => s.subAdminRole === 'FINANCE_OFFICER').length}
-                </div>
-                <div className="text-[10px] text-slate-500 mt-1">Offline Payment Approvals</div>
-              </div>
-
-              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
-                <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Tech Operations</div>
-                <div className="text-2xl font-black text-cyan-600 mt-1">
-                  {subAdmins.filter(s => s.subAdminRole === 'TECH_OPS').length}
-                </div>
-                <div className="text-[10px] text-slate-500 mt-1">Hardware Terminal Control</div>
-              </div>
-            </div>
-
-            {/* Sub-Admins Registry Table */}
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-              <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-                <div className="font-bold text-sm text-slate-900">Registered Platform Administrators</div>
-                <span className="text-xs text-slate-500 font-mono">Platform Tier: CODESSEVEN Enterprise</span>
-              </div>
-
-              <div className="overflow-x-auto w-full">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                    <tr>
-                      <th className="p-3.5">Administrator</th>
-                      <th className="p-3.5">Tier & Role</th>
-                      <th className="p-3.5">Delegated Permission Scopes</th>
-                      <th className="p-3.5">Account Status</th>
-                      <th className="p-3.5">Last Login / IP</th>
-                      <th className="p-3.5 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {subAdmins.map((admin) => {
-                      const isRoot = admin.adminLevel === 'ROOT_SUPER_ADMIN';
-                      return (
-                        <tr key={admin.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="p-3.5">
-                            <div className="font-bold text-slate-900">{admin.fullName}</div>
-                            <div className="text-[11px] text-slate-500 font-mono">{admin.email}</div>
-                            <div className="text-[10px] text-slate-400">{admin.phone}</div>
-                          </td>
-                          <td className="p-3.5">
-                            <span
-                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                                isRoot
-                                  ? 'bg-amber-100 text-amber-900 border border-amber-300'
-                                  : 'bg-teal-50 text-teal-800 border border-teal-200'
-                              }`}
-                            >
-                              {isRoot ? 'ROOT SUPER ADMIN' : admin.subAdminRole}
-                            </span>
-                          </td>
-                          <td className="p-3.5">
-                            <div className="flex flex-wrap gap-1 max-w-sm">
-                              {admin.permissionScopes?.map((scope: string) => (
-                                <span
-                                  key={scope}
-                                  className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold ${
-                                    scope === 'ALL'
-                                      ? 'bg-rose-100 text-rose-800 font-bold'
-                                      : 'bg-slate-100 text-slate-700'
-                                  }`}
-                                >
-                                  {scope}
-                                </span>
-                              ))}
-                            </div>
-                          </td>
-                          <td className="p-3.5">
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                admin.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
-                              }`}
-                            >
-                              {admin.isActive ? 'ACTIVE' : 'DEACTIVATED'}
-                            </span>
-                          </td>
-                          <td className="p-3.5 text-slate-600 font-mono text-[11px]">
-                            {admin.lastLoginAt ? new Date(admin.lastLoginAt).toLocaleString() : 'Never'}
-                            {admin.lastLoginIp && (
-                              <div className="text-[10px] text-slate-400">{admin.lastLoginIp}</div>
-                            )}
-                          </td>
-                          <td className="p-3.5 text-right">
-                            {isRoot ? (
-                              <span className="text-[10px] font-bold text-slate-400 uppercase">Primary Authority</span>
-                            ) : (
-                              <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                                <button
-                                  onClick={() => handleToggleSubAdminStatus(admin.id)}
-                                  className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
-                                    admin.isActive
-                                      ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
-                                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
-                                  }`}
-                                >
-                                  {admin.isActive ? 'Disable' : 'Enable'}
-                                </button>
-                                <AdvRowActions
-                                  compact
-                                  onEdit={() => openAdvEdit('subadmin', admin)}
-                                  onDelete={() => openAdvDelete('subadmin', admin.id, `${admin.fullName} (${admin.email})`)}
-                                />
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Modal: Create Delegated Sub Admin */}
-            {isCreateSubAdminModalOpen && (
-              <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50">
-                <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
-                    <div>
-                      <h3 className="text-base font-bold text-slate-900">Provision Delegated Sub-Admin Account</h3>
-                      <p className="text-xs text-slate-500">Assign specific operational scopes without platform elevation.</p>
-                    </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
                     <button
-                      onClick={() => setIsCreateSubAdminModalOpen(false)}
-                      className="text-slate-400 hover:text-slate-700 text-lg"
+                      type="button"
+                      onClick={() => setSubViewMode('directory')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                        subViewMode === 'directory' ? 'bg-white text-[#003F46] shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                      }`}
                     >
-                      ✕
+                      <Users className="w-3.5 h-3.5" />
+                      <span>Officers ({nonRootAdmins.length})</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSubViewMode('matrix')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                        subViewMode === 'matrix' ? 'bg-white text-[#003F46] shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>Security Matrix</span>
                     </button>
                   </div>
 
-                  <form onSubmit={handleCreateSubAdmin} className="space-y-3.5 text-xs">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1">Full Name</label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubFormError(null);
+                      setSubRole('CUSTOMER_SUPPORT');
+                      setSubScopes(SUBADMIN_ROLE_META.CUSTOMER_SUPPORT.defaultScopes);
+                      setIsCreateSubAdminModalOpen(true);
+                    }}
+                    className="px-4 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white rounded-xl text-xs font-bold shadow-xs transition-all flex items-center gap-2 cursor-pointer"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>Create Delegated Sub-Admin</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Zero-Trust Isolation Status Strip */}
+              <div className="px-4 py-2.5 rounded-2xl bg-[#003F46] text-teal-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-extrabold text-white flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                    <span>Root Security Enforced:</span>
+                  </span>
+                  <span>Sub-Admins cannot elevate to ROOT or grant &apos;ALL&apos; scopes</span>
+                  <span className="hidden md:inline text-teal-400">•</span>
+                  <span>Live DB status &amp; scope check on every API request</span>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-white/10 font-mono text-[10px] font-bold text-emerald-300">
+                  {twoFaAdminsCount}/{nonRootAdmins.length} 2FA Enforced
+                </span>
+              </div>
+
+              {/* Live Accurate KPI Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Sub-Admins</div>
+                  <div className="flex items-baseline justify-between mt-1">
+                    <span className="text-2xl font-black text-slate-900">{nonRootAdmins.length}</span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                      {activeAdminsCount} Active
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-teal-700 font-semibold mt-1">
+                    {nonRootAdmins.length - activeAdminsCount} Suspended • Scoped Delegation
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Support &amp; Licensing</div>
+                  <div className="text-2xl font-black text-amber-600 mt-1">{supportCount + licenseCount}</div>
+                  <div className="text-[10px] text-slate-500 mt-1">
+                    Support: <strong>{supportCount}</strong> • Licensing: <strong>{licenseCount}</strong>
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Finance Officers</div>
+                  <div className="text-2xl font-black text-emerald-600 mt-1">{financeCount}</div>
+                  <div className="text-[10px] text-slate-500 mt-1">Offline Payment Approvals &amp; Ledger</div>
+                </div>
+
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+                  <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Tech Operations</div>
+                  <div className="text-2xl font-black text-cyan-600 mt-1">{techOpsCount}</div>
+                  <div className="text-[10px] text-slate-500 mt-1">Hardware Terminals &amp; Kill-Switch Guard</div>
+                </div>
+              </div>
+
+              {subViewMode === 'matrix' ? (
+                /* RBAC SECURITY & ISOLATION MATRIX VIEW */
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-bold text-sm text-slate-900">Role-Based Access Control (RBAC) Security Matrix</h3>
+                      <p className="text-[11px] text-slate-500">Enforced server-side via SuperAdminGuard &amp; SubAdminGuard on every endpoint</p>
+                    </div>
+                    <span className="text-[10px] font-mono px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-bold">
+                      Strict Least-Privilege Isolation
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px]">
+                        <tr>
+                          <th className="p-3.5">Platform Security Capability</th>
+                          <th className="p-3.5 text-center">Root Super Admin</th>
+                          <th className="p-3.5 text-center">Customer Support</th>
+                          <th className="p-3.5 text-center">Licensing Officer</th>
+                          <th className="p-3.5 text-center">Finance Officer</th>
+                          <th className="p-3.5 text-center">Tech Ops</th>
+                          <th className="p-3.5 text-center">Custom</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {roleMatrixRows.map((row) => (
+                          <tr key={row.capability} className="hover:bg-slate-50/70">
+                            <td className="p-3.5 font-semibold text-slate-800">{row.capability}</td>
+                            {(['ROOT', 'CUSTOMER_SUPPORT', 'LICENSE_OFFICER', 'FINANCE_OFFICER', 'TECH_OPS', 'CUSTOM'] as const).map((col) => {
+                              const val = row[col];
+                              return (
+                                <td key={col} className="p-3.5 text-center">
+                                  {val === true ? (
+                                    <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800">
+                                      ALLOW
+                                    </span>
+                                  ) : val === 'Scoped' ? (
+                                    <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-violet-100 text-violet-800">
+                                      SCOPED
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200">
+                                      BLOCKED
+                                    </span>
+                                  )}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : (
+                /* SUB-ADMINS REGISTRY TABLE */
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="p-4 border-b border-slate-100 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="font-bold text-sm text-slate-900">Registered Platform Administrators</div>
+                      <span className="text-xs text-slate-500 font-mono">
+                        Showing {filteredAdmins.length} of {subAdmins.length} Accounts
+                      </span>
+                    </div>
+
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+                      <div className="relative flex-1">
+                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                         <input
                           type="text"
-                          required
-                          value={subFullName}
-                          onChange={e => setSubFullName(e.target.value)}
-                          placeholder="e.g. Ramesh Kulkarni"
-                          className="w-full p-2.5 border border-slate-200 rounded-xl focus:outline-none focus:border-[#008F91]"
+                          value={subSearchQuery}
+                          onChange={(e) => setSubSearchQuery(e.target.value)}
+                          placeholder="Search officer by name, email, role, or scope (e.g. DEVICES_REVOKE)..."
+                          className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:border-[#008F91] focus:outline-none"
                         />
                       </div>
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1">Official Email</label>
-                        <input
-                          type="email"
-                          required
-                          value={subEmail}
-                          onChange={e => setSubEmail(e.target.value)}
-                          placeholder="officer@codesseven.com"
-                          className="w-full p-2.5 border border-slate-200 rounded-xl focus:outline-none focus:border-[#008F91]"
-                        />
-                      </div>
-                    </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1">Temporary Password</label>
-                        <input
-                          type="password"
-                          required
-                          value={subPassword}
-                          onChange={e => setSubPassword(e.target.value)}
-                          placeholder="••••••••••••"
-                          className="w-full p-2.5 border border-slate-200 rounded-xl focus:outline-none focus:border-[#008F91]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-slate-700 mb-1">Phone Number</label>
-                        <input
-                          type="text"
-                          value={subPhone}
-                          onChange={e => setSubPhone(e.target.value)}
-                          placeholder="+91 98000 00000"
-                          className="w-full p-2.5 border border-slate-200 rounded-xl focus:outline-none focus:border-[#008F91]"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1">Operational Role Designation</label>
-                      <select
-                        value={subRole}
-                        onChange={e => {
-                          const r = e.target.value;
-                          setSubRole(r);
-                          if (r === 'CUSTOMER_SUPPORT') {
-                            setSubScopes(['SUPPORT_TICKETS_VIEW', 'SUPPORT_TICKETS_RESOLVE', 'BROADCAST_VIEW', 'TENANTS_VIEW']);
-                          } else if (r === 'FINANCE_OFFICER') {
-                            setSubScopes(['PAYMENTS_VIEW', 'PAYMENTS_APPROVE', 'TENANTS_VIEW', 'LICENSES_VIEW']);
-                          } else if (r === 'TECH_OPS') {
-                            setSubScopes(['HARDWARE_VIEW', 'HARDWARE_REVOKE', 'SYSTEM_HEALTH_VIEW', 'AUDIT_VIEW']);
-                          } else if (r === 'LICENSE_ASSISTANT') {
-                            setSubScopes(['LICENSES_VIEW', 'LICENSES_MANAGE', 'TENANTS_VIEW']);
-                          }
-                        }}
-                        className="w-full p-2.5 border border-slate-200 rounded-xl focus:outline-none focus:border-[#008F91] bg-white font-medium"
-                      >
-                        <option value="CUSTOMER_SUPPORT">Customer Support Lead (Ticket Triage & Response)</option>
-                        <option value="FINANCE_OFFICER">Finance Officer (Offline NEFT/Cheque Approval)</option>
-                        <option value="TECH_OPS">Tech Operations (Hardware Terminals & Device Security)</option>
-                        <option value="LICENSE_ASSISTANT">License Desk Assistant (Grace Extensions & Inquiries)</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="block font-semibold text-slate-700 mb-1.5">Granted Cryptographic Permission Scopes</label>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px]">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                         {[
-                          { scope: 'SUPPORT_TICKETS_VIEW', label: 'View Support Tickets' },
-                          { scope: 'SUPPORT_TICKETS_RESOLVE', label: 'Reply & Resolve Tickets' },
-                          { scope: 'PAYMENTS_VIEW', label: 'View Finance Ledger' },
-                          { scope: 'PAYMENTS_APPROVE', label: 'Approve Offline Payments' },
-                          { scope: 'HARDWARE_VIEW', label: 'View Terminal Hardware' },
-                          { scope: 'HARDWARE_REVOKE', label: 'Block / Revoke Terminals' },
-                          { scope: 'LICENSES_VIEW', label: 'View Customer Licenses' },
-                          { scope: 'LICENSES_MANAGE', label: 'Grant 7-Day Trial Extensions' },
-                          { scope: 'BROADCAST_VIEW', label: 'View System Broadcasts' },
-                          { scope: 'TENANTS_VIEW', label: 'View Business Tenants' }
-                        ].map(item => {
-                          const isChecked = subScopes.includes(item.scope);
+                          { id: 'ALL', label: 'All Roles' },
+                          { id: 'CUSTOMER_SUPPORT', label: 'Support' },
+                          { id: 'LICENSE_OFFICER', label: 'Licensing' },
+                          { id: 'FINANCE_OFFICER', label: 'Finance' },
+                          { id: 'TECH_OPS', label: 'Tech Ops' },
+                          { id: 'CUSTOM', label: 'Custom' },
+                          { id: 'DISABLED', label: 'Disabled' }
+                        ].map((rf) => (
+                          <button
+                            key={rf.id}
+                            type="button"
+                            onClick={() => setSubRoleFilter(rf.id)}
+                            className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition-all ${
+                              subRoleFilter === rf.id
+                                ? 'bg-[#003F46] text-white'
+                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                            }`}
+                          >
+                            {rf.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto w-full">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                        <tr>
+                          <th className="p-3.5">Administrator</th>
+                          <th className="p-3.5">Tier &amp; Role</th>
+                          <th className="p-3.5">Delegated Permission Scopes</th>
+                          <th className="p-3.5">Security &amp; Status</th>
+                          <th className="p-3.5">Last Login / Activity</th>
+                          <th className="p-3.5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredAdmins.map((admin) => {
+                          const isRoot = admin.adminLevel === 'ROOT_SUPER_ADMIN' || resolveRole(admin) === 'ROOT';
+                          const roleCode = isRoot ? 'ROOT' : resolveRole(admin);
+                          const roleMeta = SUBADMIN_ROLE_META[roleCode];
+                          const scopes: string[] = Array.isArray(admin.permissionScopes) ? admin.permissionScopes : [];
+
                           return (
-                            <label key={item.scope} className="flex items-center gap-2 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={isChecked}
-                                onChange={e => {
-                                  if (e.target.checked) {
-                                    setSubScopes([...subScopes, item.scope]);
-                                  } else {
-                                    setSubScopes(subScopes.filter(s => s !== item.scope));
-                                  }
-                                }}
-                                className="accent-[#008F91] rounded"
-                              />
-                              <span className="font-mono">{item.scope}</span>
-                            </label>
+                            <tr key={admin.id} className={`hover:bg-slate-50/70 transition-colors ${!admin.isActive ? 'opacity-70 bg-rose-50/20' : ''}`}>
+                              <td className="p-3.5">
+                                <div className="font-bold text-slate-900">{admin.fullName}</div>
+                                <div className="text-[11px] text-slate-500 font-mono">{admin.email}</div>
+                                {admin.phone && <div className="text-[10px] text-slate-400">{admin.phone}</div>}
+                              </td>
+                              <td className="p-3.5">
+                                <span
+                                  className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
+                                    isRoot
+                                      ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                      : roleMeta?.badgeCls || 'bg-teal-50 text-teal-800 border-teal-200'
+                                  }`}
+                                >
+                                  {isRoot ? 'ROOT SUPER ADMIN' : roleMeta?.label || roleCode}
+                                </span>
+                                <div className="text-[10px] font-mono text-slate-400 mt-0.5">{roleCode}</div>
+                              </td>
+                              <td className="p-3.5">
+                                <div className="flex flex-wrap gap-1 max-w-sm">
+                                  {scopes.map((scope: string) => (
+                                    <span
+                                      key={scope}
+                                      className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold border ${
+                                        scope === 'ALL'
+                                          ? 'bg-rose-100 text-rose-800 border-rose-200 font-bold'
+                                          : scope.includes('REVOKE') || scope.includes('APPROVE')
+                                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                          : 'bg-slate-100 text-slate-700 border-slate-200'
+                                      }`}
+                                    >
+                                      {scope}
+                                    </span>
+                                  ))}
+                                </div>
+                              </td>
+                              <td className="p-3.5">
+                                <div className="flex flex-col items-start gap-1">
+                                  <span
+                                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                      admin.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
+                                    }`}
+                                  >
+                                    {admin.isActive ? 'ACTIVE' : 'SUSPENDED'}
+                                  </span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                                      admin.twoFactorEnabled !== false
+                                        ? 'bg-teal-50 text-teal-800 border-teal-200'
+                                        : 'bg-slate-100 text-slate-500 border-slate-200'
+                                    }`}
+                                  >
+                                    {admin.twoFactorEnabled !== false ? '✓ 2FA Guard' : 'No 2FA'}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="p-3.5 text-slate-600 font-mono text-[11px]">
+                                {admin.lastLoginAt ? new Date(admin.lastLoginAt).toLocaleString() : 'Never Logged In'}
+                                {admin.assignedTicketsCount > 0 && (
+                                  <div className="text-[10px] font-sans font-semibold text-teal-700 mt-0.5">
+                                    {admin.assignedTicketsCount} Assigned Tickets
+                                  </div>
+                                )}
+                                {admin.lastLoginIp && <div className="text-[10px] text-slate-400">{admin.lastLoginIp}</div>}
+                              </td>
+                              <td className="p-3.5 text-right">
+                                {isRoot ? (
+                                  <span className="text-[10px] font-bold text-slate-400 uppercase">Primary Authority</span>
+                                ) : (
+                                  <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleSubAdminStatus(admin.id)}
+                                      className={`px-2 py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                                        admin.isActive
+                                          ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                                          : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                                      }`}
+                                    >
+                                      {admin.isActive ? 'Disable' : 'Enable'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setSubResetPwdModal({
+                                          admin,
+                                          password: generateStrongSubPassword(),
+                                          saving: false
+                                        })
+                                      }
+                                      className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                                      title="Reset Sub-Admin Password"
+                                    >
+                                      <Key className="w-3.5 h-3.5" />
+                                    </button>
+                                    <AdvRowActions
+                                      compact
+                                      onEdit={() => openAdvEdit('subadmin', admin)}
+                                      onDelete={() =>
+                                        openAdvDelete('subadmin', admin.id, `${admin.fullName} (${admin.email})`)
+                                      }
+                                    />
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
                           );
                         })}
-                      </div>
-                    </div>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
 
-                    <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+              {/* Modal: Force Sub-Admin Password Reset */}
+              {subResetPwdModal && (
+                <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+                  <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4">
+                    <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+                      <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+                        <Key className="w-4 h-4 text-[#008F91]" />
+                        <span>Reset Officer Password</span>
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setSubResetPwdModal(null)}
+                        className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    <p className="text-xs text-slate-600">
+                      Set a new encrypted password for <strong>{subResetPwdModal.admin.fullName}</strong> ({subResetPwdModal.admin.email}).
+                    </p>
+                    {subResetPwdModal.error && (
+                      <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold">
+                        {subResetPwdModal.error}
+                      </div>
+                    )}
+                    <form onSubmit={handleSaveSubAdminPasswordReset} className="space-y-3 text-xs">
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          required
+                          minLength={6}
+                          value={subResetPwdModal.password}
+                          onChange={(e) => setSubResetPwdModal({ ...subResetPwdModal, password: e.target.value })}
+                          className="flex-1 px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold text-slate-900"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSubResetPwdModal({ ...subResetPwdModal, password: generateStrongSubPassword() })
+                          }
+                          className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 font-bold text-slate-700 cursor-pointer"
+                        >
+                          Generate
+                        </button>
+                      </div>
+                      <div className="flex justify-end gap-2 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => setSubResetPwdModal(null)}
+                          className="px-3.5 py-2 border border-slate-200 rounded-xl font-semibold text-slate-600 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={subResetPwdModal.saving}
+                          className="px-4 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white rounded-xl font-bold cursor-pointer disabled:opacity-60"
+                        >
+                          {subResetPwdModal.saving ? 'Saving...' : 'Update Password'}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              )}
+
+              {/* Modal: Create Delegated Sub Admin */}
+              {isCreateSubAdminModalOpen && (
+                <div className="fixed inset-0 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+                  <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
+                    <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+                      <div>
+                        <h3 className="text-base font-bold text-slate-900">Provision Delegated Sub-Admin Account</h3>
+                        <p className="text-xs text-slate-500">
+                          Assign least-privilege operational scopes with cryptographic Root isolation.
+                        </p>
+                      </div>
                       <button
                         type="button"
                         onClick={() => setIsCreateSubAdminModalOpen(false)}
-                        className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold hover:bg-slate-50"
+                        className="text-slate-400 hover:text-slate-700 text-lg cursor-pointer"
                       >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        className="px-5 py-2 bg-[#008F91] hover:bg-[#16B8B0] text-white rounded-xl text-xs font-bold shadow-md transition-all flex items-center gap-1.5"
-                      >
-                        <ShieldCheck className="w-4 h-4" />
-                        <span>Provision Sub-Admin</span>
+                        ✕
                       </button>
                     </div>
-                  </form>
+
+                    {subFormError && (
+                      <div className="mb-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{subFormError}</span>
+                      </div>
+                    )}
+
+                    <form onSubmit={handleCreateSubAdmin} className="space-y-3.5 text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">Full Name</label>
+                          <input
+                            type="text"
+                            required
+                            value={subFullName}
+                            onChange={(e) => setSubFullName(e.target.value)}
+                            placeholder="e.g. Ramesh Kulkarni"
+                            className="w-full p-2.5 border border-slate-200 rounded-xl focus:outline-none focus:border-[#008F91]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">Official Email</label>
+                          <input
+                            type="email"
+                            required
+                            value={subEmail}
+                            onChange={(e) => setSubEmail(e.target.value)}
+                            placeholder="officer@codesseven.com"
+                            className="w-full p-2.5 border border-slate-200 rounded-xl focus:outline-none focus:border-[#008F91]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="font-semibold text-slate-700">Temporary Password</label>
+                            <button
+                              type="button"
+                              onClick={() => setSubPassword(generateStrongSubPassword())}
+                              className="text-[10px] font-bold text-[#008F91] hover:underline cursor-pointer"
+                            >
+                              Auto-Generate Strong
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            required
+                            minLength={6}
+                            value={subPassword}
+                            onChange={(e) => setSubPassword(e.target.value)}
+                            placeholder="Min 6 chars (click Auto-Generate)"
+                            className="w-full p-2.5 border border-slate-200 rounded-xl font-mono focus:outline-none focus:border-[#008F91]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-semibold text-slate-700 mb-1">Phone Number</label>
+                          <input
+                            type="text"
+                            value={subPhone}
+                            onChange={(e) => setSubPhone(e.target.value)}
+                            placeholder="+91 98000 00000"
+                            className="w-full p-2.5 border border-slate-200 rounded-xl focus:outline-none focus:border-[#008F91]"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-700 mb-1">Operational Role Designation</label>
+                        <select
+                          value={subRole}
+                          onChange={(e) => {
+                            const r = e.target.value;
+                            setSubRole(r);
+                            setSubScopes(SUBADMIN_ROLE_META[r]?.defaultScopes || ['SUPPORT_TICKETS_VIEW']);
+                          }}
+                          className="w-full p-2.5 border border-slate-200 rounded-xl focus:outline-none focus:border-[#008F91] bg-white font-semibold"
+                        >
+                          <option value="CUSTOMER_SUPPORT">Customer Support Lead (Ticket Triage &amp; Response)</option>
+                          <option value="LICENSE_OFFICER">Licensing Officer (License Keys &amp; +7d Trial Extensions)</option>
+                          <option value="FINANCE_OFFICER">Finance Officer (Offline NEFT/UPI Approval &amp; Ledger)</option>
+                          <option value="TECH_OPS">Tech Operations (Hardware Terminals &amp; Kill-Switch Security)</option>
+                          <option value="CUSTOM">Custom Scoped Officer (Manual Least-Privilege)</option>
+                        </select>
+                        <p className="text-[10px] text-slate-500 mt-1">
+                          {SUBADMIN_ROLE_META[subRole]?.description}
+                        </p>
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <label className="font-semibold text-slate-700">Granted Cryptographic Permission Scopes</label>
+                          <span className="text-[10px] font-mono font-bold text-[#008F91]">
+                            {subScopes.length} Scopes Selected
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px]">
+                          {CANONICAL_SUBADMIN_SCOPES.map((item) => {
+                            const isChecked = subScopes.includes(item.scope);
+                            return (
+                              <label key={item.scope} className="flex items-center gap-2 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      setSubScopes([...subScopes, item.scope]);
+                                    } else {
+                                      setSubScopes(subScopes.filter((s) => s !== item.scope));
+                                    }
+                                  }}
+                                  className="accent-[#008F91] rounded"
+                                />
+                                <span className="font-mono font-bold text-slate-800">{item.scope}</span>
+                                <span className="text-[10px] text-slate-500 truncate">({item.module})</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer pt-1">
+                        <input
+                          type="checkbox"
+                          checked={subEnforce2Fa}
+                          onChange={(e) => setSubEnforce2Fa(e.target.checked)}
+                          className="w-4 h-4 accent-[#008F91]"
+                        />
+                        <span>Enforce Two-Factor Security (2FA Guard Active)</span>
+                      </label>
+
+                      <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200">
+                        <button
+                          type="button"
+                          onClick={() => setIsCreateSubAdminModalOpen(false)}
+                          className="px-4 py-2 border border-slate-200 rounded-xl text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={subFormSaving}
+                          className="px-5 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white rounded-xl text-xs font-bold shadow-md transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          <ShieldCheck className="w-4 h-4" />
+                          <span>{subFormSaving ? 'Provisioning...' : 'Provision Sub-Admin'}</span>
+                        </button>
+                      </div>
+                    </form>
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
-        )}
+              )}
+            </div>
+          );
+        })()}
 
         {/* ==================================================================== */}
         {/* TAB 7: SUPPORT & BROADCAST DESK */}

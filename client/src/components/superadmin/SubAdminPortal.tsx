@@ -73,10 +73,20 @@ export const SubAdminPortal: React.FC = () => {
   const [selectedPaymentForApproval, setSelectedPaymentForApproval] = useState<any | null>(null);
   const [paymentApprovalNotes, setPaymentApprovalNotes] = useState<string>('Bank statement verified by Finance officer.');
 
+  const SCOPE_ALIAS_MAP: Record<string, string[]> = {
+    DEVICES_VIEW: ['HARDWARE_VIEW'],
+    HARDWARE_VIEW: ['DEVICES_VIEW'],
+    DEVICES_REVOKE: ['HARDWARE_REVOKE'],
+    HARDWARE_REVOKE: ['DEVICES_REVOKE'],
+    LICENSES_EXTEND: ['LICENSES_MANAGE'],
+    LICENSES_MANAGE: ['LICENSES_EXTEND']
+  };
+
   const hasScope = (scope: string): boolean => {
     if (!subAdminUser) return false;
     if (subAdminUser.permissionScopes.includes('ALL')) return true;
-    return subAdminUser.permissionScopes.includes(scope);
+    if (subAdminUser.permissionScopes.includes(scope)) return true;
+    return (SCOPE_ALIAS_MAP[scope] || []).some((alias) => subAdminUser.permissionScopes.includes(alias));
   };
 
   const showNotification = (type: 'success' | 'error', text: string) => {
@@ -114,7 +124,7 @@ export const SubAdminPortal: React.FC = () => {
 
       // Auto-switch to first available authorized tab
       if (data.user.permissionScopes.includes('PAYMENTS_VIEW')) setActiveTab('payments');
-      else if (data.user.permissionScopes.includes('HARDWARE_VIEW')) setActiveTab('devices');
+      else if (data.user.permissionScopes.includes('DEVICES_VIEW') || data.user.permissionScopes.includes('HARDWARE_VIEW')) setActiveTab('devices');
       else if (data.user.permissionScopes.includes('LICENSES_VIEW')) setActiveTab('licenses');
       else setActiveTab('support');
     } catch (err: any) {
@@ -464,7 +474,7 @@ export const SubAdminPortal: React.FC = () => {
         {[
           { id: 'support', label: 'Support Desk', icon: LifeBuoy, scope: 'SUPPORT_TICKETS_VIEW', count: tickets.length },
           { id: 'payments', label: 'Finance & Payments', icon: CreditCard, scope: 'PAYMENTS_VIEW', count: payments.length },
-          { id: 'devices', label: 'Hardware Terminals', icon: Laptop, scope: 'HARDWARE_VIEW', count: devices.length },
+          { id: 'devices', label: 'Hardware Terminals', icon: Laptop, scope: 'DEVICES_VIEW', count: devices.length },
           { id: 'licenses', label: 'License Desk', icon: KeyRound, scope: 'LICENSES_VIEW', count: licenses.length },
           { id: 'broadcasts', label: 'System Broadcasts', icon: Radio, scope: 'BROADCAST_VIEW' }
         ].map(tab => {
@@ -503,7 +513,7 @@ export const SubAdminPortal: React.FC = () => {
         {/* Scope Barrier Guard: If user navigated to a tab they lack scope for */}
         {((activeTab === 'support' && !hasScope('SUPPORT_TICKETS_VIEW')) ||
           (activeTab === 'payments' && !hasScope('PAYMENTS_VIEW')) ||
-          (activeTab === 'devices' && !hasScope('HARDWARE_VIEW')) ||
+          (activeTab === 'devices' && !hasScope('DEVICES_VIEW')) ||
           (activeTab === 'licenses' && !hasScope('LICENSES_VIEW')) ||
           (activeTab === 'broadcasts' && !hasScope('SUPPORT_TICKETS_VIEW') && !hasScope('BROADCAST_VIEW'))) ? (
           <div className="bg-white rounded-2xl border border-rose-200 p-8 text-center max-w-lg mx-auto mt-12 shadow-sm">
@@ -806,7 +816,7 @@ export const SubAdminPortal: React.FC = () => {
                           <td className="p-3.5 text-right">
                             <button
                               onClick={() => handleToggleDevice(device.id, device.status)}
-                              disabled={!hasScope('HARDWARE_REVOKE')}
+                              disabled={!hasScope('DEVICES_REVOKE')}
                               className={`px-3 py-1 rounded-lg font-bold text-[11px] transition-colors disabled:opacity-50 ${
                                 device.status === 'AUTHORIZED'
                                   ? 'bg-rose-100 hover:bg-rose-200 text-rose-700'

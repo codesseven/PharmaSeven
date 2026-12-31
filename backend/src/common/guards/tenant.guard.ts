@@ -19,6 +19,8 @@ export class TenantGuard implements CanActivate {
   ) {
     if (this.prisma) {
       this.db = this.prisma;
+    } else if (PrismaService.activeInstance) {
+      this.db = PrismaService.activeInstance;
     } else {
       if (!fallbackPrisma) fallbackPrisma = new PrismaClient();
       this.db = fallbackPrisma;

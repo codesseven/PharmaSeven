@@ -44,6 +44,7 @@ function loadSqlitePrismaClientCtor(): any {
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
+  static activeInstance: PrismaService | null = null;
   private _engineMode: 'postgres' | 'sqlite' = 'postgres';
   private _dataRoot: string = resolveDesktopDataRoot();
   private _sqliteDbPath: string = resolveSqliteDbPath(this._dataRoot);
@@ -58,6 +59,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     if (!forceSqlite) {
       super();
       this._engineMode = 'postgres';
+      PrismaService.activeInstance = this;
       return;
     }
 
@@ -116,6 +118,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       }
     });
 
+    PrismaService.activeInstance = extendedClient as any;
     return extendedClient as any;
   }
 
