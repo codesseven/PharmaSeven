@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, Inject } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { masterMedicinesCatalog } from '../../data/masterMedicines';
+import { seedDefaultCatalogForTenant } from '../../data/catalogSeeder';
 
 @Injectable()
 export class InventoryService {
@@ -56,7 +57,7 @@ export class InventoryService {
         mrp: Number(masterMed.standardMrp) || Number(dto.sellingPrice) || 100.0,
         purchasePrice: Number(dto.purchasePrice) || Number(masterMed.standardMrp) * 0.75,
         sellingPrice: Number(dto.sellingPrice) || Number(masterMed.standardMrp) || 100.0,
-        barcode: masterMed.id,
+        barcode: masterMed.barcode || masterMed.id,
         rackNumber: dto.rackNumber || 'Rack A-1',
         prescriptionCategory: masterMed.prescriptionCategory || 'OTC',
         unit: masterMed.standardPackaging || 'Strip of 10',
@@ -88,15 +89,107 @@ export class InventoryService {
     };
   }
 
+  async importMasterMedicinesBulk(
+    tenantCode: string,
+    dto: { masterMedicineIds?: string[]; openingQty?: number }
+  ) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { tenantCode },
+      include: { branches: { orderBy: { createdAt: 'asc' }, take: 1 } }
+    });
+    if (!tenant) throw new NotFoundException('Tenant not found');
+
+    const ids = Array.isArray(dto?.masterMedicineIds) ? dto.masterMedicineIds.filter(Boolean) : [];
+    if (ids.length === 0) {
+      throw new BadRequestException('Please select at least one product to import.');
+    }
+
+    const isWholesale =
+      tenant.businessType === 'WHOLESALE_DISTRIBUTOR' ||
+      tenant.businessType === 'SUPER_STOCKIST' ||
+      tenant.businessType === 'MANUFACTURING';
+
+    const res = await seedDefaultCatalogForTenant(this.prisma, {
+      tenantId: tenant.id,
+      branchId: tenant.branches[0]?.id || null,
+      isWholesale,
+      explicitIds: ids,
+      openingQtyOverride: Number.isFinite(Number(dto.openingQty)) ? Number(dto.openingQty) : 50
+    });
+
+    return {
+      success: true,
+      addedCount: res.addedCount,
+      message: `Imported ${res.addedCount} product(s) into ${tenant.businessName}.`
+    };
+  }
+
+  async syncDefaultCatalogForTenant(
+    tenantCode: string,
+    dto: { productType?: string; openingQty?: number }
+  ) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { tenantCode },
+      include: { branches: { orderBy: { createdAt: 'asc' }, take: 1 } }
+    });
+    if (!tenant) throw new NotFoundException('Tenant not found');
+
+    const isWholesale =
+      tenant.businessType === 'WHOLESALE_DISTRIBUTOR' ||
+      tenant.businessType === 'SUPER_STOCKIST' ||
+      tenant.businessType === 'MANUFACTURING';
+
+    const typeFilter = dto?.productType && dto.productType !== 'ALL' ? [dto.productType] : undefined;
+    const res = await seedDefaultCatalogForTenant(this.prisma, {
+      tenantId: tenant.id,
+      branchId: tenant.branches[0]?.id || null,
+      isWholesale,
+      minExpectedCount: 15000,
+      productTypes: typeFilter,
+      openingQtyOverride: Number.isFinite(Number(dto?.openingQty)) ? Number(dto.openingQty) : undefined
+    });
+
+    const totalCount = await this.prisma.medicine.count({ where: { tenantId: tenant.id } });
+    return {
+      success: true,
+      addedCount: res.addedCount,
+      totalCount,
+      message:
+        res.addedCount > 0
+          ? `Added ${res.addedCount.toLocaleString('en-IN')} default product(s) — store now has ${totalCount.toLocaleString('en-IN')} total products.`
+          : `All ${totalCount.toLocaleString('en-IN')} default products are already synced in your store.`
+    };
+  }
+
   async getMedicines(tenantCode: string) {
-    const tenant = await this.prisma.tenant.findUnique({ where: { tenantCode } });
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { tenantCode },
+      include: { branches: { orderBy: { createdAt: 'asc' }, take: 1 } }
+    });
     if (!tenant) return [];
 
-    const medicines = await this.prisma.medicine.findMany({
+    let medicines = await this.prisma.medicine.findMany({
       where: { tenantId: tenant.id },
       include: { batches: true },
       orderBy: { name: 'asc' }
     });
+
+    if (medicines.length === 0) {
+      const isWholesale =
+        tenant.businessType === 'WHOLESALE_DISTRIBUTOR' ||
+        tenant.businessType === 'SUPER_STOCKIST' ||
+        tenant.businessType === 'MANUFACTURING';
+      await seedDefaultCatalogForTenant(this.prisma, {
+        tenantId: tenant.id,
+        branchId: tenant.branches[0]?.id || null,
+        isWholesale
+      });
+      medicines = await this.prisma.medicine.findMany({
+        where: { tenantId: tenant.id },
+        include: { batches: true },
+        orderBy: { name: 'asc' }
+      });
+    }
 
     return medicines.map(m => {
       const stockTotal = m.batches.reduce((sum, b) => sum + (b.isQuarantined ? 0 : b.quantity), 0);

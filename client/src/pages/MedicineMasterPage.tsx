@@ -61,6 +61,57 @@ import {
 } from '../utils/productCategories';
 
 // GS1 India Standard EAN-13 Barcode Generator
+type ProductSegmentFilter = 'All' | 'Generic' | 'Standard' | 'Tablet' | 'Syrup' | 'Cosmetic' | 'Beverage';
+
+const PRODUCT_SEGMENT_PILLS: Array<{ id: ProductSegmentFilter; label: string }> = [
+  { id: 'All', label: 'All Products' },
+  { id: 'Standard', label: 'Standard Tablets & Meds' },
+  { id: 'Generic', label: 'Generic Tablets & Meds' },
+  { id: 'Tablet', label: 'Tablets / Capsules' },
+  { id: 'Syrup', label: 'Syrups & Liquids' },
+  { id: 'Cosmetic', label: 'Cosmetics & Care' },
+  { id: 'Beverage', label: 'Cold Drinks & ORS' }
+];
+
+function getProductSegmentBadge(item: { name: string; genericName?: string; brand?: string; category?: string; unit?: string; dosageForm?: string; salt?: string }) {
+  const lower = `${item.name} ${item.genericName || ''} ${item.brand || ''} ${item.salt || ''} ${item.dosageForm || ''}`.toLowerCase();
+  const cat = String(item.category || '').toLowerCase();
+  if (lower.includes('generic')) return { label: 'GENERIC', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' };
+  if (cat.includes('cold drinks') || cat.includes('beverage') || lower.includes('cold drink')) return { label: 'COLD DRINK', cls: 'bg-sky-50 text-sky-700 border-sky-200' };
+  if (cat.includes('cosmetic') || cat.includes('shampoo') || lower.includes('cosmetic')) return { label: 'COSMETIC', cls: 'bg-pink-50 text-pink-700 border-pink-200' };
+  if (lower.includes('syrup') || lower.includes('suspension') || lower.includes('elixir') || lower.includes('drops')) return { label: 'SYRUP / LIQUID', cls: 'bg-amber-50 text-amber-700 border-amber-200' };
+  if (cat.includes('surgical') || cat.includes('hygiene') || cat.includes('balm')) return { label: 'MEDICAL FMCG', cls: 'bg-slate-100 text-slate-700 border-slate-200' };
+  return { label: 'STANDARD', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+}
+
+function matchesProductSegmentFilter(
+  m: { name: string; genericName?: string; salt?: string; brand?: string; category?: string; unit?: string; dosageForm?: string },
+  filterType: ProductSegmentFilter
+): boolean {
+  if (filterType === 'All') return true;
+  const cat = String(m.category || '');
+  const lowerName = `${m.name} ${m.genericName || ''} ${m.salt || ''} ${m.brand || ''}`.toLowerCase();
+  const formLower = `${m.name} ${m.unit || ''} ${m.dosageForm || ''} ${cat}`.toLowerCase();
+
+  if (filterType === 'Generic') return lowerName.includes('generic');
+  if (filterType === 'Standard') {
+    return !lowerName.includes('generic') && !cat.includes('Cold Drinks') && !cat.includes('Cosmetics');
+  }
+  if (filterType === 'Tablet') {
+    return formLower.includes('tablet') || formLower.includes('tab') || formLower.includes('capsule') || formLower.includes('strip');
+  }
+  if (filterType === 'Syrup') {
+    return formLower.includes('syrup') || formLower.includes('suspension') || formLower.includes('drops') || formLower.includes('gel') || formLower.includes('elixir');
+  }
+  if (filterType === 'Cosmetic') {
+    return cat === 'Cosmetics & Beauty' || cat === 'Shampoo & Hair Care' || cat === 'Soaps, Body Wash & Sanitizers';
+  }
+  if (filterType === 'Beverage') {
+    return cat === 'Cold Drinks & Beverages' || cat === 'Health Drinks & Nutrition';
+  }
+  return true;
+}
+
 function generateEan13Barcode(prefix = '890'): string {
   let code = prefix;
   while (code.length < 12) {
@@ -126,9 +177,7 @@ export const MedicineMasterPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedSchedule, setSelectedSchedule] = useState<string>('All');
-  const [productTypeFilter, setProductTypeFilter] = useState<
-    'All' | 'Generic' | 'Standard' | 'Tablet' | 'Syrup' | 'Cosmetic' | 'Beverage'
-  >('All');
+  const [productTypeFilter, setProductTypeFilter] = useState<ProductSegmentFilter>('All');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const ITEMS_PER_PAGE = 50;
 
@@ -166,10 +215,18 @@ export const MedicineMasterPage: React.FC = () => {
   const [isBulkLabelStudioOpen, setIsBulkLabelStudioOpen] = useState(false);
   const [selectedStickerIds, setSelectedStickerIds] = useState<Set<string>>(new Set());
 
-  // Master Medicine Directory Import Modal
+  // Master Medicine Directory Import Modal (Enterprise Pro Catalog Studio)
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [masterMedicines, setMasterMedicines] = useState<MasterMedicine[]>([]);
   const [masterSearch, setMasterSearch] = useState('');
+  const [masterTypeFilter, setMasterTypeFilter] = useState<ProductSegmentFilter>('All');
+  const [masterCategoryFilter, setMasterCategoryFilter] = useState<string>('All');
+  const [masterScheduleFilter, setMasterScheduleFilter] = useState<string>('All');
+  const [masterOnlyMissing, setMasterOnlyMissing] = useState<boolean>(false);
+  const [masterPage, setMasterPage] = useState<number>(1);
+  const [selectedMasterBulkIds, setSelectedMasterBulkIds] = useState<Set<string>>(new Set());
+  const [bulkOpeningQty, setBulkOpeningQty] = useState<number>(50);
+  const [isSyncingDefaults, setIsSyncingDefaults] = useState<boolean>(false);
   const [selectedMaster, setSelectedMaster] = useState<MasterMedicine | null>(null);
   const [importPurchaseRate, setImportPurchaseRate] = useState<number>(0);
   const [importSellingRate, setImportSellingRate] = useState<number>(0);
@@ -179,6 +236,7 @@ export const MedicineMasterPage: React.FC = () => {
   const [importExpiryDate, setImportExpiryDate] = useState<string>('2028-12-31');
   const [importLoading, setImportLoading] = useState<boolean>(false);
   const [importSuccessMsg, setImportSuccessMsg] = useState<string | null>(null);
+  const [importErrorMsg, setImportErrorMsg] = useState<string | null>(null);
 
   // Form State for Add / Full Edit
   const [formData, setFormData] = useState<MedicineFormData>({
@@ -470,29 +528,7 @@ export const MedicineMasterPage: React.FC = () => {
         (m.rackNumber || '').toLowerCase().includes(q);
       const matchCat = selectedCategory === 'All' || m.category === selectedCategory;
       const matchSch = selectedSchedule === 'All' || m.prescriptionCategory === selectedSchedule;
-      let matchType = true;
-      if (productTypeFilter === 'Generic') {
-        matchType =
-          m.name.toLowerCase().includes('generic') ||
-          (m.genericName || '').toLowerCase().includes('generic') ||
-          (m.salt || '').toLowerCase().includes('generic') ||
-          (m.brand || '').toLowerCase().includes('generic');
-      } else if (productTypeFilter === 'Standard') {
-        matchType =
-          !m.name.toLowerCase().includes('generic') &&
-          !m.category.includes('Cold Drinks') &&
-          !m.category.includes('Cosmetics');
-      } else if (productTypeFilter === 'Tablet') {
-        const lower = `${m.name} ${m.unit || ''}`.toLowerCase();
-        matchType = lower.includes('tablet') || lower.includes('tab') || lower.includes('capsule') || lower.includes('strip');
-      } else if (productTypeFilter === 'Syrup') {
-        const lower = `${m.name} ${m.unit || ''} ${m.category}`.toLowerCase();
-        matchType = lower.includes('syrup') || lower.includes('suspension') || lower.includes('drops') || lower.includes('gel');
-      } else if (productTypeFilter === 'Cosmetic') {
-        matchType = m.category === 'Cosmetics & Beauty' || m.category === 'Shampoo & Hair Care' || m.category === 'Soaps, Body Wash & Sanitizers';
-      } else if (productTypeFilter === 'Beverage') {
-        matchType = m.category === 'Cold Drinks & Beverages' || m.category === 'Health Drinks & Nutrition';
-      }
+      const matchType = matchesProductSegmentFilter(m, productTypeFilter);
       return matchSearch && matchCat && matchSch && matchType;
     });
   }, [medicines, searchTerm, selectedCategory, selectedSchedule, productTypeFilter]);
@@ -508,18 +544,65 @@ export const MedicineMasterPage: React.FC = () => {
     return filteredMedicines.slice(start, start + ITEMS_PER_PAGE);
   }, [filteredMedicines, safePage]);
 
+  const inStoreNameSet = useMemo(() => {
+    return new Set(medicines.map(m => m.name.trim().toLowerCase()));
+  }, [medicines]);
+
+  const masterCategories = useMemo(() => {
+    const set = new Set<string>(PHARMACY_AND_GENERAL_CATEGORIES);
+    masterMedicines.forEach(m => {
+      if (m.category && m.category.trim()) set.add(m.category.trim());
+    });
+    return ['All', ...Array.from(set)];
+  }, [masterMedicines]);
+
   const filteredMasterModalList = useMemo(() => {
     const q = masterSearch.trim().toLowerCase();
-    return masterMedicines.filter(m =>
-      !q ||
-      m.name.toLowerCase().includes(q) ||
-      (m.genericName || '').toLowerCase().includes(q) ||
-      (m.brand || '').toLowerCase().includes(q) ||
-      (m.manufacturer || '').toLowerCase().includes(q) ||
-      (m.category || '').toLowerCase().includes(q) ||
-      (m.barcode || '').includes(masterSearch.trim())
-    );
-  }, [masterMedicines, masterSearch]);
+    return masterMedicines.filter(m => {
+      if (masterOnlyMissing && inStoreNameSet.has(m.name.trim().toLowerCase())) {
+        return false;
+      }
+      if (masterCategoryFilter !== 'All' && m.category !== masterCategoryFilter) {
+        return false;
+      }
+      if (masterScheduleFilter !== 'All' && m.prescriptionCategory !== masterScheduleFilter) {
+        return false;
+      }
+      if (!matchesProductSegmentFilter(m, masterTypeFilter)) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        m.name.toLowerCase().includes(q) ||
+        (m.genericName || '').toLowerCase().includes(q) ||
+        (m.salt || '').toLowerCase().includes(q) ||
+        (m.brand || '').toLowerCase().includes(q) ||
+        (m.manufacturer || '').toLowerCase().includes(q) ||
+        (m.category || '').toLowerCase().includes(q) ||
+        (m.barcode || '').includes(masterSearch.trim())
+      );
+    });
+  }, [
+    masterMedicines,
+    masterSearch,
+    masterTypeFilter,
+    masterCategoryFilter,
+    masterScheduleFilter,
+    masterOnlyMissing,
+    inStoreNameSet
+  ]);
+
+  useEffect(() => {
+    setMasterPage(1);
+  }, [masterSearch, masterTypeFilter, masterCategoryFilter, masterScheduleFilter, masterOnlyMissing]);
+
+  const MASTER_MODAL_PAGE_SIZE = 60;
+  const masterModalTotalPages = Math.max(1, Math.ceil(filteredMasterModalList.length / MASTER_MODAL_PAGE_SIZE));
+  const safeMasterPage = Math.min(masterPage, masterModalTotalPages);
+  const paginatedMasterModalList = useMemo(() => {
+    const start = (safeMasterPage - 1) * MASTER_MODAL_PAGE_SIZE;
+    return filteredMasterModalList.slice(start, start + MASTER_MODAL_PAGE_SIZE);
+  }, [filteredMasterModalList, safeMasterPage]);
 
   const applyQuickProductPreset = (preset: ProductQuickPreset) => {
     setActivePresetId(preset.id);
@@ -727,12 +810,15 @@ export const MedicineMasterPage: React.FC = () => {
   const handleOpenImport = () => {
     loadMasterMedicines();
     setSelectedMaster(null);
+    setSelectedMasterBulkIds(new Set());
     setImportSuccessMsg(null);
+    setImportErrorMsg(null);
     setIsImportModalOpen(true);
   };
 
   const handleSelectMaster = (med: MasterMedicine) => {
     setSelectedMaster(med);
+    setImportErrorMsg(null);
     setImportPurchaseRate(Math.round(med.standardMrp * 0.75));
     setImportSellingRate(Math.round(med.standardMrp * 0.92));
     setImportRack('Rack A-1');
@@ -747,6 +833,7 @@ export const MedicineMasterPage: React.FC = () => {
     if (!selectedMaster) return;
     setImportLoading(true);
     setImportSuccessMsg(null);
+    setImportErrorMsg(null);
 
     try {
       const res = await fetch('/api/tenant/import-master-medicine', {
@@ -771,18 +858,81 @@ export const MedicineMasterPage: React.FC = () => {
         setImportSuccessMsg(`${selectedMaster.name} successfully imported into ${storeProfile.storeName}!`);
         posSound.playBeepSuccess();
         await loadMedicines();
-        setTimeout(() => {
-          setIsImportModalOpen(false);
-          setSelectedMaster(null);
-          setImportSuccessMsg(null);
-        }, 1500);
+        setSelectedMaster(null);
       } else {
-        alert(data.message || 'Import failed');
+        setImportErrorMsg(data.message || 'Import failed');
       }
     } catch (e: any) {
-      alert(e.message || 'Error executing import');
+      setImportErrorMsg(e.message || 'Error executing import');
     } finally {
       setImportLoading(false);
+    }
+  };
+
+  const handleBulkImportMasterSelected = async () => {
+    if (selectedMasterBulkIds.size === 0) return;
+    setImportLoading(true);
+    setImportSuccessMsg(null);
+    setImportErrorMsg(null);
+    try {
+      const res = await fetch('/api/tenant/import-master-bulk', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-tenant-id': tenantId
+        },
+        body: JSON.stringify({
+          masterMedicineIds: Array.from(selectedMasterBulkIds),
+          openingQty: bulkOpeningQty
+        })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setImportSuccessMsg(data.message || `Imported ${data.addedCount} products into store!`);
+        posSound.playBeepSuccess();
+        setSelectedMasterBulkIds(new Set());
+        await loadMedicines();
+      } else {
+        setImportErrorMsg(data.message || 'Bulk import failed.');
+      }
+    } catch (e: any) {
+      setImportErrorMsg(e?.message || 'Error running bulk import');
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
+  const handleSyncFullDefaultCatalog = async (productType = 'ALL') => {
+    setIsSyncingDefaults(true);
+    setImportSuccessMsg(null);
+    setImportErrorMsg(null);
+    try {
+      const res = await fetch('/api/tenant/seed-default-catalog', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-tenant-id': tenantId
+        },
+        body: JSON.stringify({ productType })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        const msg = data.message || `Synced default catalog (${data.totalCount} total SKUs)!`;
+        setImportSuccessMsg(msg);
+        triggerNotification(msg, 'success');
+        posSound.playBeepSuccess();
+        await loadMedicines();
+      } else {
+        const err = data.message || 'Catalog sync failed.';
+        setImportErrorMsg(err);
+        triggerNotification(err, 'warn');
+      }
+    } catch (e: any) {
+      const err = e?.message || 'Network error while syncing default catalog.';
+      setImportErrorMsg(err);
+      triggerNotification(err, 'warn');
+    } finally {
+      setIsSyncingDefaults(false);
     }
   };
 
@@ -940,6 +1090,20 @@ export const MedicineMasterPage: React.FC = () => {
             <Camera className="w-4 h-4 text-[#008F91]" />
             <span>Camera Scan</span>
           </button>
+
+          {/* 1-Click Sync All Default 13,600+ Products when missing */}
+          {medicines.length < 10000 && (
+            <button
+              type="button"
+              disabled={isSyncingDefaults}
+              onClick={() => handleSyncFullDefaultCatalog('ALL')}
+              className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold rounded-xl shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+              title="Populate all 13,600+ default Tablets, Generics, Syrups, Cosmetics & Cold Drinks into your store"
+            >
+              <Database className="w-4 h-4 text-amber-600" />
+              <span>{isSyncingDefaults ? 'Syncing 13,600+...' : 'Sync Default Catalog (13,600+)'}</span>
+            </button>
+          )}
 
           {/* 1-Click Import from Master Medicine Directory */}
           <button
@@ -1938,116 +2102,334 @@ export const MedicineMasterPage: React.FC = () => {
       />
 
       {/* ============================================================= */}
-      {/* MODAL 5: 1-CLICK IMPORT FROM MASTER MEDICINE DIRECTORY */}
+      {/* MODAL 5: ENTERPRISE MASTER PRODUCT DIRECTORY STUDIO (13,600+) */}
       {/* ============================================================= */}
       {isImportModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/65 backdrop-blur-xs p-3 sm:p-5">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-6xl w-full border border-slate-200 overflow-hidden flex flex-col h-[90dvh]">
             {/* Modal Header */}
-            <div className="px-6 py-4 bg-[#003F46] text-white flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-teal-500/20 text-[#16B8B0] flex items-center justify-center border border-teal-500/30">
+            <div className="px-5 py-3.5 bg-[#003F46] text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-teal-500/20 text-[#16B8B0] flex items-center justify-center border border-teal-500/30 shrink-0">
                   <Database className="w-5 h-5" />
                 </div>
-                <div>
-                  <h3 className="font-bold text-base">Global Master Medicine Directory (Default Products)</h3>
-                  <p className="text-xs text-teal-200">
-                    Import verified standard Indian formulations into {storeProfile.storeName} with 1-click
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-bold text-base">Global Master Product Directory</h3>
+                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-200 border border-teal-400/30">
+                      {masterMedicines.length.toLocaleString('en-IN')}+ Verified Products
+                    </span>
+                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">
+                      In Store: {medicines.length.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-teal-200 truncate">
+                    Standard &amp; Generic Tablets, Syrups, Cosmetics, Cold Drinks &amp; FMCG — Multi-Select or Sync All in 1-Click
                   </p>
                 </div>
               </div>
-              <button
-                onClick={() => setIsImportModalOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={isSyncingDefaults}
+                  onClick={() => handleSyncFullDefaultCatalog('ALL')}
+                  className="px-3.5 py-2 bg-[#FF8A00] hover:bg-[#e57c00] text-white text-xs font-extrabold rounded-xl shadow-sm flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-60"
+                >
+                  <Database className="w-3.5 h-3.5" />
+                  <span>
+                    {isSyncingDefaults
+                      ? 'Syncing All...'
+                      : medicines.length >= masterMedicines.length
+                      ? 'Verify / Sync Missing'
+                      : `Sync All ${(masterMedicines.length - medicines.length).toLocaleString('en-IN')}+ into Store`}
+                  </span>
+                </button>
+                <button
+                  onClick={() => setIsImportModalOpen(false)}
+                  className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
-            {/* Modal Body */}
-            <div className="p-6 overflow-y-auto space-y-4">
-              {importSuccessMsg && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-center gap-2">
-                  <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span className="font-bold">{importSuccessMsg}</span>
+            {/* Filter & Bulk Control Bar */}
+            <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 space-y-2.5 shrink-0">
+              {(importSuccessMsg || importErrorMsg) && (
+                <div
+                  className={`p-2.5 rounded-xl text-xs flex items-center justify-between gap-2 border ${
+                    importErrorMsg
+                      ? 'bg-rose-50 border-rose-200 text-rose-800'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 font-bold">
+                    {importErrorMsg ? (
+                      <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                    ) : (
+                      <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                    )}
+                    <span>{importErrorMsg || importSuccessMsg}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setImportSuccessMsg(null);
+                      setImportErrorMsg(null);
+                    }}
+                    className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               )}
 
-              {/* Search Bar in Master Directory */}
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={masterSearch}
-                  onChange={(e) => setMasterSearch(e.target.value)}
-                  placeholder={`Search ${masterMedicines.length.toLocaleString('en-IN')}+ products: Generic, Standard Tab, Syrups, Cosmetics, Cold Drinks...`}
-                  className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:border-[#008F91] focus:outline-none"
-                />
+              <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={masterSearch}
+                    onChange={(e) => setMasterSearch(e.target.value)}
+                    placeholder={`Search ${masterMedicines.length.toLocaleString('en-IN')}+ products by Name, Company (Cipla/Sun/Jan Aushadhi), Generic Salt, HSN or Barcode...`}
+                    className="w-full pl-9 pr-8 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 focus:border-[#008F91] focus:outline-none"
+                  />
+                  {masterSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setMasterSearch('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <select
+                  value={masterCategoryFilter}
+                  onChange={(e) => setMasterCategoryFilter(e.target.value)}
+                  className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:border-[#008F91] focus:outline-none"
+                >
+                  {masterCategories.map(cat => (
+                    <option key={cat} value={cat}>
+                      {cat === 'All' ? 'All Categories' : cat}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={masterScheduleFilter}
+                  onChange={(e) => setMasterScheduleFilter(e.target.value)}
+                  className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:border-[#008F91] focus:outline-none"
+                >
+                  {schedules.map(sch => (
+                    <option key={sch} value={sch}>
+                      {sch === 'All' ? 'All Schedules' : sch}
+                    </option>
+                  ))}
+                </select>
               </div>
 
-              <div className="text-[11px] font-bold text-slate-500 flex items-center justify-between">
-                <span>
-                  Showing {Math.min(60, filteredMasterModalList.length)} of{' '}
-                  {filteredMasterModalList.length.toLocaleString('en-IN')} matching formulary items
-                </span>
-                {filteredMasterModalList.length > 60 && (
-                  <span className="text-[#008F91]">Type company, salt, or product name to narrow results</span>
-                )}
-              </div>
-
-              {/* Master Medicines Cards Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-56 overflow-y-auto pr-1">
-                {filteredMasterModalList.slice(0, 60).map(med => (
-                    <div
-                      key={med.id}
-                      onClick={() => handleSelectMaster(med)}
-                      className={`p-3 rounded-xl border transition-all cursor-pointer text-xs flex flex-col justify-between ${
-                        selectedMaster?.id === med.id
-                          ? 'border-[#008F91] bg-teal-50/70 shadow-xs'
-                          : 'border-slate-200 bg-white hover:border-teal-300 hover:bg-slate-50'
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {PRODUCT_SEGMENT_PILLS.map(pill => (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => setMasterTypeFilter(pill.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                        masterTypeFilter === pill.id
+                          ? 'bg-[#003F46] text-white shadow-2xs'
+                          : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
                       }`}
                     >
-                      <div>
-                        <div className="flex items-start justify-between gap-1">
-                          <p className="font-bold text-slate-900">{med.name}</p>
-                          <span className="text-[10px] font-bold text-teal-800 bg-teal-100/70 px-1.5 py-0.2 rounded shrink-0">
-                            MRP ₹{med.standardMrp.toFixed(2)}
+                      {pill.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setMasterOnlyMissing(prev => !prev)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                      masterOnlyMissing
+                        ? 'bg-amber-600 text-white border-amber-600'
+                        : 'bg-white text-amber-800 border-amber-200 hover:bg-amber-50'
+                    }`}
+                  >
+                    {masterOnlyMissing ? '✓ Missing from Store Only' : 'Filter: Not in Store'}
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const visibleMissing = paginatedMasterModalList.filter(
+                        m => !inStoreNameSet.has(m.name.trim().toLowerCase())
+                      );
+                      setSelectedMasterBulkIds(prev => {
+                        const next = new Set(prev);
+                        visibleMissing.forEach(m => next.add(m.id));
+                        return next;
+                      });
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-slate-700 cursor-pointer"
+                  >
+                    Select Visible ({paginatedMasterModalList.length})
+                  </button>
+                  {selectedMasterBulkIds.size > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedMasterBulkIds(new Set())}
+                        className="px-2 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-[11px] font-bold text-slate-700 cursor-pointer"
+                      >
+                        Clear ({selectedMasterBulkIds.size})
+                      </button>
+                      <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-0.5">
+                        <span className="text-[10px] font-bold text-slate-500">Qty:</span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={bulkOpeningQty}
+                          onChange={(e) => setBulkOpeningQty(Math.max(1, Number(e.target.value) || 50))}
+                          className="w-12 text-[11px] font-bold text-slate-900 focus:outline-none"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={importLoading}
+                        onClick={handleBulkImportMasterSelected}
+                        className="px-3 py-1 rounded-lg bg-[#008F91] hover:bg-[#007A7C] text-white text-[11px] font-extrabold shadow-xs flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Zap className="w-3.5 h-3.5" />
+                        <span>{importLoading ? 'Importing...' : `Bulk Import (${selectedMasterBulkIds.size})`}</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Body: Scrollable Cards Grid */}
+            <div className="p-5 overflow-y-auto flex-1 min-h-0 space-y-4">
+              {paginatedMasterModalList.length === 0 ? (
+                <div className="py-12 text-center text-slate-500 space-y-2">
+                  <Pill className="w-10 h-10 mx-auto text-slate-300" />
+                  <p className="font-bold text-sm text-slate-700">No matching products in directory filter</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMasterSearch('');
+                      setMasterTypeFilter('All');
+                      setMasterCategoryFilter('All');
+                      setMasterScheduleFilter('All');
+                      setMasterOnlyMissing(false);
+                    }}
+                    className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-xs font-bold text-slate-700 cursor-pointer"
+                  >
+                    Reset Directory Filters
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {paginatedMasterModalList.map(med => {
+                    const alreadyInStore = inStoreNameSet.has(med.name.trim().toLowerCase());
+                    const isBulkChecked = selectedMasterBulkIds.has(med.id);
+                    const badge = getProductSegmentBadge(med);
+                    const estPtr = Math.round(med.standardMrp * 0.74 * 100) / 100;
+
+                    return (
+                      <div
+                        key={med.id}
+                        onClick={() => handleSelectMaster(med)}
+                        className={`p-3 rounded-xl border transition-all cursor-pointer text-xs flex flex-col justify-between ${
+                          selectedMaster?.id === med.id
+                            ? 'border-[#008F91] bg-teal-50/70 ring-1 ring-[#008F91] shadow-xs'
+                            : isBulkChecked
+                            ? 'border-teal-400 bg-teal-50/35'
+                            : 'border-slate-200 bg-white hover:border-teal-300 hover:bg-slate-50/80'
+                        }`}
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-start gap-2 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={isBulkChecked}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={(e) => {
+                                  setSelectedMasterBulkIds(prev => {
+                                    const next = new Set(prev);
+                                    if (e.target.checked) next.add(med.id);
+                                    else next.delete(med.id);
+                                    return next;
+                                  });
+                                }}
+                                aria-label={`Select ${med.name} for bulk import`}
+                                className="mt-0.5 accent-[#008F91] cursor-pointer shrink-0"
+                              />
+                              <p className="font-bold text-slate-900 leading-snug line-clamp-2">{med.name}</p>
+                            </div>
+                            <span className="text-[10px] font-black text-teal-900 bg-teal-100/80 px-2 py-0.5 rounded-md shrink-0">
+                              ₹{med.standardMrp.toFixed(2)}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded border ${badge.cls}`}>
+                              {badge.label}
+                            </span>
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                              {med.prescriptionCategory}
+                            </span>
+                            {alreadyInStore && (
+                              <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                ✓ In Store
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="text-[11px] text-slate-500 truncate" title={med.genericName}>
+                            {med.genericName}
+                          </p>
+                          <p className="text-[10px] text-slate-500 truncate">
+                            {med.manufacturer} • {med.standardPackaging || med.dosageForm}
+                          </p>
+                        </div>
+
+                        <div className="mt-2 pt-1.5 border-t border-slate-100 flex items-center justify-between text-[10px]">
+                          <span className="text-slate-500 font-mono">
+                            HSN {med.hsnCode} • {med.gstRate}% GST • PTR ~₹{estPtr.toFixed(0)}
+                          </span>
+                          <span className="font-bold text-[#008F91] shrink-0">
+                            {selectedMaster?.id === med.id ? '✓ Inspecting' : alreadyInStore ? 'View Rate' : '+ Import'}
                           </span>
                         </div>
-                        <p className="text-[11px] text-slate-500 mt-0.5 truncate">{med.genericName}</p>
-                        <p className="text-[10px] text-slate-400 mt-0.5">
-                          {med.manufacturer} • {med.dosageForm} • {med.prescriptionCategory}
-                        </p>
                       </div>
-                      <div className="mt-2 pt-1 border-t border-slate-100 flex items-center justify-between text-[10px]">
-                        <span className="text-slate-500 font-mono">
-                          HSN: {med.hsnCode} (GST {med.gstRate}%)
-                        </span>
-                        <span className="font-bold text-[#008F91]">
-                          {selectedMaster?.id === med.id ? '✓ Selected' : '+ Click to Select'}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
 
-              {/* Selected Medicine Import Configuration Strip */}
+              {/* Selected Medicine Single-Item Import Configuration Strip */}
               {selectedMaster && (
-                <div className="p-4 bg-teal-50/80 border-2 border-[#008F91] rounded-2xl space-y-3 animate-in fade-in">
-                  <div className="flex items-center justify-between pb-2 border-b border-teal-200">
+                <div className="p-4 bg-teal-50/90 border-2 border-[#008F91] rounded-2xl space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-teal-200">
                     <div>
                       <span className="text-[10px] font-bold uppercase tracking-wider text-teal-700">
-                        Selected for Store Import
+                        Custom Rate &amp; Opening Batch Import
                       </span>
                       <h4 className="font-black text-sm text-[#003F46]">{selectedMaster.name}</h4>
-                      <p className="text-xs text-slate-600">{selectedMaster.composition}</p>
+                      <p className="text-xs text-slate-600">
+                        {selectedMaster.composition} • {selectedMaster.manufacturer}
+                      </p>
                     </div>
                     <span className="text-xs font-bold px-2.5 py-1 bg-[#008F91] text-white rounded-lg">
                       Std MRP: ₹{selectedMaster.standardMrp.toFixed(2)}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">Your Purchase Price (₹)</label>
                       <input
@@ -2110,12 +2492,19 @@ export const MedicineMasterPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="pt-2 flex justify-end">
+                  <div className="pt-2 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMaster(null)}
+                      className="px-4 py-2 bg-white border border-slate-300 text-slate-700 text-xs font-bold rounded-xl hover:bg-slate-50 cursor-pointer"
+                    >
+                      Deselect
+                    </button>
                     <button
                       type="button"
                       disabled={importLoading}
                       onClick={handleExecuteImport}
-                      className="px-6 py-2.5 bg-[#008F91] hover:bg-[#007A7C] text-white text-xs font-bold rounded-xl shadow-md flex items-center gap-2 cursor-pointer transition-all disabled:opacity-50"
+                      className="px-6 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white text-xs font-bold rounded-xl shadow-md flex items-center gap-2 cursor-pointer transition-all disabled:opacity-50"
                     >
                       <Sparkles className="w-4 h-4" />
                       <span>{importLoading ? 'Importing...' : `Add ${selectedMaster.name} to My Store`}</span>
@@ -2125,17 +2514,24 @@ export const MedicineMasterPage: React.FC = () => {
               )}
             </div>
 
-            {/* Modal Footer */}
-            <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
-              <span className="text-xs text-slate-400">
-                Codesseven Master Product Library • Standard Indian Formulations
+            {/* Modal Pagination + Footer */}
+            <TablePaginationFooter
+              currentPage={safeMasterPage}
+              totalItems={filteredMasterModalList.length}
+              pageSize={MASTER_MODAL_PAGE_SIZE}
+              onPageChange={setMasterPage}
+              itemLabel="directory products"
+            />
+            <div className="px-5 py-3 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <span className="text-[11px] text-slate-500 font-medium">
+                CODESSEVEN Central Formulary • Standard Branded, Generic IP, Syrups, Cosmetics &amp; Cold Drinks
               </span>
               <button
                 type="button"
                 onClick={() => setIsImportModalOpen(false)}
-                className="px-4 py-1.5 text-xs font-bold text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 cursor-pointer"
+                className="px-4 py-1.5 text-xs font-bold text-slate-700 bg-slate-100 border border-slate-300 rounded-lg hover:bg-slate-200 cursor-pointer"
               >
-                Close
+                Close Directory
               </button>
             </div>
           </div>

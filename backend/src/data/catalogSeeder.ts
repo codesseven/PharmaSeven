@@ -6,12 +6,16 @@ const tenantSeedLocks = new Map<string, Promise<{ skipped: boolean; existingCoun
 async function createManyChunked(
   delegate: { createMany: (args: any) => Promise<any> },
   rows: any[],
-  chunkSize = 500
+  chunkSize = 500,
+  skipDuplicates = false
 ): Promise<void> {
   for (let i = 0; i < rows.length; i += chunkSize) {
     const chunk = rows.slice(i, i + chunkSize);
     if (chunk.length === 0) continue;
-    await delegate.createMany({ data: chunk });
+    await delegate.createMany({
+      data: chunk,
+      ...(skipDuplicates ? { skipDuplicates: true } : {})
+    });
   }
 }
 
@@ -23,9 +27,19 @@ export async function seedDefaultCatalogForTenant(
     isWholesale?: boolean;
     batchPrefix?: string;
     minExpectedCount?: number;
+    productTypes?: string[];
+    explicitIds?: string[];
+    openingQtyOverride?: number;
   }
 ): Promise<{ skipped: boolean; existingCount: number; addedCount: number }> {
-  const { tenantId, isWholesale = false, minExpectedCount = 10000 } = options;
+  const {
+    tenantId,
+    isWholesale = false,
+    minExpectedCount = 10000,
+    productTypes,
+    explicitIds,
+    openingQtyOverride
+  } = options;
   if (!tenantId) {
     return { skipped: true, existingCount: 0, addedCount: 0 };
   }
@@ -37,11 +51,19 @@ export async function seedDefaultCatalogForTenant(
 
   const job = (async () => {
     const existingCount = await prisma.medicine.count({ where: { tenantId } });
-    if (existingCount >= minExpectedCount) {
+    const hasFilter = (productTypes && productTypes.length > 0) || (explicitIds && explicitIds.length > 0);
+    if (!hasFilter && existingCount >= minExpectedCount) {
       return { skipped: true, existingCount, addedCount: 0 };
     }
 
-    const catalog = getDefaultMedicalCatalog();
+    let catalog = getDefaultMedicalCatalog();
+    if (explicitIds && explicitIds.length > 0) {
+      const idSet = new Set(explicitIds);
+      catalog = catalog.filter(item => idSet.has(item.id));
+    } else if (productTypes && productTypes.length > 0) {
+      const typeSet = new Set(productTypes.map(t => t.toLowerCase()));
+      catalog = catalog.filter(item => typeSet.has(item.productType.toLowerCase()));
+    }
     const existingMeds = await prisma.medicine.findMany({
       where: { tenantId },
       select: { name: true }
@@ -108,7 +130,12 @@ export async function seedDefaultCatalogForTenant(
         unit: item.standardPackaging
       });
 
-      const openingQty = isWholesale ? 140 + ((i * 7) % 180) : 45 + ((i * 5) % 95);
+      const openingQty =
+        Number.isFinite(Number(openingQtyOverride)) && Number(openingQtyOverride) >= 0
+          ? Number(openingQtyOverride)
+          : isWholesale
+          ? 140 + ((i * 7) % 180)
+          : 45 + ((i * 5) % 95);
       batchRows.push({
         id: crypto.randomUUID(),
         tenantId,
@@ -126,14 +153,23 @@ export async function seedDefaultCatalogForTenant(
     }
 
     if (medRows.length > 0) {
-      const insertBatches = async (client: any) => {
-        await createManyChunked(client.medicine, medRows, 800);
-        await createManyChunked(client.batch, batchRows, 800);
-      };
-      if (typeof prisma.$transaction === 'function') {
-        await prisma.$transaction(insertBatches, { timeout: 60000 });
+      const isSqlite =
+        process.env.DB_TYPE === 'sqlite' ||
+        Boolean(prisma?._sqliteDbPath) ||
+        prisma?._engineMode === 'sqlite';
+
+      if (isSqlite && typeof prisma.$transaction === 'function') {
+        await prisma.$transaction(
+          async (client: any) => {
+            await createManyChunked(client.medicine, medRows, 800, false);
+            await createManyChunked(client.batch, batchRows, 800, false);
+          },
+          { timeout: 60000 }
+        );
       } else {
-        await insertBatches(prisma);
+        // PostgreSQL / Cloud Pooler safe: chunked non-interactive createMany with skipDuplicates
+        await createManyChunked(prisma.medicine, medRows, 1500, true);
+        await createManyChunked(prisma.batch, batchRows, 1500, true);
       }
     }
 
@@ -153,7 +189,7 @@ export async function seedDefaultCatalogForTenant(
 export async function ensureDefaultCatalogForActiveTenants(prisma: any): Promise<void> {
   const tenants = await prisma.tenant.findMany({
     where: {
-      status: 'ACTIVE',
+      status: { in: ['ACTIVE', 'TRIAL'] },
       tenantCode: { not: 'TNT-MASTER-FORMULARY' }
     },
     include: {
@@ -166,20 +202,24 @@ export async function ensureDefaultCatalogForActiveTenants(prisma: any): Promise
   });
 
   for (const t of tenants) {
-    const isWholesale =
-      t.businessType === 'WHOLESALE_DISTRIBUTOR' ||
-      t.businessType === 'SUPER_STOCKIST' ||
-      t.businessType === 'MANUFACTURING';
-    const res = await seedDefaultCatalogForTenant(prisma, {
-      tenantId: t.id,
-      branchId: t.branches[0]?.id || null,
-      isWholesale,
-      batchPrefix: isWholesale ? 'W26' : 'R26'
-    });
-    if (!res.skipped && res.addedCount > 0) {
-      console.log(
-        `[CATALOG-SEED] Loaded ${res.addedCount} default products (total >= ${res.existingCount + res.addedCount}) for ${t.tenantCode}`
-      );
+    try {
+      const isWholesale =
+        t.businessType === 'WHOLESALE_DISTRIBUTOR' ||
+        t.businessType === 'SUPER_STOCKIST' ||
+        t.businessType === 'MANUFACTURING';
+      const res = await seedDefaultCatalogForTenant(prisma, {
+        tenantId: t.id,
+        branchId: t.branches[0]?.id || null,
+        isWholesale,
+        batchPrefix: isWholesale ? 'W26' : 'R26'
+      });
+      if (!res.skipped && res.addedCount > 0) {
+        console.log(
+          `[CATALOG-SEED] Loaded ${res.addedCount} default products (total >= ${res.existingCount + res.addedCount}) for ${t.tenantCode}`
+        );
+      }
+    } catch (err: any) {
+      console.warn(`[CATALOG-SEED] Non-fatal error seeding tenant ${t.tenantCode}:`, err?.message || err);
     }
   }
 }

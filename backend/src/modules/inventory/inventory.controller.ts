@@ -14,6 +14,20 @@ export class InventoryController {
     return this.invService.importMasterMedicine(tenant, body);
   }
 
+  @Post('tenant/import-master-bulk')
+  @UseGuards(TenantGuard)
+  @HttpCode(HttpStatus.CREATED)
+  async importMasterBulk(@CurrentTenant() tenant: string, @Body() body: any) {
+    return this.invService.importMasterMedicinesBulk(tenant, body);
+  }
+
+  @Post('tenant/seed-default-catalog')
+  @UseGuards(TenantGuard)
+  @HttpCode(HttpStatus.OK)
+  async syncDefaultCatalog(@CurrentTenant() tenant: string, @Body() body: any) {
+    return this.invService.syncDefaultCatalogForTenant(tenant, body);
+  }
+
   @Get('medicines')
   @UseGuards(TenantGuard)
   async getMedicines(@CurrentTenant() tenant: string) {

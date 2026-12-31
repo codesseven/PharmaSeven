@@ -223,6 +223,36 @@ async function run() {
     })).json();
     assert.ok(newStoreMeds.length >= 10000, `Newly registered store must start with >=10000 products, got ${newStoreMeds.length}`);
 
+    // 5b. Bulk Master Import & 1-Click Default Catalog Sync API Verification
+    const sampleMaster = masterList[Math.min(600, masterList.length - 1)];
+    const matchingRetailMed = retailMeds.find((m) => m.name === sampleMaster.name);
+    assert.ok(matchingRetailMed, 'Sample master product must exist in default seeded retail catalog');
+    const delRes = await fetch(`${baseUrl}/api/medicines/${matchingRetailMed.id}`, {
+      method: 'DELETE',
+      headers: retailHeaders
+    });
+    assert.equal(delRes.status, 200, 'Deleting unused medicine should succeed cleanly');
+
+    const bulkImportRes = await fetch(`${baseUrl}/api/tenant/import-master-bulk`, {
+      method: 'POST',
+      headers: { ...retailHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ masterMedicineIds: [sampleMaster.id], openingQty: 40 })
+    });
+    assert.equal(bulkImportRes.status, 201);
+    const bulkImportJson = await bulkImportRes.json();
+    assert.equal(bulkImportJson.success, true);
+    assert.equal(bulkImportJson.addedCount, 1, `Bulk import should restore 1 deleted medicine, got ${bulkImportJson.addedCount}`);
+
+    const syncRes = await fetch(`${baseUrl}/api/tenant/seed-default-catalog`, {
+      method: 'POST',
+      headers: { ...retailHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ productType: 'ALL', openingQty: 50 })
+    });
+    assert.equal(syncRes.status, 200);
+    const syncJson = await syncRes.json();
+    assert.equal(syncJson.success, true);
+    assert.ok(syncJson.totalCount >= 13600, `Expected >=13600 synced catalog items, got ${syncJson.totalCount}`);
+
     console.log(
       `[PASS] API Catalog Check: Total=${retailMeds.length}, StandardTabs=${standardTabCount}, Generic=${genericCount}, Syrups=${syrupCount}, Cosmetics=${cosmeticCount}, ColdDrinks=${coldDrinkCount}`
     );
@@ -313,6 +343,43 @@ async function run() {
       const cosUi = await cdp.eval(`document.querySelector('tbody')?.textContent || ''`);
       assert.equal(/Lakme|Nivea|Ponds|Himalaya|Garnier|Cetaphil|Vaseline|Mamaearth/i.test(cosUi), true, 'Cosmetics filter must show Cosmetics');
 
+      // Open Global Master Product Directory Studio (Pro Modal) and verify segment filters + pagination
+      await cdp.eval(`(() => {
+        const btn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Import from Directory'));
+        btn.click();
+        return true;
+      })()`);
+      await cdp.waitFor(`(document.body?.textContent || '').includes('Global Master Product Directory') && (document.body?.textContent || '').includes('Verified Products')`, 15000);
+      await cdp.eval(`(() => {
+        const modal = document.querySelector('div.fixed');
+        const btn = Array.from(modal.querySelectorAll('button')).find(b => (b.textContent || '').includes('Generic Tablets & Meds'));
+        btn.click();
+        return true;
+      })()`);
+      await cdp.waitFor(`(() => {
+        const modal = document.querySelector('div.fixed');
+        const txt = modal?.textContent || '';
+        return txt.includes('GENERIC') && txt.includes('directory products');
+      })()`, 10000);
+      const modalStats = await cdp.eval(`(() => {
+        const modal = document.querySelector('div.fixed');
+        const txt = modal?.textContent || '';
+        return {
+          hasInStoreCount: txt.includes('In Store:'),
+          hasDirectoryFooter: txt.includes('directory products'),
+          hasGenericBadge: txt.includes('GENERIC')
+        };
+      })()`);
+      assert.equal(modalStats.hasInStoreCount, true);
+      assert.equal(modalStats.hasDirectoryFooter, true);
+      assert.equal(modalStats.hasGenericBadge, true);
+      await cdp.eval(`(() => {
+        const btn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Close Directory'));
+        btn.click();
+        return true;
+      })()`);
+      await new Promise((r) => setTimeout(r, 200));
+
       // Navigate to Inventory & Stock and confirm smooth 50-row paginated load
       await cdp.eval(`(() => {
         const btn = Array.from(document.querySelectorAll('aside nav button')).find(b => (b.textContent || '').includes('Inventory & Stock'));
@@ -321,7 +388,7 @@ async function run() {
       })()`);
       await cdp.waitFor(`(document.body?.textContent || '').includes('Showing 1') && document.querySelectorAll('tbody tr').length === 50`, 20000);
 
-      console.log(`[PASS] UI Pagination & Filter Check: ${medUiStats.totalText}, Generic/Cosmetic/ColdDrink tabs & Inventory pagination passed cleanly!`);
+      console.log(`[PASS] UI Pagination, Pro Directory Modal & Filter Check: ${medUiStats.totalText}, Generic/Cosmetic/ColdDrink tabs & Inventory pagination passed cleanly!`);
     } finally {
       cdp?.close();
       try { chromeProc.kill(); } catch { /* ignore */ }
