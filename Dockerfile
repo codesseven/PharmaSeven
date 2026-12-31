@@ -8,6 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-cert
 # Install & build React Web Frontend (install via package.json so Linux native esbuild/rollup binaries resolve cleanly)
 COPY client/package.json ./client/
 RUN npm --prefix client install --include=dev --no-audit --no-fund
+COPY scripts/write-client-build-meta.mjs ./scripts/write-client-build-meta.mjs
 COPY client ./client
 RUN npm --prefix client run build
 
