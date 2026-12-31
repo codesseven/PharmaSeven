@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { Batch } from '../types';
 import { getTrustedDate } from '../utils/trustedClock';
+import { TablePaginationFooter } from '../components/common/TablePaginationFooter';
 
 export const BatchExpiryPage: React.FC = () => {
   const [batches, setBatches] = useState<Batch[]>([]);
@@ -43,6 +44,8 @@ export const BatchExpiryPage: React.FC = () => {
 
   const [filterStatus, setFilterStatus] = useState<string>('All');
   const [searchTerm, setSearchTerm] = useState<string>('');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const ITEMS_PER_PAGE = 50;
 
   const now = getTrustedDate();
 
@@ -73,6 +76,16 @@ export const BatchExpiryPage: React.FC = () => {
     if (filterStatus === 'Quarantined') return matchSearch && b.status === 'Quarantined';
     return matchSearch && b.status === filterStatus;
   });
+
+  const paginatedBatches = React.useMemo(() => {
+    const safePage = Math.min(currentPage, Math.max(1, Math.ceil(filteredBatches.length / ITEMS_PER_PAGE)));
+    const start = (safePage - 1) * ITEMS_PER_PAGE;
+    return filteredBatches.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredBatches, currentPage]);
+
+  React.useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, filterStatus]);
 
   const expiredCount = batches.filter(b => b.status === 'Expired' || getDaysRemaining(b.expiryDate) < 0).length;
   const nearExpiryCount = batches.filter(b => getDaysRemaining(b.expiryDate) >= 0 && getDaysRemaining(b.expiryDate) <= 90).length;
@@ -154,7 +167,7 @@ export const BatchExpiryPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredBatches.map(b => {
+              {paginatedBatches.map(b => {
                 const days = getDaysRemaining(b.expiryDate);
                 const isExp = days < 0;
                 const isNear = days >= 0 && days <= 90;
@@ -225,6 +238,13 @@ export const BatchExpiryPage: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <TablePaginationFooter
+          currentPage={currentPage}
+          totalItems={filteredBatches.length}
+          pageSize={ITEMS_PER_PAGE}
+          onPageChange={setCurrentPage}
+          itemLabel="batches"
+        />
       </div>
     </div>
   );

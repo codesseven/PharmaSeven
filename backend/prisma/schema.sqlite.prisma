@@ -763,6 +763,7 @@ model Batch {
 
   @@unique([tenantId, medicineId, batchNumber])
   @@index([tenantId, expiryDate])
+  @@index([medicineId])
 }
 
 // -------------------------------------------------------------

@@ -98,38 +98,43 @@ export class InventoryService {
       orderBy: { name: 'asc' }
     });
 
-    return medicines.map(m => ({
-      id: m.id,
-      name: m.name,
-      genericName: m.genericName,
-      brand: m.brand,
-      manufacturer: m.manufacturer,
-      composition: m.composition,
-      category: m.category,
-      hsnCode: m.hsnCode,
-      gstRate: Number(m.gstRate),
-      mrp: Number(m.mrp),
-      purchasePrice: Number(m.purchasePrice),
-      sellingPrice: Number(m.sellingPrice),
-      barcode: m.barcode,
-      rackNumber: m.rackNumber,
-      prescriptionCategory: m.prescriptionCategory,
-      status: m.status,
-      minStockLevel: m.minStockLevel,
-      unit: m.unit,
-      totalStock: m.batches.reduce((sum, b) => sum + (b.isQuarantined ? 0 : b.quantity), 0),
-      batches: m.batches.map(b => ({
-        id: b.id,
-        batchNumber: b.batchNumber,
-        mfgDate: b.mfgDate.toISOString().slice(0, 10),
-        expiryDate: b.expiryDate.toISOString().slice(0, 10),
-        quantity: b.quantity,
-        purchasePrice: Number(b.purchasePrice),
-        mrp: Number(b.mrp),
-        status: b.status,
-        isQuarantined: b.isQuarantined
-      }))
-    }));
+    return medicines.map(m => {
+      const stockTotal = m.batches.reduce((sum, b) => sum + (b.isQuarantined ? 0 : b.quantity), 0);
+      return {
+        id: m.id,
+        name: m.name,
+        genericName: m.genericName,
+        brand: m.brand,
+        manufacturer: m.manufacturer,
+        composition: m.composition,
+        category: m.category,
+        salt: m.salt,
+        hsnCode: m.hsnCode,
+        gstRate: Number(m.gstRate),
+        mrp: Number(m.mrp),
+        purchasePrice: Number(m.purchasePrice),
+        sellingPrice: Number(m.sellingPrice),
+        barcode: m.barcode,
+        rackNumber: m.rackNumber,
+        prescriptionCategory: m.prescriptionCategory,
+        status: m.status,
+        minStockLevel: m.minStockLevel,
+        unit: m.unit,
+        currentStock: stockTotal,
+        totalStock: stockTotal,
+        batches: m.batches.map(b => ({
+          id: b.id,
+          batchNumber: b.batchNumber,
+          mfgDate: b.mfgDate.toISOString().slice(0, 10),
+          expiryDate: b.expiryDate.toISOString().slice(0, 10),
+          quantity: b.quantity,
+          purchasePrice: Number(b.purchasePrice),
+          mrp: Number(b.mrp),
+          status: b.status,
+          isQuarantined: b.isQuarantined
+        }))
+      };
+    });
   }
 
   async createMedicine(tenantCode: string, dto: any) {

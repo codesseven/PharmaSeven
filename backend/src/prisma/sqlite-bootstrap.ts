@@ -8,6 +8,7 @@ import * as zlib from 'zlib';
 import * as crypto from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { DatabaseSync } from 'node:sqlite';
+import { seedDefaultCatalogForTenant } from '../data/catalogSeeder';
 
 const PH7_BACKUP_MAGIC = Buffer.from('PH7BAK01', 'ascii');
 const PH7_DEFAULT_ROOT_SECRET = 'CODESSEVEN::PHARMA_SEVEN::PROPRIETARY_ATOMIC_BACKUP_MASTER_KEY::V1';
@@ -732,6 +733,29 @@ export function ensureSqliteDatabaseReady(dbFilePath: string, dataRoot: string):
       }
     }
 
+    // Migration v4: Indexes for 10,000+ catalog & batch cascade/search performance
+    if (!applied.has(4)) {
+      db.exec('BEGIN IMMEDIATE;');
+      try {
+        db.exec(`
+          CREATE INDEX IF NOT EXISTS "Batch_medicineId_idx" ON "Batch"("medicineId");
+          CREATE INDEX IF NOT EXISTS "Batch_tenantId_medicineId_idx" ON "Batch"("tenantId", "medicineId");
+          CREATE INDEX IF NOT EXISTS "Medicine_tenantId_category_idx" ON "Medicine"("tenantId", "category");
+          CREATE INDEX IF NOT EXISTS "Medicine_tenantId_genericName_idx" ON "Medicine"("tenantId", "genericName");
+        `);
+        db.prepare('INSERT INTO _pharma_desktop_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(
+          4,
+          'catalog_and_batch_indexes_v4',
+          new Date().toISOString()
+        );
+        db.exec('COMMIT;');
+        appliedMigrations++;
+      } catch (mig4Err) {
+        db.exec('ROLLBACK;');
+        throw mig4Err;
+      }
+    }
+
     // Crash recovery: mark any interrupted IN_PROGRESS operations safely
     const stuck = db
       .prepare("SELECT COUNT(*) as c FROM desktop_runtime_journal WHERE status = 'IN_PROGRESS'")
@@ -947,49 +971,13 @@ export async function seedInitialDesktopIfEmpty(prisma: any): Promise<{ seeded: 
       });
     }
 
-    // Starter medicines & stock batches
-    const starterMeds = [
-      { name: 'Dolo 650 Tablet', genericName: 'Paracetamol 650mg', category: 'Analgesic', hsnCode: '30049060', gstRate: 12, mrp: 35.0, purchasePrice: 22.5, sellingPrice: 31.0, prescriptionCategory: 'OTC', unit: 'Strip of 15', batchNo: 'DL-2601', qty: 120 },
-      { name: 'Augmentin 625 Duo', genericName: 'Amoxycillin 500mg + Clavulanic Acid 125mg', category: 'Antibiotic', hsnCode: '30041010', gstRate: 12, mrp: 201.71, purchasePrice: 142.0, sellingPrice: 185.0, prescriptionCategory: 'Schedule H', unit: 'Strip of 10', batchNo: 'AG-8812', qty: 60 },
-      { name: 'Pan-D Capsule', genericName: 'Pantoprazole + Domperidone', category: 'Gastro', hsnCode: '30049099', gstRate: 12, mrp: 199.0, purchasePrice: 130.0, sellingPrice: 175.0, prescriptionCategory: 'OTC', unit: 'Strip of 15', batchNo: 'PD-4410', qty: 85 },
-      { name: 'Azithral 500 Tablet', genericName: 'Azithromycin 500mg', category: 'Antibiotic', hsnCode: '30042099', gstRate: 12, mrp: 132.0, purchasePrice: 88.0, sellingPrice: 118.0, prescriptionCategory: 'Schedule H1', unit: 'Strip of 5', batchNo: 'AZ-1190', qty: 45 },
-      { name: 'Glycomet-GP 1', genericName: 'Glimepiride + Metformin', category: 'Anti-Diabetic', hsnCode: '30049099', gstRate: 5, mrp: 145.0, purchasePrice: 96.0, sellingPrice: 132.0, prescriptionCategory: 'Schedule H', unit: 'Strip of 15', batchNo: 'GG-5501', qty: 75 }
-    ];
-
-    const mfgDate = new Date('2026-01-01');
-    const expDate = new Date('2028-12-31');
-    for (const m of starterMeds) {
-      const med = await prisma.medicine.create({
-        data: {
-          tenantId: t.id,
-          name: m.name,
-          genericName: m.genericName,
-          brand: m.name.split(' ')[0],
-          category: m.category,
-          hsnCode: m.hsnCode,
-          gstRate: m.gstRate,
-          mrp: m.mrp,
-          purchasePrice: m.purchasePrice,
-          sellingPrice: m.sellingPrice,
-          prescriptionCategory: m.prescriptionCategory,
-          unit: m.unit
-        }
-      });
-      await prisma.batch.create({
-        data: {
-          tenantId: t.id,
-          medicineId: med.id,
-          branchId: branch.id,
-          batchNumber: m.batchNo,
-          mfgDate,
-          expiryDate: expDate,
-          quantity: m.qty,
-          purchasePrice: m.purchasePrice,
-          mrp: m.mrp,
-          status: 'Safe'
-        }
-      });
-    }
+    // Starter curates + full 13,600+ default product catalog with active opening batches
+    await seedDefaultCatalogForTenant(prisma, {
+      tenantId: t.id,
+      branchId: branch.id,
+      isWholesale: t.businessType === 'WHOLESALE_DISTRIBUTOR' || t.businessType === 'SUPER_STOCKIST',
+      batchPrefix: t.businessType === 'WHOLESALE_DISTRIBUTOR' ? 'W26' : 'R26'
+    });
   }
 
   console.log('[DESKTOP-SEED] Initialized starter Retail, Wholesale & Hospital databases in local SQLite.');

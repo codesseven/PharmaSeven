@@ -26,6 +26,10 @@ export class PosService {
               OR: [
                 { name: { contains: q, mode: 'insensitive' } },
                 { genericName: { contains: q, mode: 'insensitive' } },
+                { brand: { contains: q, mode: 'insensitive' } },
+                { manufacturer: { contains: q, mode: 'insensitive' } },
+                { category: { contains: q, mode: 'insensitive' } },
+                { salt: { contains: q, mode: 'insensitive' } },
                 { barcode: { contains: q, mode: 'insensitive' } },
                 { rackNumber: { contains: q, mode: 'insensitive' } }
               ]

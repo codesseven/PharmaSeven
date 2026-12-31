@@ -1723,9 +1723,17 @@ export const PurchasePage: React.FC = () => {
                             className="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold"
                           />
                           <datalist id={`medsList-${idx}`}>
-                            {storeMedicines.map(m => (
-                              <option key={m.id} value={m.name}>{m.name} (MRP: ₹{m.mrp})</option>
-                            ))}
+                            {(item.medicineName.trim()
+                              ? storeMedicines.filter(m =>
+                                  m.name.toLowerCase().includes(item.medicineName.trim().toLowerCase()) ||
+                                  (m.genericName || '').toLowerCase().includes(item.medicineName.trim().toLowerCase())
+                                )
+                              : storeMedicines
+                            )
+                              .slice(0, 50)
+                              .map(m => (
+                                <option key={m.id} value={m.name}>{m.name} (MRP: ₹{m.mrp})</option>
+                              ))}
                           </datalist>
                         </div>
 

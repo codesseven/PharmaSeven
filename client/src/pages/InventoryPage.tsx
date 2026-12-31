@@ -5,6 +5,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { sanitizeCsvCell } from '../utils/securityHelpers';
 import { useRealtimeRefresh } from '../utils/realtimeClient';
+import { TablePaginationFooter } from '../components/common/TablePaginationFooter';
 import {
   Boxes,
   Plus,
@@ -237,6 +238,8 @@ export const InventoryPage: React.FC = () => {
 
   // Floating Toast Notification
   const [toastMsg, setToastMsg] = useState<{ text: string; type: 'success' | 'info' | 'warn' } | null>(null);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const ITEMS_PER_PAGE = 50;
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -371,6 +374,16 @@ export const InventoryPage: React.FC = () => {
     return new Set(nearExpiryBatches.map(b => b.medicineId));
   }, [nearExpiryBatches]);
 
+  const batchesByMedicineId = useMemo(() => {
+    const map = new Map<string, BatchItem[]>();
+    for (const b of batches) {
+      const list = map.get(b.medicineId);
+      if (list) list.push(b);
+      else map.set(b.medicineId, [b]);
+    }
+    return map;
+  }, [batches]);
+
   const expiryRiskValuation = useMemo(() => {
     return nearExpiryBatches.reduce((sum, b) => sum + (b.quantity * (b.purchasePrice || 0)), 0);
   }, [nearExpiryBatches]);
@@ -402,6 +415,15 @@ export const InventoryPage: React.FC = () => {
       return matchSearch && matchCategory && matchFilter;
     });
   }, [items, searchQuery, selectedCategory, filterType, nearExpiryMedIds]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, selectedCategory, filterType]);
+
+  const paginatedItems = useMemo(() => {
+    const start = (Math.min(currentPage, Math.max(1, Math.ceil(filteredItems.length / ITEMS_PER_PAGE))) - 1) * ITEMS_PER_PAGE;
+    return filteredItems.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredItems, currentPage]);
 
   // Overall Live Valuations
   const totalCostValuation = useMemo(() => {
@@ -905,22 +927,22 @@ export const InventoryPage: React.FC = () => {
                   <th className="py-3 px-2.5 w-8 text-center">
                     <input
                       type="checkbox"
-                      aria-label="Select all medicines for sticker printing"
+                      aria-label="Select visible medicines for sticker printing"
                       checked={
-                        filteredItems.length > 0 &&
-                        filteredItems.every((it) => selectedStickerIds.has(it.id))
+                        paginatedItems.length > 0 &&
+                        paginatedItems.every((it) => selectedStickerIds.has(it.id))
                       }
                       onChange={(e) => {
                         if (e.target.checked) {
                           setSelectedStickerIds((prev) => {
                             const next = new Set(prev);
-                            filteredItems.forEach((it) => next.add(it.id));
+                            paginatedItems.forEach((it) => next.add(it.id));
                             return next;
                           });
                         } else {
                           setSelectedStickerIds((prev) => {
                             const next = new Set(prev);
-                            filteredItems.forEach((it) => next.delete(it.id));
+                            paginatedItems.forEach((it) => next.delete(it.id));
                             return next;
                           });
                         }
@@ -941,10 +963,10 @@ export const InventoryPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredItems.map(item => {
+                {paginatedItems.map(item => {
                   const isExpanded = expandedItemId === item.id;
                   const isHighlighted = highlightedItemId === item.id;
-                  const itemBatches = batches.filter(b => b.medicineId === item.id);
+                  const itemBatches = batchesByMedicineId.get(item.id) || [];
                   const hasNearExpiry = nearExpiryMedIds.has(item.id);
 
                   return (
@@ -1338,6 +1360,13 @@ export const InventoryPage: React.FC = () => {
             </table>
           </div>
         )}
+        <TablePaginationFooter
+          currentPage={currentPage}
+          totalItems={filteredItems.length}
+          pageSize={ITEMS_PER_PAGE}
+          onPageChange={setCurrentPage}
+          itemLabel="items"
+        />
       </div>
 
       {/* ============================================================= */}
@@ -1512,7 +1541,7 @@ export const InventoryPage: React.FC = () => {
                   onChange={(e) => setTransferItem(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold"
                 >
-                  {items.map(i => (
+                  {filteredItems.slice(0, 120).map(i => (
                     <option key={i.id} value={i.id}>
                       {i.name} (Available: {i.currentStock} {i.unit})
                     </option>
@@ -1834,7 +1863,7 @@ export const InventoryPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredItems.map(item => (
+                    {paginatedItems.map(item => (
                       <tr key={item.id} className="hover:bg-slate-50">
                         <td className="py-2 px-3 font-mono font-bold">{item.rackNumber}</td>
                         <td className="py-2 px-3 font-bold text-slate-900">{item.name}</td>

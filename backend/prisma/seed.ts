@@ -6,6 +6,7 @@
 import { PrismaClient, BusinessType, AdminLevel, SubAdminRole, TenantStatus } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { signLicenseKeySignature } from '../src/common/config/security.config';
+import { ensureDefaultCatalogForActiveTenants } from '../src/data/catalogSeeder';
 
 const prisma = new PrismaClient();
 
@@ -1082,6 +1083,7 @@ async function main() {
     });
   }
 
+  await ensureDefaultCatalogForActiveTenants(prisma);
   console.log('[SEED] ✅ Pharma Seven database seed completed successfully!');
 }
 

@@ -13,6 +13,7 @@ import {
   isProductionRuntime
 } from '../../common/config/security.config';
 import { normalizeTenantRole } from '../../common/utils/role.utils';
+import { seedDefaultCatalogForTenant } from '../../data/catalogSeeder';
 
 @Injectable()
 export class AuthService {
@@ -303,46 +304,13 @@ export class AuthService {
       }
 
       const existingMedsCount = await this.prisma.medicine.count({ where: { tenantId: wTenant.id } });
-      if (existingMedsCount === 0) {
-        const starterMeds = [
-          { name: 'Dolo 650 Tablet', genericName: 'Paracetamol 650mg', category: 'Analgesic', hsnCode: '30049060', gstRate: 12, mrp: 35.0, purchasePrice: 22.5, sellingPrice: 27.5, unit: 'Strip of 15', batchNo: 'W-DL2601', qty: 400 },
-          { name: 'Augmentin 625 Duo', genericName: 'Amoxycillin 500mg + Clavulanic Acid 125mg', category: 'Antibiotic', hsnCode: '30041010', gstRate: 12, mrp: 201.71, purchasePrice: 142.0, sellingPrice: 168.0, unit: 'Strip of 10', batchNo: 'W-AG8812', qty: 320 },
-          { name: 'Pan-D Capsule', genericName: 'Pantoprazole + Domperidone', category: 'Gastro', hsnCode: '30049099', gstRate: 12, mrp: 199.0, purchasePrice: 130.0, sellingPrice: 158.0, unit: 'Strip of 15', batchNo: 'W-PD4410', qty: 350 },
-          { name: 'Azithral 500 Tablet', genericName: 'Azithromycin 500mg', category: 'Antibiotic', hsnCode: '30042099', gstRate: 12, mrp: 132.0, purchasePrice: 88.0, sellingPrice: 108.0, unit: 'Strip of 5', batchNo: 'W-AZ1190', qty: 260 }
-        ];
-        const mfgDate = new Date('2026-01-01');
-        const expDate = new Date('2028-12-31');
-        for (const m of starterMeds) {
-          const med = await this.prisma.medicine.create({
-            data: {
-              tenantId: wTenant.id,
-              name: m.name,
-              genericName: m.genericName,
-              brand: m.name.split(' ')[0],
-              category: m.category,
-              hsnCode: m.hsnCode,
-              gstRate: m.gstRate,
-              mrp: m.mrp,
-              purchasePrice: m.purchasePrice,
-              sellingPrice: m.sellingPrice,
-              unit: m.unit
-            }
-          });
-          await this.prisma.batch.create({
-            data: {
-              tenantId: wTenant.id,
-              medicineId: med.id,
-              branchId: wBranch.id,
-              batchNumber: m.batchNo,
-              mfgDate,
-              expiryDate: expDate,
-              quantity: m.qty,
-              purchasePrice: m.purchasePrice,
-              mrp: m.mrp,
-              status: 'Safe'
-            }
-          });
-        }
+      if (existingMedsCount < 10000) {
+        await seedDefaultCatalogForTenant(this.prisma, {
+          tenantId: wTenant.id,
+          branchId: wBranch.id,
+          isWholesale: true,
+          batchPrefix: 'W26'
+        });
       }
 
       const existingWhCount = await this.prisma.warehouse.count({ where: { tenantId: wTenant.id } });
@@ -1269,7 +1237,7 @@ export class AuthService {
         : `Ph7#${generateSecureRandomToken(5)}`;
     const passwordHash = await bcrypt.hash(initialPassword, 12);
 
-    return this.prisma.$transaction(async (tx) => {
+    const provisioned = await this.prisma.$transaction(async (tx) => {
       const tenant = await tx.tenant.create({
         data: {
           tenantCode,
@@ -1407,25 +1375,47 @@ export class AuthService {
       });
 
       return {
-        success: true,
-        requiresOtp: false,
-        completed: true,
-        message: 'Pharmacy account registered and 14-Day Enterprise Trial activated!',
-        tenantId: tenant.tenantCode,
-        tenant: { id: tenant.tenantCode, businessName: tenant.businessName, businessType: tenant.businessType },
-        businessType: tenant.businessType,
-        license: {
-          licenseKey: createdLicense.licenseKey,
-          status: createdLicense.status,
-          maxDevices: createdLicense.maxDevices,
-          planCode: plan.planCode
+        _meta: {
+          tenantId: tenant.id,
+          branchId: tenant.branches?.[0]?.id || null,
+          isWholesale:
+            bType === BusinessType.WHOLESALE_DISTRIBUTOR ||
+            bType === BusinessType.SUPER_STOCKIST ||
+            bType === BusinessType.MANUFACTURING
         },
-        credentials: {
-          email: cleanEmail,
-          ...(input.password ? {} : { temporaryPassword: initialPassword })
+        responsePayload: {
+          success: true,
+          requiresOtp: false,
+          completed: true,
+          message: 'Pharmacy account registered and 14-Day Enterprise Trial activated!',
+          tenantId: tenant.tenantCode,
+          tenant: { id: tenant.tenantCode, businessName: tenant.businessName, businessType: tenant.businessType },
+          businessType: tenant.businessType,
+          license: {
+            licenseKey: createdLicense.licenseKey,
+            status: createdLicense.status,
+            maxDevices: createdLicense.maxDevices,
+            planCode: plan.planCode
+          },
+          credentials: {
+            email: cleanEmail,
+            ...(input.password ? {} : { temporaryPassword: initialPassword })
+          }
         }
       };
     });
+
+    try {
+      await seedDefaultCatalogForTenant(this.prisma, {
+        tenantId: provisioned._meta.tenantId,
+        branchId: provisioned._meta.branchId,
+        isWholesale: provisioned._meta.isWholesale
+      });
+    } catch (seedErr: any) {
+      console.warn('[REG-CATALOG-SEED] Non-fatal warning seeding default products:', seedErr?.message || seedErr);
+    }
+
+    return provisioned.responsePayload;
   }
 
   async registerTenant(dto: any) {

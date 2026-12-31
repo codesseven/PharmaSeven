@@ -4,6 +4,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useRealtimeRefresh } from '../../utils/realtimeClient';
+import { TablePaginationFooter } from '../common/TablePaginationFooter';
 import {
   Truck,
   TrendingUp,
@@ -192,6 +193,8 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
   // Chemist Filter on Network Tab
   const [chemistViewFilter, setChemistViewFilter] = useState<'ALL' | 'PENDING_DUE' | 'ZERO_DUE'>('ALL');
   const [chemistNetworkSearch, setChemistNetworkSearch] = useState<string>('');
+  const [catalogPage, setCatalogPage] = useState<number>(1);
+  const CATALOG_PAGE_SIZE = 50;
 
   // New Chemist Registration Modal
   const [isRegisterChemistModalOpen, setIsRegisterChemistModalOpen] = useState<boolean>(false);
@@ -3454,6 +3457,11 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
             (c.barcode && c.barcode.toLowerCase().includes(q))
           );
         });
+        const safeCatalogPage = Math.min(catalogPage, Math.max(1, Math.ceil(filteredCatalog.length / CATALOG_PAGE_SIZE)));
+        const pagedCatalog = filteredCatalog.slice(
+          (safeCatalogPage - 1) * CATALOG_PAGE_SIZE,
+          safeCatalogPage * CATALOG_PAGE_SIZE
+        );
 
         return (
         <div className="space-y-4">
@@ -3543,7 +3551,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredCatalog.map(item => (
+                  {pagedCatalog.map(item => (
                       <tr key={item.id} className={`hover:bg-slate-50/60 ${selectedCatalogIds.has(item.id) ? 'bg-teal-50/50' : ''}`}>
                         <td className="p-3 text-center">
                           <input
@@ -3607,6 +3615,13 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
               </table>
             </div>
             )}
+            <TablePaginationFooter
+              currentPage={catalogPage}
+              totalItems={filteredCatalog.length}
+              pageSize={CATALOG_PAGE_SIZE}
+              onPageChange={setCatalogPage}
+              itemLabel="SKUs"
+            />
           </div>
         </div>
         );

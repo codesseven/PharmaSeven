@@ -5,6 +5,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { appConfirm } from '../components/common/GlobalDialogHost';
 import { useRealtimeRefresh } from '../utils/realtimeClient';
+import { TablePaginationFooter } from '../components/common/TablePaginationFooter';
 import {
   Pill,
   Plus,
@@ -125,6 +126,11 @@ export const MedicineMasterPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedSchedule, setSelectedSchedule] = useState<string>('All');
+  const [productTypeFilter, setProductTypeFilter] = useState<
+    'All' | 'Generic' | 'Standard' | 'Tablet' | 'Syrup' | 'Cosmetic' | 'Beverage'
+  >('All');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const ITEMS_PER_PAGE = 50;
 
   // Scanner & Notification States
   const [isCameraScannerOpen, setIsCameraScannerOpen] = useState(false);
@@ -451,20 +457,69 @@ export const MedicineMasterPage: React.FC = () => {
 
   // Filtered store medicines
   const filteredMedicines = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
     return medicines.filter(m => {
       const matchSearch =
-        !searchTerm.trim() ||
-        m.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        m.genericName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (m.salt || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (m.manufacturer || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+        !q ||
+        m.name.toLowerCase().includes(q) ||
+        (m.genericName || '').toLowerCase().includes(q) ||
+        (m.salt || '').toLowerCase().includes(q) ||
+        (m.brand || '').toLowerCase().includes(q) ||
+        (m.manufacturer || '').toLowerCase().includes(q) ||
         (m.barcode || '').includes(searchTerm.trim()) ||
-        (m.rackNumber || '').toLowerCase().includes(searchTerm.toLowerCase());
+        (m.rackNumber || '').toLowerCase().includes(q);
       const matchCat = selectedCategory === 'All' || m.category === selectedCategory;
       const matchSch = selectedSchedule === 'All' || m.prescriptionCategory === selectedSchedule;
-      return matchSearch && matchCat && matchSch;
+      let matchType = true;
+      if (productTypeFilter === 'Generic') {
+        matchType =
+          m.name.toLowerCase().includes('generic') ||
+          (m.genericName || '').toLowerCase().includes('generic') ||
+          (m.salt || '').toLowerCase().includes('generic') ||
+          (m.brand || '').toLowerCase().includes('generic');
+      } else if (productTypeFilter === 'Standard') {
+        matchType =
+          !m.name.toLowerCase().includes('generic') &&
+          !m.category.includes('Cold Drinks') &&
+          !m.category.includes('Cosmetics');
+      } else if (productTypeFilter === 'Tablet') {
+        const lower = `${m.name} ${m.unit || ''}`.toLowerCase();
+        matchType = lower.includes('tablet') || lower.includes('tab') || lower.includes('capsule') || lower.includes('strip');
+      } else if (productTypeFilter === 'Syrup') {
+        const lower = `${m.name} ${m.unit || ''} ${m.category}`.toLowerCase();
+        matchType = lower.includes('syrup') || lower.includes('suspension') || lower.includes('drops') || lower.includes('gel');
+      } else if (productTypeFilter === 'Cosmetic') {
+        matchType = m.category === 'Cosmetics & Beauty' || m.category === 'Shampoo & Hair Care' || m.category === 'Soaps, Body Wash & Sanitizers';
+      } else if (productTypeFilter === 'Beverage') {
+        matchType = m.category === 'Cold Drinks & Beverages' || m.category === 'Health Drinks & Nutrition';
+      }
+      return matchSearch && matchCat && matchSch && matchType;
     });
-  }, [medicines, searchTerm, selectedCategory, selectedSchedule]);
+  }, [medicines, searchTerm, selectedCategory, selectedSchedule, productTypeFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchTerm, selectedCategory, selectedSchedule, productTypeFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredMedicines.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedMedicines = useMemo(() => {
+    const start = (safePage - 1) * ITEMS_PER_PAGE;
+    return filteredMedicines.slice(start, start + ITEMS_PER_PAGE);
+  }, [filteredMedicines, safePage]);
+
+  const filteredMasterModalList = useMemo(() => {
+    const q = masterSearch.trim().toLowerCase();
+    return masterMedicines.filter(m =>
+      !q ||
+      m.name.toLowerCase().includes(q) ||
+      (m.genericName || '').toLowerCase().includes(q) ||
+      (m.brand || '').toLowerCase().includes(q) ||
+      (m.manufacturer || '').toLowerCase().includes(q) ||
+      (m.category || '').toLowerCase().includes(q) ||
+      (m.barcode || '').includes(masterSearch.trim())
+    );
+  }, [masterMedicines, masterSearch]);
 
   const applyQuickProductPreset = (preset: ProductQuickPreset) => {
     setActivePresetId(preset.id);
@@ -963,6 +1018,37 @@ export const MedicineMasterPage: React.FC = () => {
         </div>
       </div>
 
+      {/* QUICK PRODUCT TYPE PILLS (Standard Tabs, Generic Tabs, Syrups, Cosmetics, Cold Drinks) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-white px-4 py-2.5 rounded-2xl border border-slate-200 shadow-xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { id: 'All', label: `All Products (${medicines.length.toLocaleString('en-IN')})` },
+            { id: 'Standard', label: 'Standard Tablets & Meds' },
+            { id: 'Generic', label: 'Generic Tablets & Meds' },
+            { id: 'Tablet', label: 'Tablets / Capsules' },
+            { id: 'Syrup', label: 'Syrups & Liquids' },
+            { id: 'Cosmetic', label: 'Cosmetics & Care' },
+            { id: 'Beverage', label: 'Cold Drinks & ORS' }
+          ].map(pill => (
+            <button
+              key={pill.id}
+              type="button"
+              onClick={() => setProductTypeFilter(pill.id as any)}
+              className={`px-3 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                productTypeFilter === pill.id
+                  ? 'bg-[#003F46] text-white shadow-xs'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {pill.label}
+            </button>
+          ))}
+        </div>
+        <span className="text-[11px] font-bold text-slate-500">
+          Matches: {filteredMedicines.length.toLocaleString('en-IN')}
+        </span>
+      </div>
+
       {/* MEDICINES TABLE WITH ULTRA-FAST ACTIONS */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
@@ -972,22 +1058,22 @@ export const MedicineMasterPage: React.FC = () => {
                 <th className="py-3 px-2.5 w-8 text-center">
                   <input
                     type="checkbox"
-                    aria-label="Select all medicines for sticker printing"
+                    aria-label="Select visible medicines for sticker printing"
                     checked={
-                      filteredMedicines.length > 0 &&
-                      filteredMedicines.every((m) => selectedStickerIds.has(m.id))
+                      paginatedMedicines.length > 0 &&
+                      paginatedMedicines.every((m) => selectedStickerIds.has(m.id))
                     }
                     onChange={(e) => {
                       if (e.target.checked) {
                         setSelectedStickerIds((prev) => {
                           const next = new Set(prev);
-                          filteredMedicines.forEach((m) => next.add(m.id));
+                          paginatedMedicines.forEach((m) => next.add(m.id));
                           return next;
                         });
                       } else {
                         setSelectedStickerIds((prev) => {
                           const next = new Set(prev);
-                          filteredMedicines.forEach((m) => next.delete(m.id));
+                          paginatedMedicines.forEach((m) => next.delete(m.id));
                           return next;
                         });
                       }
@@ -1025,7 +1111,7 @@ export const MedicineMasterPage: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredMedicines.map(med => {
+                paginatedMedicines.map(med => {
                   const isHighlighted = highlightedMedId === med.id;
                   return (
                     <tr
@@ -1191,6 +1277,13 @@ export const MedicineMasterPage: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <TablePaginationFooter
+          currentPage={safePage}
+          totalItems={filteredMedicines.length}
+          pageSize={ITEMS_PER_PAGE}
+          onPageChange={setCurrentPage}
+          itemLabel="products"
+        />
       </div>
 
       {/* ============================================================= */}
@@ -1887,22 +1980,24 @@ export const MedicineMasterPage: React.FC = () => {
                   type="text"
                   value={masterSearch}
                   onChange={(e) => setMasterSearch(e.target.value)}
-                  placeholder="Search 30+ default medicines: Dolo 650, Augmentin, Pan-D, Azithral, Shelcal, Montair, Telma..."
+                  placeholder={`Search ${masterMedicines.length.toLocaleString('en-IN')}+ products: Generic, Standard Tab, Syrups, Cosmetics, Cold Drinks...`}
                   className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:bg-white focus:border-[#008F91] focus:outline-none"
                 />
               </div>
 
+              <div className="text-[11px] font-bold text-slate-500 flex items-center justify-between">
+                <span>
+                  Showing {Math.min(60, filteredMasterModalList.length)} of{' '}
+                  {filteredMasterModalList.length.toLocaleString('en-IN')} matching formulary items
+                </span>
+                {filteredMasterModalList.length > 60 && (
+                  <span className="text-[#008F91]">Type company, salt, or product name to narrow results</span>
+                )}
+              </div>
+
               {/* Master Medicines Cards Grid */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-56 overflow-y-auto pr-1">
-                {masterMedicines
-                  .filter(m =>
-                    m.name.toLowerCase().includes(masterSearch.toLowerCase()) ||
-                    (m.genericName || '').toLowerCase().includes(masterSearch.toLowerCase()) ||
-                    (m.brand || '').toLowerCase().includes(masterSearch.toLowerCase()) ||
-                    (m.manufacturer || '').toLowerCase().includes(masterSearch.toLowerCase()) ||
-                    (m.barcode || '').includes(masterSearch)
-                  )
-                  .map(med => (
+                {filteredMasterModalList.slice(0, 60).map(med => (
                     <div
                       key={med.id}
                       onClick={() => handleSelectMaster(med)}
