@@ -1051,8 +1051,43 @@ export class SuperAdminService {
   }
 
   async getPlans() {
-    return this.prisma.subscriptionPlan.findMany({
-      orderBy: { priceInr: 'asc' }
+    const [plans, licenses, payments] = await Promise.all([
+      this.prisma.subscriptionPlan.findMany({
+        orderBy: { priceInr: 'asc' }
+      }),
+      this.prisma.license.findMany({
+        select: { planId: true, status: true }
+      }),
+      this.prisma.payment.findMany({
+        select: { planId: true, paymentStatus: true, amount: true }
+      })
+    ]);
+
+    const licMap = new Map<string, { active: number; total: number }>();
+    for (const l of licenses) {
+      if (!l.planId) continue;
+      const cur = licMap.get(l.planId) || { active: 0, total: 0 };
+      cur.total += 1;
+      if (l.status === 'ACTIVE') cur.active += 1;
+      licMap.set(l.planId, cur);
+    }
+
+    const revMap = new Map<string, number>();
+    for (const p of payments) {
+      if (!p.planId) continue;
+      if (p.paymentStatus === 'SUCCESS' || p.paymentStatus === 'APPROVED') {
+        revMap.set(p.planId, (revMap.get(p.planId) || 0) + Number(p.amount || 0));
+      }
+    }
+
+    return plans.map((plan) => {
+      const licStats = licMap.get(plan.id) || { active: 0, total: 0 };
+      return {
+        ...plan,
+        activeLicensesCount: licStats.active,
+        totalLicensesCount: licStats.total,
+        collectedRevenueInr: Math.round(revMap.get(plan.id) || 0)
+      };
     });
   }
 
@@ -1239,29 +1274,78 @@ export class SuperAdminService {
   }
 
   async createPlan(dto: any) {
+    const code = String(dto.planCode || `CUSTOM_${Date.now().toString().slice(-4)}`)
+      .trim()
+      .toUpperCase();
+    const targetSector = dto.targetBusinessType || 'RETAIL_PHARMACY';
+    const planCat =
+      dto.planCategory ||
+      (targetSector === 'WHOLESALE_DISTRIBUTOR' || targetSector === 'SUPER_STOCKIST'
+        ? 'DISTRIBUTOR_ONLY'
+        : 'RETAIL_ONLY');
+    const parsedPrice = Math.max(0, Number(dto.priceInr) || 0);
+    const parsedMrp = Number(dto.mrpInr) > 0 ? Number(dto.mrpInr) : Math.round(parsedPrice * 1.25);
+    const featuresList = Array.isArray(dto.features)
+      ? dto.features
+      : typeof dto.features === 'string' && dto.features.trim()
+      ? dto.features
+          .split(/\r?\n|,/)
+          .map((f: string) => f.trim())
+          .filter(Boolean)
+      : [
+          'Cloud POS Billing & Schedule H/H1 Register',
+          'Advanced Accounts & GST (GSTR-1 / 3B)',
+          '24-Hour Encrypted Desktop Emergency POS'
+        ];
+    const allowedWorkspaces = Array.isArray(dto.allowedWorkspaces)
+      ? dto.allowedWorkspaces
+      : planCat === 'COMBINED'
+      ? ['RETAIL', 'WHOLESALE', 'ACCOUNTS']
+      : targetSector === 'WHOLESALE_DISTRIBUTOR'
+      ? ['WHOLESALE', 'ACCOUNTS']
+      : targetSector === 'HOSPITAL_PHARMACY'
+      ? ['HOSPITAL', 'RETAIL', 'ACCOUNTS']
+      : ['RETAIL', 'ACCOUNTS'];
+
     const plan = await this.prisma.subscriptionPlan.upsert({
-      where: { planCode: dto.planCode },
+      where: { planCode: code },
       update: {
-        planName: dto.planName,
-        durationDays: Number(dto.durationDays) || 30,
-        priceInr: Number(dto.priceInr) || 0,
-        mrpInr: Number(dto.mrpInr) || Number(dto.priceInr) * 1.2 || 0,
-        maxDevices: Number(dto.maxDevices) || 2,
-        maxBranches: Number(dto.maxBranches) || 1,
-        supportLevel: dto.supportLevel || 'Standard'
+        planName: String(dto.planName || code).trim(),
+        targetBusinessType: targetSector,
+        planCategory: planCat,
+        durationDays: Math.max(1, Number(dto.durationDays) || 30),
+        priceInr: parsedPrice,
+        mrpInr: parsedMrp,
+        maxDevices: Math.max(1, Number(dto.maxDevices) || 2),
+        maxBranches: Math.max(1, Number(dto.maxBranches) || 1),
+        maxUsers: Math.max(1, Number(dto.maxUsers) || 5),
+        supportLevel: dto.supportLevel || 'Priority Phone & Chat',
+        trialEligible: dto.trialEligible !== undefined ? Boolean(dto.trialEligible) : true,
+        isActive: dto.isActive !== undefined ? Boolean(dto.isActive) : true,
+        features: featuresList,
+        allowedModules: Array.isArray(dto.allowedModules) ? dto.allowedModules : ['ALL'],
+        allowedWorkspaces
       },
       create: {
-        planCode: dto.planCode,
-        planName: dto.planName,
-        durationDays: Number(dto.durationDays) || 30,
-        priceInr: Number(dto.priceInr) || 0,
-        mrpInr: Number(dto.mrpInr) || Number(dto.priceInr) * 1.2 || 0,
-        maxDevices: Number(dto.maxDevices) || 2,
-        maxBranches: Number(dto.maxBranches) || 1,
-        supportLevel: dto.supportLevel || 'Standard'
+        planCode: code,
+        planName: String(dto.planName || code).trim(),
+        targetBusinessType: targetSector,
+        planCategory: planCat,
+        durationDays: Math.max(1, Number(dto.durationDays) || 30),
+        priceInr: parsedPrice,
+        mrpInr: parsedMrp,
+        maxDevices: Math.max(1, Number(dto.maxDevices) || 2),
+        maxBranches: Math.max(1, Number(dto.maxBranches) || 1),
+        maxUsers: Math.max(1, Number(dto.maxUsers) || 5),
+        supportLevel: dto.supportLevel || 'Priority Phone & Chat',
+        trialEligible: dto.trialEligible !== undefined ? Boolean(dto.trialEligible) : true,
+        isActive: dto.isActive !== undefined ? Boolean(dto.isActive) : true,
+        features: featuresList,
+        allowedModules: Array.isArray(dto.allowedModules) ? dto.allowedModules : ['ALL'],
+        allowedWorkspaces
       }
     });
-    return { success: true, plan };
+    return { success: true, message: `Subscription plan "${plan.planName}" saved successfully.`, plan };
   }
 
   async createSubAdmin(dto: any) {

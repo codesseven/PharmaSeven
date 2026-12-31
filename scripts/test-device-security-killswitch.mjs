@@ -433,9 +433,94 @@ async function run() {
     });
     assert.equal(trialExtRes.ok, true, 'Trial +7d Extension must succeed');
 
+    // 9. Verify Enterprise Pricing Studio APIs (getPlans usage metrics + full create/pause/delete) & Chrome UI (KPIs, GST Toggle, Matrix View, Clone Modal)
+    const plansApi = await (await fetch(`${baseUrl}/api/super-admin/plans`, { headers: saHeaders })).json();
+    assert.ok(Array.isArray(plansApi) && plansApi.length >= 6, 'Expected seeded subscription plans');
+    assert.equal(typeof plansApi[0].activeLicensesCount, 'number', 'getPlans must include activeLicensesCount');
+
+    const createdPlanRes = await fetch(`${baseUrl}/api/super-admin/plans`, {
+      method: 'POST',
+      headers: saHeaders,
+      body: JSON.stringify({
+        planCode: 'PUNE_CHEMIST_COMBO_180D',
+        planName: 'Pune Chemist Combined Pro (180d)',
+        targetBusinessType: 'RETAIL_PHARMACY',
+        planCategory: 'COMBINED',
+        durationDays: 180,
+        priceInr: 4999,
+        mrpInr: 7999,
+        maxDevices: 4,
+        maxBranches: 2,
+        maxUsers: 8,
+        supportLevel: 'Priority Phone & Chat',
+        trialEligible: true,
+        isActive: true,
+        features: ['Cloud POS Billing & Schedule H/H1 Register', 'Combined Retail + B2B Wholesale Desk']
+      })
+    });
+    assert.equal(createdPlanRes.ok, true);
+    const createdPlanJson = await createdPlanRes.json();
+    assert.equal(createdPlanJson.plan?.planCategory, 'COMBINED');
+    assert.equal(Number(createdPlanJson.plan?.maxUsers), 8);
+
+    const pausePlanRes = await fetch(`${baseUrl}/api/super-admin/plans/${createdPlanJson.plan.id}`, {
+      method: 'PATCH',
+      headers: saHeaders,
+      body: JSON.stringify({ isActive: false })
+    });
+    assert.equal(pausePlanRes.ok, true);
+
+    await cdp.eval(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Pricing Studio'));
+      if (btn) btn.click();
+      return Boolean(btn);
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Subscription Plans Studio') && document.body.textContent.includes('Active SaaS Tiers') && document.body.textContent.includes('Licensed Store Nodes')`);
+
+    // Toggle Incl. 18% GST preview
+    await cdp.eval(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Show Incl. 18% GST'));
+      if (btn) btn.click();
+      return Boolean(btn);
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Showing Incl. 18% GST') && document.body.textContent.includes('Base ₹')`);
+
+    // Switch to Comparison Matrix view
+    await cdp.eval(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Matrix');
+      if (btn) btn.click();
+      return Boolean(btn);
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Quotas (Dev / Br / Staff)') && document.querySelectorAll('table tbody tr').length >= 5`);
+
+    // Switch back to Cards and open Clone Modal
+    await cdp.eval(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Cards');
+      if (btn) btn.click();
+      return Boolean(btn);
+    })()`);
+    await cdp.waitFor(`Boolean(document.querySelector('button[title="Clone Tier into New Custom Plan"]'))`);
+    await cdp.eval(`(() => {
+      const cloneBtn = document.querySelector('button[title="Clone Tier into New Custom Plan"]');
+      if (cloneBtn) cloneBtn.click();
+      return Boolean(cloneBtn);
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Create / Configure Subscription Plan') && document.body.textContent.includes('SAC 998314 Invoice Preview')`);
+    await cdp.eval(`(() => {
+      const cancelBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Cancel');
+      if (cancelBtn) cancelBtn.click();
+    })()`);
+
+    // Cleanup temporary custom test plan
+    const delPlanRes = await fetch(`${baseUrl}/api/super-admin/plans/${createdPlanJson.plan.id}?force=true`, {
+      method: 'DELETE',
+      headers: saHeaders
+    });
+    assert.equal(delPlanRes.ok, true);
+
     const uiErrs = await cdp.eval(`window.__p7Errors || []`);
     assert.deepEqual(uiErrs, [], `Unexpected Super Admin UI errors: ${JSON.stringify(uiErrs)}`);
-    console.log('[PASS] Super Admin Portal Chrome check: All Pro Actions modals, In-App Confirm, Live Infra & Governance verified cleanly');
+    console.log('[PASS] Super Admin Portal Chrome check: All Pro Actions modals, Pricing Studio (KPIs, GST Toggle, Matrix, Clone), In-App Confirm, Live Infra & Governance verified cleanly');
   } finally {
     try { cdp?.close(); } catch {}
     try { chromeProc?.kill(); } catch {}

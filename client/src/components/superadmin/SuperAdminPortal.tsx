@@ -107,6 +107,90 @@ interface AdvFieldDef {
   step?: string;
 }
 
+const PLAN_SECTOR_META: Record<string, { label: string; badgeCls: string }> = {
+  RETAIL_PHARMACY: { label: 'Retail Pharmacy', badgeCls: 'bg-teal-50 text-teal-800 border-teal-200' },
+  WHOLESALE_DISTRIBUTOR: { label: 'Wholesale / B2B', badgeCls: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
+  SURGICAL_STORE: { label: 'Surgical Store', badgeCls: 'bg-cyan-50 text-cyan-800 border-cyan-200' },
+  HOSPITAL_PHARMACY: { label: 'Hospital Pharmacy', badgeCls: 'bg-rose-50 text-rose-800 border-rose-200' },
+  SUPER_STOCKIST: { label: 'Super Stockist', badgeCls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  MANUFACTURING: { label: 'Manufacturing', badgeCls: 'bg-violet-50 text-violet-800 border-violet-200' },
+  GENERIC_PHARMACY: { label: 'Generic Store', badgeCls: 'bg-emerald-50 text-emerald-800 border-emerald-200' }
+};
+
+const QUICK_PLAN_FEATURES = [
+  'Cloud POS Billing & Schedule H/H1 Register',
+  'GST Returns GSTR-1 / 3B & HSN Reports',
+  '24-Hour Encrypted Offline SQLite Mode',
+  'Bulk B2B Orders & e-Way Bill Automation',
+  'Multi-Branch Real-Time Cloud Sync',
+  'Automated UPI QR & WhatsApp Invoices',
+  '14,500+ Global Master Medicine Directory',
+  'Priority Phone, WhatsApp & SLA Support'
+];
+
+const PLAN_STUDIO_TEMPLATES = [
+  {
+    label: 'Retail Starter (30d)',
+    codePrefix: 'RETAIL_CUSTOM_30D',
+    name: 'Retail Chemist Pro (Monthly)',
+    sector: 'RETAIL_PHARMACY',
+    category: 'RETAIL_ONLY',
+    durationDays: 30,
+    priceInr: 999,
+    mrpInr: 1499,
+    maxDevices: 2,
+    maxBranches: 1,
+    maxUsers: 5,
+    supportLevel: 'Standard Email & Chat',
+    features: QUICK_PLAN_FEATURES.slice(0, 4)
+  },
+  {
+    label: 'Wholesale B2B Pro (365d)',
+    codePrefix: 'DIST_PRO_YEARLY',
+    name: 'Wholesale Distributor Enterprise',
+    sector: 'WHOLESALE_DISTRIBUTOR',
+    category: 'DISTRIBUTOR_ONLY',
+    durationDays: 365,
+    priceInr: 24999,
+    mrpInr: 34999,
+    maxDevices: 10,
+    maxBranches: 5,
+    maxUsers: 20,
+    supportLevel: 'Priority Phone & Chat',
+    features: QUICK_PLAN_FEATURES.slice(2, 7)
+  },
+  {
+    label: 'Combined Retail + B2B ERP',
+    codePrefix: 'COMBINED_ERP_YEARLY',
+    name: 'Combined Retail + Wholesale ERP Suite',
+    sector: 'WHOLESALE_DISTRIBUTOR',
+    category: 'COMBINED',
+    durationDays: 365,
+    priceInr: 34999,
+    mrpInr: 49999,
+    maxDevices: 15,
+    maxBranches: 8,
+    maxUsers: 30,
+    supportLevel: '24x7 Dedicated Account Mgr',
+    features: QUICK_PLAN_FEATURES
+  },
+  {
+    label: 'Hospital Clinical (365d)',
+    codePrefix: 'HOSP_CLINICAL_365D',
+    name: 'Hospital Pharmacy Multi-Ward Pro',
+    sector: 'HOSPITAL_PHARMACY',
+    category: 'RETAIL_ONLY',
+    durationDays: 365,
+    priceInr: 39999,
+    mrpInr: 49999,
+    maxDevices: 25,
+    maxBranches: 10,
+    maxUsers: 50,
+    supportLevel: '24x7 Dedicated Account Mgr',
+    features: ['Ward Requisitions & Crash Cart Audit', 'Bedside Drug Dispensing & NABH', ...QUICK_PLAN_FEATURES.slice(1, 5)]
+  }
+];
+
 const ADV_ENTITY_SCHEMAS: Record<AdvEntityKind, { title: string; endpoint: string; fields: AdvFieldDef[] }> = {
   tenant: {
     title: 'Edit Client / Tenant Profile',
@@ -167,9 +251,21 @@ const ADV_ENTITY_SCHEMAS: Record<AdvEntityKind, { title: string; endpoint: strin
         options: [
           { value: 'RETAIL_PHARMACY', label: 'Retail Pharmacy' },
           { value: 'WHOLESALE_DISTRIBUTOR', label: 'Wholesale Distributor' },
+          { value: 'SURGICAL_STORE', label: 'Surgical Store' },
           { value: 'HOSPITAL_PHARMACY', label: 'Hospital Pharmacy' },
           { value: 'SUPER_STOCKIST', label: 'Super Stockist' },
-          { value: 'MANUFACTURING', label: 'Pharma Manufacturing' }
+          { value: 'MANUFACTURING', label: 'Pharma Manufacturing' },
+          { value: 'GENERIC_PHARMACY', label: 'Generic Pharmacy' }
+        ]
+      },
+      {
+        key: 'planCategory',
+        label: 'Workspace Bundle',
+        type: 'select',
+        options: [
+          { value: 'RETAIL_ONLY', label: 'Retail / Single Workspace' },
+          { value: 'DISTRIBUTOR_ONLY', label: 'Wholesale / Distributor Only' },
+          { value: 'COMBINED', label: 'Combined Retail + Wholesale ERP' }
         ]
       },
       { key: 'durationDays', label: 'Duration (Days)', type: 'number' },
@@ -491,6 +587,10 @@ export const SuperAdminPortal: React.FC = () => {
     'overview' | 'leaderboard' | 'allClients' | 'pharmacies' | 'distributors' | 'hospitals' | 'stockists' | 'manufacturing' | 'multiBusiness' | 'licenses' | 'plans' | 'devices' | 'payments' | 'accountsGst' | 'subadmins' | 'support' | 'audit' | 'system' | 'masterMedicines' | 'compliance' | 'syncMonitoring' | 'infrastructure' | 'apiIntegrations' | 'aiManagement' | 'releases' | 'reportsExport' | 'trialApplications'
   >('overview');
   const [planSectorFilter, setPlanSectorFilter] = useState<string>('ALL');
+  const [planSearchQuery, setPlanSearchQuery] = useState<string>('');
+  const [planBillingFilter, setPlanBillingFilter] = useState<'ALL' | 'MONTHLY' | 'ANNUAL' | 'TRIAL' | 'PAUSED'>('ALL');
+  const [planViewMode, setPlanViewMode] = useState<'cards' | 'matrix'>('cards');
+  const [planShowGstInclusive, setPlanShowGstInclusive] = useState<boolean>(false);
 
   // Trial Applications & Desk States
   const [trialApplications, setTrialApplications] = useState<any[]>([]);
@@ -708,10 +808,20 @@ export const SuperAdminPortal: React.FC = () => {
   // Form States: Plan Studio
   const [newPlanCode, setNewPlanCode] = useState<string>('');
   const [newPlanName, setNewPlanName] = useState<string>('');
-  const [newPlanDuration, setNewPlanDuration] = useState<number>(90);
-  const [newPlanPrice, setNewPlanPrice] = useState<number>(3999);
+  const [newPlanSector, setNewPlanSector] = useState<string>('RETAIL_PHARMACY');
+  const [newPlanCategory, setNewPlanCategory] = useState<string>('RETAIL_ONLY');
+  const [newPlanDuration, setNewPlanDuration] = useState<number>(365);
+  const [newPlanPrice, setNewPlanPrice] = useState<number>(9999);
+  const [newPlanMrp, setNewPlanMrp] = useState<number>(14999);
   const [newPlanMaxDevices, setNewPlanMaxDevices] = useState<number>(5);
   const [newPlanMaxBranches, setNewPlanMaxBranches] = useState<number>(2);
+  const [newPlanMaxUsers, setNewPlanMaxUsers] = useState<number>(10);
+  const [newPlanSupportLevel, setNewPlanSupportLevel] = useState<string>('Priority Phone & Chat');
+  const [newPlanTrialEligible, setNewPlanTrialEligible] = useState<boolean>(true);
+  const [newPlanIsActive, setNewPlanIsActive] = useState<boolean>(true);
+  const [newPlanFeaturesText, setNewPlanFeaturesText] = useState<string>(QUICK_PLAN_FEATURES.slice(0, 4).join('\n'));
+  const [planFormError, setPlanFormError] = useState<string | null>(null);
+  const [planFormSaving, setPlanFormSaving] = useState<boolean>(false);
 
   // Form States: Emergency Broadcast
   const [broadcastTitle, setBroadcastTitle] = useState<string>('');
@@ -2153,29 +2263,106 @@ export const SuperAdminPortal: React.FC = () => {
     }
   };
 
+  const openCreatePlanModal = (cloneFrom?: any) => {
+    setPlanFormError(null);
+    if (cloneFrom) {
+      setNewPlanCode(`${String(cloneFrom.planCode || 'PLAN')}_COPY`);
+      setNewPlanName(`${cloneFrom.planName || 'Custom Tier'} (Copy)`);
+      setNewPlanSector(cloneFrom.targetBusinessType || 'RETAIL_PHARMACY');
+      setNewPlanCategory(cloneFrom.planCategory || 'RETAIL_ONLY');
+      setNewPlanDuration(Number(cloneFrom.durationDays) || 365);
+      setNewPlanPrice(Math.round(Number(cloneFrom.priceInr) || 0));
+      setNewPlanMrp(Math.round(Number(cloneFrom.mrpInr) || Number(cloneFrom.priceInr) || 0));
+      setNewPlanMaxDevices(Number(cloneFrom.maxDevices) || 2);
+      setNewPlanMaxBranches(Number(cloneFrom.maxBranches) || 1);
+      setNewPlanMaxUsers(Number(cloneFrom.maxUsers) || 5);
+      setNewPlanSupportLevel(cloneFrom.supportLevel || 'Priority Phone & Chat');
+      setNewPlanTrialEligible(cloneFrom.trialEligible !== false);
+      setNewPlanIsActive(true);
+      setNewPlanFeaturesText(
+        Array.isArray(cloneFrom.features) && cloneFrom.features.length > 0
+          ? cloneFrom.features.join('\n')
+          : QUICK_PLAN_FEATURES.slice(0, 4).join('\n')
+      );
+    } else {
+      setNewPlanCode('');
+      setNewPlanName('');
+      setNewPlanSector('RETAIL_PHARMACY');
+      setNewPlanCategory('RETAIL_ONLY');
+      setNewPlanDuration(365);
+      setNewPlanPrice(9999);
+      setNewPlanMrp(14999);
+      setNewPlanMaxDevices(5);
+      setNewPlanMaxBranches(2);
+      setNewPlanMaxUsers(10);
+      setNewPlanSupportLevel('Priority Phone & Chat');
+      setNewPlanTrialEligible(true);
+      setNewPlanIsActive(true);
+      setNewPlanFeaturesText(QUICK_PLAN_FEATURES.slice(0, 4).join('\n'));
+    }
+    setIsCreatePlanModalOpen(true);
+  };
+
+  const handleTogglePlanActive = async (plan: any) => {
+    try {
+      const nextActive = plan.isActive === false;
+      const res = await fetchWithAuth(`/api/super-admin/plans/${plan.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isActive: nextActive })
+      });
+      if (res.ok) {
+        setCopyFeedback(`Plan "${plan.planName}" ${nextActive ? 'activated' : 'paused'} successfully.`);
+        setTimeout(() => setCopyFeedback(null), 3000);
+        await loadAllData();
+      }
+    } catch (err) {
+      console.error('Failed to toggle plan status:', err);
+    }
+  };
+
   // Create Custom Plan
   const handleCreatePlan = async (e: React.FormEvent) => {
     e.preventDefault();
+    setPlanFormError(null);
+    setPlanFormSaving(true);
     try {
+      const features = newPlanFeaturesText
+        .split(/\r?\n/)
+        .map((f) => f.trim())
+        .filter(Boolean);
       const res = await fetchWithAuth('/api/super-admin/plans', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          planCode: newPlanCode || `CUSTOM_${Date.now().toString().slice(-4)}`,
-          planName: newPlanName,
+          planCode: (newPlanCode || `CUSTOM_${Date.now().toString().slice(-4)}`).trim().toUpperCase(),
+          planName: newPlanName.trim(),
+          targetBusinessType: newPlanSector,
+          planCategory: newPlanCategory,
           durationDays: newPlanDuration,
           priceInr: newPlanPrice,
+          mrpInr: Math.max(newPlanPrice, newPlanMrp),
           maxDevices: newPlanMaxDevices,
           maxBranches: newPlanMaxBranches,
-          supportLevel: 'Priority Phone & Chat'
+          maxUsers: newPlanMaxUsers,
+          supportLevel: newPlanSupportLevel,
+          trialEligible: newPlanTrialEligible,
+          isActive: newPlanIsActive,
+          features
         })
       });
-      if (res.ok) {
-        setIsCreatePlanModalOpen(false);
-        await loadAllData();
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.message || 'Failed to save subscription plan tier');
       }
-    } catch (err) {
-      console.error('Failed to create plan:', err);
+      setIsCreatePlanModalOpen(false);
+      setCopyFeedback(json?.message || 'Subscription plan saved successfully!');
+      setTimeout(() => setCopyFeedback(null), 3000);
+      await loadAllData();
+    } catch (err: any) {
+      setPlanFormError(err?.message || 'Failed to save subscription plan');
+    } finally {
+      setPlanFormSaving(false);
     }
   };
 
@@ -2276,6 +2463,7 @@ export const SuperAdminPortal: React.FC = () => {
         planCode: item.planCode || '',
         planName: item.planName || '',
         targetBusinessType: item.targetBusinessType || 'RETAIL_PHARMACY',
+        planCategory: item.planCategory || 'RETAIL_ONLY',
         durationDays: Number(item.durationDays) || 30,
         priceInr: Number(item.priceInr) || 0,
         mrpInr: Number(item.mrpInr) || Number(item.priceInr) || 0,
@@ -3818,7 +4006,7 @@ export const SuperAdminPortal: React.FC = () => {
                   </button>
 
                   <button
-                    onClick={() => setIsCreatePlanModalOpen(true)}
+                    onClick={() => openCreatePlanModal()}
                     className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl text-xs flex items-center justify-between transition-all"
                   >
                     <span className="flex items-center gap-2">
@@ -4537,167 +4725,574 @@ export const SuperAdminPortal: React.FC = () => {
 
 
         {/* ==================================================================== */}
-        {/* TAB 4: PRICING & PLAN STUDIO                                         */}
+        {/* TAB 4: ENTERPRISE PRICING & PLAN STUDIO                             */}
         {/* ==================================================================== */}
-        {activeTab === 'plans' && (
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xs p-6 space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-lg font-black text-[#003F46]">Subscription Plans Studio</h3>
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-50 text-[#008F91] border border-teal-200">
-                    {plans.length} Active Tiers • SAC 998314
-                  </span>
+        {activeTab === 'plans' && (() => {
+          const filteredStudioPlans = plans.filter((p: any) => {
+            const sector = p.targetBusinessType || 'RETAIL_PHARMACY';
+            if (planSectorFilter !== 'ALL' && sector !== planSectorFilter) return false;
+            const days = Number(p.durationDays) || 30;
+            if (planBillingFilter === 'MONTHLY' && days > 45) return false;
+            if (planBillingFilter === 'ANNUAL' && days < 300) return false;
+            if (planBillingFilter === 'TRIAL' && p.trialEligible === false) return false;
+            if (planBillingFilter === 'PAUSED' && p.isActive !== false) return false;
+            const q = planSearchQuery.trim().toLowerCase();
+            if (!q) return true;
+            const feats = Array.isArray(p.features) ? p.features.join(' ').toLowerCase() : '';
+            return (
+              String(p.planName || '').toLowerCase().includes(q) ||
+              String(p.planCode || '').toLowerCase().includes(q) ||
+              String(sector).toLowerCase().includes(q) ||
+              String(p.supportLevel || '').toLowerCase().includes(q) ||
+              feats.includes(q)
+            );
+          });
+
+          const activeTierCount = plans.filter((p: any) => p.isActive !== false).length;
+          const trialEligibleCount = plans.filter((p: any) => p.trialEligible !== false).length;
+          const totalActiveLicCount = plans.reduce(
+            (sum: number, p: any) => sum + Number(p.activeLicensesCount || 0),
+            0
+          );
+          const totalPlanRevenue = plans.reduce(
+            (sum: number, p: any) => sum + Number(p.collectedRevenueInr || 0),
+            0
+          );
+          const paidPlans = plans.filter((p: any) => Number(p.priceInr) > 0);
+          const avgSellingPrice =
+            paidPlans.length > 0
+              ? Math.round(paidPlans.reduce((s: number, p: any) => s + Number(p.priceInr || 0), 0) / paidPlans.length)
+              : 0;
+          const avgDiscountPct =
+            paidPlans.length > 0
+              ? Math.round(
+                  paidPlans.reduce((s: number, p: any) => {
+                    const pr = Number(p.priceInr) || 0;
+                    const mrp = Number(p.mrpInr) || pr;
+                    return s + (mrp > pr ? ((mrp - pr) / mrp) * 100 : 0);
+                  }, 0) / paidPlans.length
+                )
+              : 0;
+
+          const sectorTabs = [
+            { id: 'ALL', label: `All Sectors (${plans.length})` },
+            { id: 'RETAIL_PHARMACY', label: `Retail (${plans.filter((p: any) => p.targetBusinessType === 'RETAIL_PHARMACY').length})` },
+            { id: 'WHOLESALE_DISTRIBUTOR', label: `Wholesale B2B (${plans.filter((p: any) => p.targetBusinessType === 'WHOLESALE_DISTRIBUTOR').length})` },
+            { id: 'SURGICAL_STORE', label: `Surgical (${plans.filter((p: any) => p.targetBusinessType === 'SURGICAL_STORE').length})` },
+            { id: 'HOSPITAL_PHARMACY', label: `Hospital (${plans.filter((p: any) => p.targetBusinessType === 'HOSPITAL_PHARMACY').length})` },
+            { id: 'SUPER_STOCKIST', label: `Super Stockist (${plans.filter((p: any) => p.targetBusinessType === 'SUPER_STOCKIST').length})` },
+            { id: 'MANUFACTURING', label: `Manufacturing (${plans.filter((p: any) => p.targetBusinessType === 'MANUFACTURING').length})` }
+          ];
+
+          const getPricingDisplay = (plan: any) => {
+            const base = Math.round(Number(plan.priceInr) || 0);
+            const mrp = Math.round(Number(plan.mrpInr) || 0);
+            const gstAmount = Math.round(base * 0.18);
+            const grandTotal = base + gstAmount;
+            const days = Math.max(1, Number(plan.durationDays) || 30);
+            const monthlyEq = Math.round((base / days) * 30);
+            const savePct = mrp > base && base > 0 ? Math.round(((mrp - base) / mrp) * 100) : 0;
+            return { base, mrp, gstAmount, grandTotal, days, monthlyEq, savePct };
+          };
+
+          return (
+            <div className="bg-white rounded-3xl border border-slate-200 shadow-xs p-6 space-y-6">
+              {/* Studio Header */}
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-lg font-black text-[#003F46]">Subscription Plans Studio</h3>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-50 text-[#008F91] border border-teal-200">
+                      {activeTierCount}/{plans.length} Active Tiers • SAC 998314
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      18% IGST / CGST+SGST Ready
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Configure multi-sector SaaS pricing, MRP discount tiers, device &amp; branch entitlements, live GST quotes, and side-by-side tier comparison.
+                  </p>
                 </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Configure sector-specific SaaS pricing, terminal entitlements, branch quotas &amp; cryptographic license duration.
-                </p>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setPlanShowGstInclusive((v) => !v)}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                      planShowGstInclusive
+                        ? 'bg-amber-50 border-amber-300 text-amber-900'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
+                    title="Toggle between base SaaS tariff and final GST-inclusive invoice amount"
+                  >
+                    {planShowGstInclusive ? '✓ Showing Incl. 18% GST' : 'Show Incl. 18% GST'}
+                  </button>
+
+                  <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setPlanViewMode('cards')}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-all ${
+                        planViewMode === 'cards' ? 'bg-white text-[#003F46] shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5" />
+                      <span>Cards</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPlanViewMode('matrix')}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer transition-all ${
+                        planViewMode === 'matrix' ? 'bg-white text-[#003F46] shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      <Table2 className="w-3.5 h-3.5" />
+                      <span>Matrix</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => openCreatePlanModal()}
+                    className="px-4 py-2 bg-[#003F46] hover:bg-[#002B30] text-white rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Create Custom Plan</span>
+                  </button>
+                </div>
               </div>
 
-              <button
-                onClick={() => setIsCreatePlanModalOpen(true)}
-                className="px-4 py-2.5 bg-[#003F46] hover:bg-[#002B30] text-white rounded-xl font-bold text-xs flex items-center gap-2 shadow-xs transition-all cursor-pointer shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Create Custom Plan</span>
-              </button>
-            </div>
+              {/* Revenue & Portfolio KPI Ribbon */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Active SaaS Tiers</p>
+                  <div className="flex items-baseline justify-between mt-1">
+                    <span className="text-xl font-black text-[#003F46]">
+                      {activeTierCount} <span className="text-xs font-bold text-slate-400">/ {plans.length}</span>
+                    </span>
+                    <span className="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">
+                      {trialEligibleCount} Trial-Ready
+                    </span>
+                  </div>
+                </div>
 
-            {/* Sector Filter Pills */}
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              {[
-                { id: 'ALL', label: `All Sectors (${plans.length})` },
-                { id: 'RETAIL_PHARMACY', label: 'Retail Pharmacy' },
-                { id: 'WHOLESALE_DISTRIBUTOR', label: 'Wholesale / B2B' },
-                { id: 'HOSPITAL_PHARMACY', label: 'Hospital Pharmacy' },
-                { id: 'SUPER_STOCKIST', label: 'Super Stockist' },
-                { id: 'MANUFACTURING', label: 'Manufacturing' }
-              ].map((sf) => (
-                <button
-                  key={sf.id}
-                  type="button"
-                  onClick={() => setPlanSectorFilter(sf.id)}
-                  className={`px-3.5 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
-                    planSectorFilter === sf.id
-                      ? 'bg-[#008F91] text-white shadow-xs'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {sf.label}
-                </button>
-              ))}
-            </div>
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Licensed Store Nodes</p>
+                  <div className="flex items-baseline justify-between mt-1">
+                    <span className="text-xl font-black text-[#003F46]">{totalActiveLicCount || licenses.length}</span>
+                    <span className="text-[11px] font-bold text-teal-800 bg-teal-100 px-2 py-0.5 rounded-full">
+                      {new Set(plans.map((p: any) => p.targetBusinessType)).size} Sectors Covered
+                    </span>
+                  </div>
+                </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {plans
-                .filter((p: any) => planSectorFilter === 'ALL' || (p.targetBusinessType || 'RETAIL_PHARMACY') === planSectorFilter)
-                .map((plan: any) => {
-                  const cleanPrice = Math.round(Number(plan.priceInr) || 0);
-                  const cleanMrp = Math.round(Number(plan.mrpInr) || 0);
-                  const savePct = cleanMrp > cleanPrice && cleanPrice > 0 ? Math.round(((cleanMrp - cleanPrice) / cleanMrp) * 100) : 0;
-                  const grantedFeatures: string[] =
-                    Array.isArray(plan.features) && plan.features.length > 0
-                      ? plan.features
-                      : [
-                          'Cloud POS Billing & Schedule H/H1 Register',
-                          'Advanced Accounts & GST (GSTR-1 / 3B)',
-                          '24-Hour Encrypted Desktop Emergency POS',
-                          'Multi-Branch Sync & Cloud Backup'
-                        ];
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Avg Tier Tariff</p>
+                  <div className="flex items-baseline justify-between mt-1">
+                    <span className="text-xl font-black text-[#003F46]">₹{avgSellingPrice.toLocaleString('en-IN')}</span>
+                    <span className="text-[11px] font-bold text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded-full">
+                      Avg {avgDiscountPct}% Off MRP
+                    </span>
+                  </div>
+                </div>
 
-                  return (
-                    <div
-                      key={plan.id}
-                      className="border border-slate-200 rounded-2xl p-5 hover:border-[#008F91] hover:shadow-md transition-all bg-white shadow-xs flex flex-col justify-between gap-4"
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Plan Collections (Verified)</p>
+                  <div className="flex items-baseline justify-between mt-1">
+                    <span className="text-xl font-black text-emerald-800">
+                      ₹{totalPlanRevenue.toLocaleString('en-IN')}
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-600 bg-white border border-slate-200 px-2 py-0.5 rounded-full">
+                      SAC 998314
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Sector Pills + Search & Billing Filter Row */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {sectorTabs.map((sf) => (
+                    <button
+                      key={sf.id}
+                      type="button"
+                      onClick={() => setPlanSectorFilter(sf.id)}
+                      className={`px-3.5 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
+                        planSectorFilter === sf.id
+                          ? 'bg-[#008F91] text-white shadow-xs'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      }`}
                     >
-                      <div className="space-y-4">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-teal-800 bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200">
-                                {plan.planType || 'PAID'} • {plan.durationDays} Days
+                      {sf.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-200">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={planSearchQuery}
+                      onChange={(e) => setPlanSearchQuery(e.target.value)}
+                      placeholder="Search plans by name, code (e.g. RETAIL_YEARLY), feature, or SLA..."
+                      className="w-full pl-9 pr-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:border-[#008F91] focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    {[
+                      { id: 'ALL', label: 'All Cycles' },
+                      { id: 'MONTHLY', label: 'Monthly (≤45d)' },
+                      { id: 'ANNUAL', label: 'Annual (300d+)' },
+                      { id: 'TRIAL', label: 'Trial Eligible' },
+                      { id: 'PAUSED', label: 'Paused Only' }
+                    ].map((bf) => (
+                      <button
+                        key={bf.id}
+                        type="button"
+                        onClick={() => setPlanBillingFilter(bf.id as any)}
+                        className={`px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer ${
+                          planBillingFilter === bf.id
+                            ? 'bg-[#003F46] text-white'
+                            : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                        }`}
+                      >
+                        {bf.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Empty State */}
+              {filteredStudioPlans.length === 0 ? (
+                <div className="p-10 rounded-2xl border-2 border-dashed border-slate-200 text-center space-y-3">
+                  <Layers className="w-10 h-10 text-slate-300 mx-auto" />
+                  <div>
+                    <h4 className="font-black text-sm text-slate-800">No subscription plans match current filters</h4>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Create a new tier for this sector or reset your search/cycle filters.
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlanSectorFilter('ALL');
+                        setPlanBillingFilter('ALL');
+                        setPlanSearchQuery('');
+                      }}
+                      className="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Reset Filters
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openCreatePlanModal()}
+                      className="px-4 py-2 rounded-xl bg-[#008F91] hover:bg-[#007A7C] text-white text-xs font-bold cursor-pointer"
+                    >
+                      + Create Tier for Sector
+                    </button>
+                  </div>
+                </div>
+              ) : planViewMode === 'matrix' ? (
+                /* SIDE-BY-SIDE COMPARISON MATRIX VIEW */
+                <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-100 text-slate-600 uppercase text-[10px] font-extrabold tracking-wider border-b border-slate-200">
+                        <th className="py-3 px-4">Plan Tier &amp; Code</th>
+                        <th className="py-3 px-3">Sector</th>
+                        <th className="py-3 px-3">Cycle</th>
+                        <th className="py-3 px-3 text-right">
+                          {planShowGstInclusive ? 'Invoice Total (Incl. 18% GST)' : 'Base Tariff (+18% GST)'}
+                        </th>
+                        <th className="py-3 px-3 text-center">Quotas (Dev / Br / Staff)</th>
+                        <th className="py-3 px-3 text-center">Deployments</th>
+                        <th className="py-3 px-3 text-center">Status</th>
+                        <th className="py-3 px-4 text-right">Studio Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {filteredStudioPlans.map((plan: any) => {
+                        const pr = getPricingDisplay(plan);
+                        const sectorMeta = PLAN_SECTOR_META[plan.targetBusinessType || 'RETAIL_PHARMACY'] || {
+                          label: plan.targetBusinessType || 'Retail',
+                          badgeCls: 'bg-slate-100 text-slate-700 border-slate-200'
+                        };
+                        const isPaused = plan.isActive === false;
+                        return (
+                          <tr key={plan.id} className={`hover:bg-slate-50/80 ${isPaused ? 'opacity-65' : ''}`}>
+                            <td className="py-3 px-4">
+                              <div className="font-black text-slate-900">{plan.planName}</div>
+                              <div className="text-[10px] font-mono text-slate-400">
+                                {plan.planCode} • {plan.planCategory || 'STANDARD'}
+                              </div>
+                            </td>
+                            <td className="py-3 px-3">
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${sectorMeta.badgeCls}`}>
+                                {sectorMeta.label}
                               </span>
-                              {savePct > 0 && (
-                                <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
-                                  Save {savePct}%
+                            </td>
+                            <td className="py-3 px-3 font-semibold text-slate-700">
+                              {pr.days} Days
+                              <span className="block text-[10px] text-slate-400">~₹{pr.monthlyEq.toLocaleString('en-IN')}/mo</span>
+                            </td>
+                            <td className="py-3 px-3 text-right">
+                              <span className="font-black text-[#003F46] text-sm">
+                                {pr.base === 0
+                                  ? 'FREE'
+                                  : `₹${(planShowGstInclusive ? pr.grandTotal : pr.base).toLocaleString('en-IN')}`}
+                              </span>
+                              {pr.savePct > 0 && (
+                                <span className="ml-1.5 text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full">
+                                  -{pr.savePct}%
                                 </span>
                               )}
+                              {pr.base > 0 && (
+                                <span className="block text-[10px] text-slate-400">
+                                  {planShowGstInclusive ? `Base ₹${pr.base} + ₹${pr.gstAmount} GST` : `Incl GST: ₹${pr.grandTotal.toLocaleString('en-IN')}`}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3 px-3 text-center font-mono font-bold text-slate-700">
+                              {plan.maxDevices}T / {plan.maxBranches}B / {plan.maxUsers || 5}U
+                            </td>
+                            <td className="py-3 px-3 text-center">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-50 text-[#003F46] border border-teal-200">
+                                {plan.activeLicensesCount || 0} Active
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-center">
+                              <button
+                                type="button"
+                                onClick={() => handleTogglePlanActive(plan)}
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border cursor-pointer ${
+                                  isPaused
+                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                }`}
+                              >
+                                {isPaused ? 'PAUSED' : 'ACTIVE'}
+                              </button>
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setGenPlanId(plan.id);
+                                    setGenMaxDevices(plan.maxDevices);
+                                    setGenMaxBranches(plan.maxBranches);
+                                    setGenDurationDays(plan.durationDays);
+                                    setIsGenerateModalOpen(true);
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-[#008F91] text-white text-[10px] font-bold cursor-pointer hover:bg-[#007A7C]"
+                                >
+                                  Issue
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openCreatePlanModal(plan)}
+                                  className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold cursor-pointer"
+                                  title="Clone into new tier"
+                                >
+                                  Clone
+                                </button>
+                                <AdvRowActions
+                                  compact
+                                  onEdit={() => openAdvEdit('plan', plan)}
+                                  onDelete={() =>
+                                    openAdvDelete(
+                                      'plan',
+                                      plan.id,
+                                      `${plan.planName} (${plan.planCode})`,
+                                      'Linked licenses and subscriptions on this plan will also be deleted cleanly.'
+                                    )
+                                  }
+                                />
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                /* ENTERPRISE CARDS VIEW */
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {filteredStudioPlans.map((plan: any) => {
+                    const pr = getPricingDisplay(plan);
+                    const sectorMeta = PLAN_SECTOR_META[plan.targetBusinessType || 'RETAIL_PHARMACY'] || {
+                      label: plan.targetBusinessType || 'Retail Pharmacy',
+                      badgeCls: 'bg-slate-100 text-slate-700 border-slate-200'
+                    };
+                    const isPaused = plan.isActive === false;
+                    const grantedFeatures: string[] =
+                      Array.isArray(plan.features) && plan.features.length > 0
+                        ? plan.features
+                        : QUICK_PLAN_FEATURES.slice(0, 4);
+
+                    return (
+                      <div
+                        key={plan.id}
+                        className={`border rounded-2xl p-5 hover:border-[#008F91] hover:shadow-md transition-all bg-white shadow-xs flex flex-col justify-between gap-4 ${
+                          isPaused ? 'border-rose-200 bg-rose-50/20 opacity-85' : 'border-slate-200'
+                        }`}
+                      >
+                        <div className="space-y-4">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${sectorMeta.badgeCls}`}>
+                                  {sectorMeta.label}
+                                </span>
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-teal-800 bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200">
+                                  {pr.days} Days
+                                </span>
+                                {pr.savePct > 0 && (
+                                  <span className="text-[10px] font-extrabold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                                    Save {pr.savePct}%
+                                  </span>
+                                )}
+                                {isPaused && (
+                                  <span className="text-[10px] font-extrabold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full">
+                                    PAUSED
+                                  </span>
+                                )}
+                              </div>
+                              <h4 className="text-base font-black text-slate-900 mt-2 leading-snug">{plan.planName}</h4>
+                              <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                <p className="text-[11px] font-mono text-slate-400">{plan.planCode}</p>
+                                {plan.planCategory === 'COMBINED' && (
+                                  <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-violet-100 text-violet-800">
+                                    Retail + B2B
+                                  </span>
+                                )}
+                                {plan.trialEligible !== false && (
+                                  <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">
+                                    7d Trial Ready
+                                  </span>
+                                )}
+                              </div>
                             </div>
-                            <h4 className="text-base font-black text-slate-900 mt-2 leading-snug">{plan.planName}</h4>
-                            <p className="text-[11px] font-mono text-slate-400 mt-0.5">{plan.planCode}</p>
+                            <div className="text-right shrink-0">
+                              <p className="text-2xl font-black text-[#003F46]">
+                                {pr.base === 0
+                                  ? 'FREE'
+                                  : `₹${(planShowGstInclusive ? pr.grandTotal : pr.base).toLocaleString('en-IN')}`}
+                              </p>
+                              {pr.mrp > pr.base && !planShowGstInclusive && (
+                                <p className="text-xs text-slate-400 line-through">₹{pr.mrp.toLocaleString('en-IN')}</p>
+                              )}
+                              {pr.base > 0 && (
+                                <p className="text-[10px] text-slate-500 font-semibold">
+                                  {planShowGstInclusive
+                                    ? `Base ₹${pr.base} + ₹${pr.gstAmount} GST`
+                                    : `+18% GST (~₹${pr.monthlyEq.toLocaleString('en-IN')}/mo)`}
+                                </p>
+                              )}
+                            </div>
                           </div>
-                          <div className="text-right shrink-0">
-                            <p className="text-2xl font-black text-[#003F46]">
-                              {cleanPrice === 0 ? 'FREE' : `₹${cleanPrice.toLocaleString('en-IN')}`}
-                            </p>
-                            {cleanMrp > cleanPrice && (
-                              <p className="text-xs text-slate-400 line-through">₹{cleanMrp.toLocaleString('en-IN')}</p>
-                            )}
-                            {cleanPrice > 0 && (
-                              <p className="text-[10px] text-slate-400 font-semibold">+18% GST</p>
-                            )}
+
+                          <div className="p-3 bg-slate-50 rounded-xl space-y-1.5 text-xs text-slate-700 border border-slate-100">
+                            <div className="flex justify-between">
+                              <span className="text-slate-500">Device Limit:</span>
+                              <span className="font-bold">{plan.maxDevices} Terminals</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-slate-500">Branch Limit:</span>
+                              <span className="font-bold">{plan.maxBranches} Store(s)</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-slate-500">Staff Limit:</span>
+                              <span className="font-bold">{plan.maxUsers || 5} Users</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-slate-500">Support SLA:</span>
+                              <span className="font-bold text-[#008F91]">{plan.supportLevel || 'Priority Support'}</span>
+                            </div>
+                            <div className="flex justify-between pt-1 border-t border-slate-200/70">
+                              <span className="text-slate-500">Active Deployments:</span>
+                              <span className="font-extrabold text-slate-900">
+                                {plan.activeLicensesCount || 0} Active
+                                {Number(plan.collectedRevenueInr) > 0
+                                  ? ` • ₹${Number(plan.collectedRevenueInr).toLocaleString('en-IN')}`
+                                  : ''}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5 text-xs">
+                            <p className="font-bold text-slate-800 text-[11px]">Features Granted:</p>
+                            <ul className="space-y-1 text-slate-600 text-[11px]">
+                              {grantedFeatures.map((feat, i) => (
+                                <li key={i} className="flex items-start gap-1.5">
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                                  <span>{feat}</span>
+                                </li>
+                              ))}
+                            </ul>
                           </div>
                         </div>
 
-                        <div className="p-3 bg-slate-50 rounded-xl space-y-1.5 text-xs text-slate-700 border border-slate-100">
-                          <div className="flex justify-between">
-                            <span className="text-slate-500">Device Limit:</span>
-                            <span className="font-bold">{plan.maxDevices} Terminals</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-500">Branch Limit:</span>
-                            <span className="font-bold">{plan.maxBranches} Store(s)</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-500">Staff Limit:</span>
-                            <span className="font-bold">{plan.maxUsers} Users</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-slate-500">Support Level:</span>
-                            <span className="font-bold text-[#008F91]">{plan.supportLevel || 'Priority Support'}</span>
-                          </div>
-                        </div>
-
-                        <div className="space-y-1.5 text-xs">
-                          <p className="font-bold text-slate-800 text-[11px]">Features Granted:</p>
-                          <ul className="space-y-1 text-slate-600 text-[11px]">
-                            {grantedFeatures.map((feat, i) => (
-                              <li key={i} className="flex items-start gap-1.5">
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                                <span>{feat}</span>
-                              </li>
-                            ))}
-                          </ul>
+                        <div className="flex items-center gap-1.5 pt-2 border-t border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setGenPlanId(plan.id);
+                              setGenMaxDevices(plan.maxDevices);
+                              setGenMaxBranches(plan.maxBranches);
+                              setGenDurationDays(plan.durationDays);
+                              setIsGenerateModalOpen(true);
+                            }}
+                            className="flex-1 py-2 px-3 rounded-xl bg-teal-50 hover:bg-[#008F91] text-[#003F46] hover:text-white border border-teal-200 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                            <span>Issue License</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openCreatePlanModal(plan)}
+                            className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                            title="Clone Tier into New Custom Plan"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePlanActive(plan)}
+                            className={`px-2.5 py-2 rounded-xl text-[10px] font-extrabold border cursor-pointer ${
+                              isPaused
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                                : 'bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100'
+                            }`}
+                            title={isPaused ? 'Activate plan for licensing' : 'Pause new signups on this tier'}
+                          >
+                            {isPaused ? 'Resume' : 'Pause'}
+                          </button>
+                          <AdvRowActions
+                            compact
+                            onEdit={() => openAdvEdit('plan', plan)}
+                            onDelete={() =>
+                              openAdvDelete(
+                                'plan',
+                                plan.id,
+                                `${plan.planName} (${plan.planCode})`,
+                                'Linked licenses and subscriptions on this plan will also be deleted cleanly.'
+                              )
+                            }
+                          />
                         </div>
                       </div>
-
-                      <div className="flex items-center gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setGenPlanId(plan.id);
-                            setGenMaxDevices(plan.maxDevices);
-                            setGenMaxBranches(plan.maxBranches);
-                            setGenDurationDays(plan.durationDays);
-                            setIsGenerateModalOpen(true);
-                          }}
-                          className="flex-1 py-2 px-3 rounded-xl bg-teal-50 hover:bg-[#008F91] text-[#003F46] hover:text-white border border-teal-200 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                        >
-                          <KeyRound className="w-3.5 h-3.5" />
-                          <span>Issue License</span>
-                        </button>
-                        <AdvRowActions
-                          compact
-                          onEdit={() => openAdvEdit('plan', plan)}
-                          onDelete={() => openAdvDelete('plan', plan.id, `${plan.planName} (${plan.planCode})`, 'Linked licenses and subscriptions on this plan will also be deleted cleanly.')}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
 
 
         {/* ==================================================================== */}
@@ -7218,20 +7813,68 @@ export const SuperAdminPortal: React.FC = () => {
       
 
       {/* ==================================================================== */}
-      {/* MODAL: CREATE PLAN */}
+      {/* MODAL: CREATE / CLONE CUSTOM PLAN                                    */}
       {/* ==================================================================== */}
       {isCreatePlanModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn font-sans">
-          <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
+        <div className="fixed inset-0 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn font-sans">
+          <div className="bg-white rounded-3xl p-6 max-w-2xl w-full shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <Layers className="w-5 h-5 text-slate-800" />
-                <h3 className="font-bold text-base text-slate-900">Create Custom Subscription Plan</h3>
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#003F46] text-white flex items-center justify-center">
+                  <Layers className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-black text-base text-slate-900">Create / Configure Subscription Plan</h3>
+                  <p className="text-[11px] text-slate-500">Define sector targeting, GST tariff, limits, and granted modules</p>
+                </div>
               </div>
-              <button onClick={() => setIsCreatePlanModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+              <button
+                type="button"
+                onClick={() => setIsCreatePlanModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
                 <XCircle className="w-5 h-5" />
               </button>
             </div>
+
+            {/* 1-Click Starter Templates */}
+            <div className="space-y-1.5">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                1-Click SaaS Tier Templates:
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {PLAN_STUDIO_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.codePrefix}
+                    type="button"
+                    onClick={() => {
+                      setNewPlanCode(tpl.codePrefix);
+                      setNewPlanName(tpl.name);
+                      setNewPlanSector(tpl.sector);
+                      setNewPlanCategory(tpl.category);
+                      setNewPlanDuration(tpl.durationDays);
+                      setNewPlanPrice(tpl.priceInr);
+                      setNewPlanMrp(tpl.mrpInr);
+                      setNewPlanMaxDevices(tpl.maxDevices);
+                      setNewPlanMaxBranches(tpl.maxBranches);
+                      setNewPlanMaxUsers(tpl.maxUsers);
+                      setNewPlanSupportLevel(tpl.supportLevel);
+                      setNewPlanFeaturesText(tpl.features.join('\n'));
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 border border-teal-200 text-[11px] font-bold text-[#003F46] cursor-pointer"
+                  >
+                    + {tpl.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {planFormError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{planFormError}</span>
+              </div>
+            )}
 
             <form onSubmit={handleCreatePlan} className="space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -7239,84 +7882,229 @@ export const SuperAdminPortal: React.FC = () => {
                   <label className="block font-bold text-slate-700 mb-1">Plan Code</label>
                   <input
                     type="text"
-                    placeholder="e.g. SPECIAL_HOSPITAL_90D"
+                    placeholder="e.g. PUNE_RETAIL_PRO_365D"
                     value={newPlanCode}
-                    onChange={e => setNewPlanCode(e.target.value.toUpperCase())}
+                    onChange={(e) => setNewPlanCode(e.target.value.toUpperCase())}
                     required
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium focus:border-slate-800 focus:outline-hidden font-mono"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium focus:border-[#008F91] focus:outline-hidden font-mono"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Plan Display Name</label>
                   <input
                     type="text"
-                    placeholder="e.g. Hospital OPD Special"
+                    placeholder="e.g. Pune Chemist Enterprise Pro"
                     value={newPlanName}
-                    onChange={e => setNewPlanName(e.target.value)}
+                    onChange={(e) => setNewPlanName(e.target.value)}
                     required
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium focus:border-slate-800 focus:outline-hidden"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium focus:border-[#008F91] focus:outline-hidden"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Price (₹)</label>
+                  <label className="block font-bold text-slate-700 mb-1">Target Business Sector</label>
+                  <select
+                    value={newPlanSector}
+                    onChange={(e) => setNewPlanSector(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-semibold bg-white focus:border-[#008F91] focus:outline-hidden"
+                  >
+                    <option value="RETAIL_PHARMACY">Retail Pharmacy</option>
+                    <option value="WHOLESALE_DISTRIBUTOR">Wholesale Distributor / B2B</option>
+                    <option value="SURGICAL_STORE">Surgical &amp; Medical Equipment</option>
+                    <option value="HOSPITAL_PHARMACY">Hospital Pharmacy</option>
+                    <option value="SUPER_STOCKIST">Super Stockist Depot</option>
+                    <option value="MANUFACTURING">Pharma Manufacturing</option>
+                    <option value="GENERIC_PHARMACY">Generic Medicine Store</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Workspace Access Scope</label>
+                  <select
+                    value={newPlanCategory}
+                    onChange={(e) => setNewPlanCategory(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-semibold bg-white focus:border-[#008F91] focus:outline-hidden"
+                  >
+                    <option value="RETAIL_ONLY">Retail / Primary Sector Only</option>
+                    <option value="DISTRIBUTOR_ONLY">Wholesale / B2B Hub Only</option>
+                    <option value="COMBINED">Combined Retail + Wholesale ERP</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Selling Price (₹ Excl. GST)</label>
                   <input
                     type="number"
+                    min={0}
                     value={newPlanPrice}
-                    onChange={e => setNewPlanPrice(Number(e.target.value))}
+                    onChange={(e) => setNewPlanPrice(Math.max(0, Number(e.target.value)))}
                     required
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium focus:border-slate-800 focus:outline-hidden"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold text-[#003F46] focus:border-[#008F91] focus:outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">MRP Strikethrough (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={newPlanMrp}
+                    onChange={(e) => setNewPlanMrp(Math.max(0, Number(e.target.value)))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium focus:border-[#008F91] focus:outline-hidden"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Duration (Days)</label>
                   <input
                     type="number"
+                    min={1}
                     value={newPlanDuration}
-                    onChange={e => setNewPlanDuration(Number(e.target.value))}
+                    onChange={(e) => setNewPlanDuration(Math.max(1, Number(e.target.value) || 30))}
                     required
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium focus:border-slate-800 focus:outline-hidden"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium focus:border-[#008F91] focus:outline-hidden"
                   />
+                  <div className="flex flex-wrap gap-1 mt-1">
+                    {[30, 90, 180, 365, 730].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setNewPlanDuration(d)}
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-bold cursor-pointer ${
+                          newPlanDuration === d ? 'bg-[#003F46] text-white' : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {d}d
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Live GST & Discount Calculation Preview */}
+              <div className="p-3 rounded-xl bg-teal-50/70 border border-teal-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-[#003F46]">
+                  SAC 998314 Invoice Preview: ₹{newPlanPrice.toLocaleString('en-IN')} + 18% GST (₹
+                  {Math.round(newPlanPrice * 0.18).toLocaleString('en-IN')}) ={' '}
+                  <strong>₹{Math.round(newPlanPrice * 1.18).toLocaleString('en-IN')}</strong>
+                </span>
+                {newPlanMrp > newPlanPrice && newPlanPrice > 0 && (
+                  <span className="font-extrabold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
+                    Discount: {Math.round(((newPlanMrp - newPlanPrice) / newPlanMrp) * 100)}% Off
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Max Devices</label>
                   <input
                     type="number"
+                    min={1}
                     value={newPlanMaxDevices}
-                    onChange={e => setNewPlanMaxDevices(Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium focus:border-slate-800 focus:outline-hidden"
+                    onChange={(e) => setNewPlanMaxDevices(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Max Branches</label>
                   <input
                     type="number"
+                    min={1}
                     value={newPlanMaxBranches}
-                    onChange={e => setNewPlanMaxBranches(Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium focus:border-slate-800 focus:outline-hidden"
+                    onChange={(e) => setNewPlanMaxBranches(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium"
                   />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Max Staff Users</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={newPlanMaxUsers}
+                    onChange={(e) => setNewPlanMaxUsers(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Support SLA</label>
+                  <select
+                    value={newPlanSupportLevel}
+                    onChange={(e) => setNewPlanSupportLevel(e.target.value)}
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-xl font-medium bg-white"
+                  >
+                    <option value="Standard Email">Standard Email</option>
+                    <option value="Priority Phone & Chat">Priority Phone &amp; Chat</option>
+                    <option value="24x7 Dedicated Account Mgr">24x7 Dedicated Account Mgr</option>
+                  </select>
                 </div>
               </div>
 
-              <div className="pt-2 flex justify-end gap-2">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-bold text-slate-700">Features Granted (1 per line)</label>
+                  <div className="flex flex-wrap gap-1">
+                    {QUICK_PLAN_FEATURES.slice(0, 4).map((qf) => (
+                      <button
+                        key={qf}
+                        type="button"
+                        onClick={() =>
+                          setNewPlanFeaturesText((prev) =>
+                            prev.includes(qf) ? prev : `${prev ? prev + '\n' : ''}${qf}`
+                          )
+                        }
+                        className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-teal-50 text-[9px] font-semibold text-slate-700 cursor-pointer"
+                      >
+                        + {qf.split('&')[0].trim()}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <textarea
+                  rows={3}
+                  value={newPlanFeaturesText}
+                  onChange={(e) => setNewPlanFeaturesText(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium focus:border-[#008F91] focus:outline-hidden"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-5 pt-1">
+                <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newPlanIsActive}
+                    onChange={(e) => setNewPlanIsActive(e.target.checked)}
+                    className="w-4 h-4 accent-[#008F91]"
+                  />
+                  <span>Active for Client Licensing</span>
+                </label>
+                <label className="inline-flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newPlanTrialEligible}
+                    onChange={(e) => setNewPlanTrialEligible(e.target.checked)}
+                    className="w-4 h-4 accent-[#008F91]"
+                  />
+                  <span>Eligible for 7-Day Free Trial</span>
+                </label>
+              </div>
+
+              <div className="pt-2 flex justify-end gap-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setIsCreatePlanModalOpen(false)}
-                  className="px-4 py-2 border border-slate-300 rounded-xl font-semibold text-slate-600 hover:bg-slate-50"
+                  className="px-4 py-2 border border-slate-300 rounded-xl font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-slate-900 hover:bg-black text-white rounded-xl font-bold flex items-center gap-1.5 shadow-md"
+                  disabled={planFormSaving}
+                  className="px-5 py-2 bg-[#003F46] hover:bg-[#002B30] text-white rounded-xl font-bold flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-60"
                 >
                   <Layers className="w-4 h-4" />
-                  <span>Save Plan</span>
+                  <span>{planFormSaving ? 'Saving Tier...' : 'Save Subscription Plan'}</span>
                 </button>
               </div>
             </form>
