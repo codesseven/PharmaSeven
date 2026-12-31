@@ -123,9 +123,13 @@ async function run() {
   const dbPath = resolveSqliteDbPath(dataDir);
   const { PrismaClient } = require(path.resolve('backend/node_modules/@prisma/sqlite-client'));
   const sqliteClient = new PrismaClient({ datasources: { db: { url: `file:${dbPath}` } } });
-  await sqliteClient.tenant.deleteMany({ where: { tenantCode: 'TNT-WHOLESALE-002' } });
-  const remaining = await sqliteClient.tenant.count({ where: { tenantCode: 'TNT-WHOLESALE-002' } });
-  assert.equal(remaining, 0, 'Precondition failed: TNT-WHOLESALE-002 must not exist before production login test');
+  await sqliteClient.tenant.deleteMany({
+    where: { tenantCode: { in: ['TNT-WHOLESALE-002', 'TNT-RETAIL-001'] } }
+  });
+  const remaining = await sqliteClient.tenant.count({
+    where: { tenantCode: { in: ['TNT-WHOLESALE-002', 'TNT-RETAIL-001'] } }
+  });
+  assert.equal(remaining, 0, 'Precondition failed: demo tenants must not exist before production login test');
   await sqliteClient.$disconnect();
 
   // 2. Restart server in NODE_ENV=production (matching Render config: JWT_SECRET set, no PHARMASEVEN_LICENSE_MASTER_SECRET)
@@ -161,7 +165,31 @@ async function run() {
       body: JSON.stringify({ email: 'wholesale@pharmaseven.com', password: 'WrongPassword!' })
     });
     assert.equal(badRes.status, 401, 'Wrong password must return 401 even for Wholesale demo account');
-    console.log('[PASS] Wrong password for wholesale@pharmaseven.com strictly rejected (401)');
+
+    const badRetailRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@apexcare.com', password: 'WrongPassword!' })
+    });
+    assert.equal(badRetailRes.status, 401, 'Wrong password must return 401 even for Retail demo account');
+
+    // Retail store missing on fresh prod DB auto-provisions seamlessly on email or 10-digit mobile login
+    const goodRetailEmail = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: 'admin@apexcare.com', password: 'Pharma@2026' })
+    });
+    assert.equal(goodRetailEmail.status, 200, 'Production-mode Retail email login must auto-provision cleanly');
+    const retailEmailJson = await goodRetailEmail.json();
+    assert.equal(retailEmailJson.user.role, 'Owner');
+
+    const goodRetailMobile = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: '9820111222', password: 'Pharma@2026' })
+    });
+    assert.equal(goodRetailMobile.status, 200, 'Production-mode Retail mobile login must work cleanly');
+    console.log('[PASS] Production-mode Retail Medical (email & mobile) auto-provisioned & wrong passwords strictly rejected (401)');
 
     // 3. Open Login UI in headless Chrome -> click Wholesale B2B quick button -> Sign In
     const chromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';

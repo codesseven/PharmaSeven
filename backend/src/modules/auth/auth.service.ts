@@ -399,6 +399,157 @@ export class AuthService {
     }
   }
 
+  private async ensureRetailDemoWorkspace() {
+    try {
+      const hash = await bcrypt.hash('Pharma@2026', 10);
+      const rTenant = await this.prisma.tenant.upsert({
+        where: { tenantCode: 'TNT-RETAIL-001' },
+        update: { primaryEmail: 'admin@apexcare.com', status: TenantStatus.ACTIVE },
+        create: {
+          tenantCode: 'TNT-RETAIL-001',
+          businessName: 'Sai Samarth Medical & General Stores',
+          brandName: 'Sai Samarth Pharmacy',
+          tradeName: 'Sai Samarth Medico',
+          businessType: BusinessType.RETAIL_PHARMACY,
+          primaryEmail: 'admin@apexcare.com',
+          primaryPhone: '+91 98201 11222',
+          ownerName: 'Dr. Suresh V. Deshmukh, M.Pharm',
+          gstin: '27AABCA1234D1Z5',
+          status: TenantStatus.ACTIVE
+        }
+      });
+
+      await this.prisma.pharmacy.upsert({
+        where: { tenantId: rTenant.id },
+        update: {},
+        create: {
+          tenantId: rTenant.id,
+          businessId: 'PS-RET-000001',
+          drugLicence20B: 'MH-MZ4-20B-29841',
+          drugLicence21B: 'MH-MZ4-21B-29842',
+          pharmacistInCharge: 'Dr. Suresh V. Deshmukh, M.Pharm',
+          pharmacistCouncilReg: 'MSPC/2012/78412',
+          upiId: 'saisamarth@okaxis',
+          thermalHeader: 'Free Home Delivery across Pune city | Call: +91 98201 11222',
+          thermalFooter: 'Medicines once sold cannot be returned without original cash memo & batch verification.'
+        }
+      });
+
+      let rBranch = await this.prisma.branch.findFirst({
+        where: { tenantId: rTenant.id },
+        orderBy: { createdAt: 'asc' }
+      });
+      if (!rBranch) {
+        rBranch = await this.prisma.branch.create({
+          data: {
+            tenantId: rTenant.id,
+            branchCode: 'BR-001',
+            name: 'Downtown Flagship Branch',
+            addressLine1: 'Shop No. 4-5, Sai Plaza, FC Road',
+            city: 'Pune',
+            state: 'Maharashtra',
+            pincode: '411005',
+            phone: '+91 98201 11222',
+            isMainBranch: true
+          }
+        });
+      }
+
+      await this.prisma.user.upsert({
+        where: { tenantId_email: { tenantId: rTenant.id, email: 'admin@apexcare.com' } },
+        update: { isActive: true, branchId: rBranch.id },
+        create: {
+          tenantId: rTenant.id,
+          branchId: rBranch.id,
+          email: 'admin@apexcare.com',
+          passwordHash: hash,
+          name: 'Dr. Suresh Deshmukh',
+          roleName: 'Owner',
+          phone: '+91 98201 11222',
+          isActive: true
+        }
+      });
+
+      const existingLicCount = await this.prisma.license.count({ where: { tenantId: rTenant.id } });
+      if (existingLicCount === 0) {
+        const plan = await this.prisma.subscriptionPlan.upsert({
+          where: { planCode: 'RETAIL_YEARLY' },
+          update: { isActive: true },
+          create: {
+            planCode: 'RETAIL_YEARLY',
+            planName: 'Retail Chemist Enterprise (Annual)',
+            targetBusinessType: BusinessType.RETAIL_PHARMACY,
+            planCategory: 'RETAIL',
+            durationDays: 365,
+            priceInr: 9999,
+            mrpInr: 14999,
+            maxBranches: 3,
+            maxDevices: 5,
+            maxUsers: 10,
+            allowedModules: ['ALL'],
+            allowedWorkspaces: ['RETAIL', 'ACCOUNTS']
+          }
+        });
+        const now = new Date();
+        const expiry = new Date(now.getTime() + 365 * 86400000);
+        const grace = new Date(expiry.getTime() + 7 * 86400000);
+        const licenseKey = 'PH7-RETL-2026-9901-ABCD';
+        let sig = '';
+        try {
+          sig = signLicenseKeySignature(licenseKey);
+        } catch {
+          sig = crypto.createHmac('sha256', getJwtSecret()).update(licenseKey).digest('hex');
+        }
+        await this.prisma.subscription.create({
+          data: {
+            tenantId: rTenant.id,
+            planId: plan.id,
+            startDate: now,
+            endDate: expiry,
+            status: 'ACTIVE',
+            planCategory: 'RETAIL_PHARMACY',
+            activeWorkspace: 'RETAIL'
+          }
+        });
+        const existingByKey = await this.prisma.license.findUnique({ where: { licenseKey } });
+        if (!existingByKey) {
+          await this.prisma.license.upsert({
+            where: { licenseId: 'LIC-RETAIL-001' },
+            update: { tenantId: rTenant.id, status: 'ACTIVE', expiryDate: expiry, graceEndDate: grace, keySignature: sig },
+            create: {
+              licenseId: 'LIC-RETAIL-001',
+              licenseKey,
+              keySignature: sig,
+              tenantId: rTenant.id,
+              planId: plan.id,
+              businessType: BusinessType.RETAIL_PHARMACY,
+              status: 'ACTIVE',
+              activationDate: now,
+              expiryDate: expiry,
+              graceEndDate: grace,
+              gracePeriodDays: 7,
+              maxBranches: 3,
+              maxDevices: 5,
+              maxUsers: 10
+            }
+          });
+        }
+      }
+
+      const existingMedsCount = await this.prisma.medicine.count({ where: { tenantId: rTenant.id } });
+      if (existingMedsCount < 10000) {
+        await seedDefaultCatalogForTenant(this.prisma, {
+          tenantId: rTenant.id,
+          branchId: rBranch.id,
+          isWholesale: false,
+          batchPrefix: 'R26'
+        });
+      }
+    } catch (err: any) {
+      console.warn('[AUTH] Retail demo workspace auto-provision notice:', err?.message || err);
+    }
+  }
+
   async tenantLogin(
     emailOrIdentifier: string,
     passwordOrRole?: string,
@@ -539,6 +690,23 @@ export class AuthService {
     };
 
     let candidates = await this.findTenantUsersByIdentifier(rawTrimmed, userInclude);
+
+    const isRetailDemoIdentifier =
+      rawId === 'admin@apexcare.com' ||
+      rawId === 'tnt-retail-001' ||
+      phoneVariants.includes('9820111222') ||
+      phoneVariants.includes('+919820111222');
+
+    if (
+      isRetailDemoIdentifier &&
+      process.env.DISABLE_DEMO_ACCOUNTS !== 'true' &&
+      (candidates.length === 0 ||
+        !candidates[0].tenant.pharmacyProfile ||
+        !(await this.prisma.license.count({ where: { tenantId: candidates[0].tenantId } })))
+    ) {
+      await this.ensureRetailDemoWorkspace();
+      candidates = await this.findTenantUsersByIdentifier(rawTrimmed, userInclude);
+    }
 
     if (
       candidates.length === 0 &&
