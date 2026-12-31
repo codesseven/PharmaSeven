@@ -41,11 +41,33 @@ export class AuthController {
     return this.authService.evaluateDesktopSecurityHeartbeat(body, headers, req);
   }
 
+  @Public()
   @Post('auth/forgot-password')
   @HttpCode(HttpStatus.OK)
   async forgotPassword(@Body() body: { email?: string; identifier?: string }) {
     const id = body.identifier || body.email || '';
     return this.authService.forgotPassword(id);
+  }
+
+  @Public()
+  @Post('auth/reset-password')
+  @HttpCode(HttpStatus.OK)
+  async resetPassword(
+    @Body()
+    body: {
+      identifier?: string;
+      email?: string;
+      otp?: string;
+      licenseKey?: string;
+      newPassword?: string;
+    }
+  ) {
+    return this.authService.resetPassword({
+      identifier: body?.identifier || body?.email || '',
+      otp: body?.otp,
+      licenseKey: body?.licenseKey,
+      newPassword: body?.newPassword || ''
+    });
   }
 
   @Post('tenant/login')
@@ -67,16 +89,18 @@ export class AuthController {
     return this.authService.verifyTwoFactorChallenge(tenantCode, body?.code, body?.email);
   }
 
+  @Public()
   @Post('tenant/register')
   @HttpCode(HttpStatus.OK)
   async registerTenant(@Body() body: any) {
     const res = await this.authService.registerTenant(body);
     return {
       ...res,
-      registrationSessionId: res.sessionId
+      registrationSessionId: (res as any).sessionId || null
     };
   }
 
+  @Public()
   @Post('tenant/verify-otp')
   @HttpCode(HttpStatus.OK)
   async verifyOtp(@Body() body: { sessionId?: string; registrationSessionId?: string; otp: string }) {
@@ -84,6 +108,7 @@ export class AuthController {
     return this.authService.verifyTenantRegistrationOtp(sId, body.otp);
   }
 
+  @Public()
   @Post('tenant/register/verify-otp')
   @HttpCode(HttpStatus.OK)
   async verifyRegistrationOtp(@Body() body: { sessionId?: string; registrationSessionId?: string; otp: string }) {

@@ -522,8 +522,9 @@ export const SuperAdminPortal: React.FC = () => {
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(!!token);
 
   // Login Form States
-  const [emailInput, setEmailInput] = useState<string>('admin@codesseven.com');
-  const [passwordInput, setPasswordInput] = useState<string>('Codesseven@2026');
+  const [emailInput, setEmailInput] = useState<string>('');
+  const [passwordInput, setPasswordInput] = useState<string>('');
+  const [showAdminPassword, setShowAdminPassword] = useState<boolean>(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginLoading, setLoginLoading] = useState<boolean>(false);
 
@@ -1868,16 +1869,25 @@ export const SuperAdminPortal: React.FC = () => {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanEmail = emailInput.trim();
+    if (!cleanEmail || !passwordInput) {
+      setLoginError('Administrator email and security password are required.');
+      return;
+    }
     setLoginLoading(true);
     setLoginError(null);
     try {
       const res = await fetch('/api/super-admin/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: emailInput, password: passwordInput })
+        body: JSON.stringify({ email: cleanEmail, password: passwordInput })
       });
       const data = await res.json();
-      if (data.success && data.token) {
+      if (res.ok && data.success && data.token) {
+        localStorage.removeItem('auth_token');
+        sessionStorage.removeItem('auth_token');
+        localStorage.removeItem('subadmin_token');
+        sessionStorage.removeItem('subadmin_token');
         setToken(data.token);
         localStorage.setItem('superadmin_token', data.token);
         setIsLoggedIn(true);
@@ -3215,18 +3225,18 @@ export const SuperAdminPortal: React.FC = () => {
   // ============================================================================
   if (!isLoggedIn) {
     return (
-      <div className="min-h-screen bg-[#001F23] flex flex-col justify-center items-center p-4 text-white font-sans">
-        <div className="max-w-md w-full bg-[#002D32] rounded-3xl p-8 border border-teal-500/30 shadow-2xl space-y-6 relative overflow-hidden">
+      <div className="min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden bg-[#001F23] flex flex-col justify-center items-center p-4 text-white font-sans relative overflow-hidden">
+        <div className="max-w-md w-full bg-[#002D32] rounded-3xl p-6 sm:p-7 border border-teal-500/30 shadow-2xl space-y-5 relative overflow-hidden">
           <div className="absolute -top-12 -right-12 w-48 h-48 bg-[#008F91]/15 rounded-full blur-3xl pointer-events-none" />
           <div className="absolute -bottom-12 -left-12 w-48 h-48 bg-[#16B8B0]/10 rounded-full blur-3xl pointer-events-none" />
 
           {/* Top Brand Header */}
-          <div className="flex items-center justify-between border-b border-teal-500/20 pb-4">
+          <div className="flex items-center justify-between border-b border-teal-500/20 pb-3.5">
             <div className="flex flex-col gap-1">
               <img
                 src="/pharmaseven-logo-white-transparent.png"
                 alt="PharmaSeven Logo"
-                className="h-8 w-auto object-contain object-left"
+                className="h-7 w-auto object-contain object-left"
               />
               <p className="text-[10px] text-teal-300 font-bold uppercase tracking-wider">
                 CODESSEVEN • Super Admin Authority
@@ -3245,37 +3255,51 @@ export const SuperAdminPortal: React.FC = () => {
           </div>
 
           {loginError && (
-            <div className="p-3 bg-red-500/20 border border-red-500/40 rounded-xl text-xs text-red-200 flex items-center gap-2">
+            <div className="p-2.5 bg-red-500/20 border border-red-500/40 rounded-xl text-xs text-red-200 flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
               <span>{loginError}</span>
             </div>
           )}
 
-          <form onSubmit={handleLogin} className="space-y-4 text-xs">
+          <form onSubmit={handleLogin} className="space-y-3.5 text-xs">
             <div>
               <label className="block text-teal-200 mb-1 font-semibold">Master Administrator ID</label>
               <input
                 type="email"
                 value={emailInput}
                 onChange={e => setEmailInput(e.target.value)}
+                placeholder="Enter administrator email"
+                autoComplete="username"
                 required
-                className="w-full px-4 py-2.5 bg-[#001F23] border border-teal-500/30 rounded-xl text-white focus:outline-hidden focus:border-teal-400 text-sm"
+                className="w-full px-4 py-2.5 bg-[#001F23] border border-teal-500/30 rounded-xl text-white placeholder:text-teal-200/40 focus:outline-hidden focus:border-teal-400 text-sm"
               />
             </div>
 
             <div>
               <label className="block text-teal-200 mb-1 font-semibold">Master Security Password</label>
-              <input
-                type="password"
-                value={passwordInput}
-                onChange={e => setPasswordInput(e.target.value)}
-                required
-                className="w-full px-4 py-2.5 bg-[#001F23] border border-teal-500/30 rounded-xl text-white focus:outline-hidden focus:border-teal-400 text-sm"
-              />
+              <div className="relative">
+                <input
+                  type={showAdminPassword ? 'text' : 'password'}
+                  value={passwordInput}
+                  onChange={e => setPasswordInput(e.target.value)}
+                  placeholder="Enter master security password"
+                  autoComplete="current-password"
+                  required
+                  className="w-full pl-4 pr-12 py-2.5 bg-[#001F23] border border-teal-500/30 rounded-xl text-white placeholder:text-teal-200/40 focus:outline-hidden focus:border-teal-400 text-sm"
+                />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => setShowAdminPassword(!showAdminPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-teal-300 hover:text-white cursor-pointer"
+                >
+                  {showAdminPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
             </div>
 
-            <div className="p-3 bg-[#001F23] rounded-xl border border-teal-500/20 text-[11px] text-teal-300/80 flex items-center justify-between">
-              <span>Hardware-Enforced 2FA Token</span>
+            <div className="p-2.5 bg-[#001F23] rounded-xl border border-teal-500/20 text-[11px] text-teal-300/80 flex items-center justify-between">
+              <span>JWT Encrypted Authority Session</span>
               <span className="text-emerald-400 font-bold flex items-center gap-1">
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>Authorized</span>
@@ -3288,13 +3312,19 @@ export const SuperAdminPortal: React.FC = () => {
               className="w-full py-3 bg-[#008F91] hover:bg-[#007A7C] text-white font-bold rounded-xl text-sm transition-all shadow-lg shadow-teal-950/50 flex items-center justify-center gap-2 cursor-pointer"
             >
               <Lock className="w-4 h-4" />
-              {loginLoading ? 'Authenticating...' : 'Sign In as Super Admin'}
+              <span>{loginLoading ? 'Authenticating...' : 'Sign In as Super Admin'}</span>
             </button>
           </form>
 
-          <div className="pt-3 border-t border-teal-500/20 text-center text-xs text-teal-300/60 font-medium">
-            <span>PHARMA SEVEN • A PRODUCT BY </span>
-            <strong className="text-white">CODESSEVEN</strong>
+          <div className="pt-3 border-t border-teal-500/20 flex items-center justify-between text-[11px] text-teal-300/70 font-medium">
+            <button
+              type="button"
+              onClick={() => { window.location.hash = '#/login'; }}
+              className="text-teal-300 hover:text-white underline cursor-pointer"
+            >
+              ← Store Login
+            </button>
+            <span>PHARMA SEVEN • <strong className="text-white">CODESSEVEN</strong></span>
           </div>
         </div>
       </div>

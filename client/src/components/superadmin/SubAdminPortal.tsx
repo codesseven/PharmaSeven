@@ -43,9 +43,10 @@ export const SubAdminPortal: React.FC = () => {
     return saved ? JSON.parse(saved) : null;
   });
 
-  // Login States
-  const [emailInput, setEmailInput] = useState<string>('support@codesseven.com');
-  const [passwordInput, setPasswordInput] = useState<string>('Support@Codesseven2026');
+  // Login States (never pre-fill credentials in client bundle)
+  const [emailInput, setEmailInput] = useState<string>('');
+  const [passwordInput, setPasswordInput] = useState<string>('');
+  const [showSubPassword, setShowSubPassword] = useState<boolean>(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginLoading, setLoginLoading] = useState<boolean>(false);
 
@@ -79,18 +80,27 @@ export const SubAdminPortal: React.FC = () => {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanEmail = emailInput.trim();
+    if (!cleanEmail || !passwordInput) {
+      setLoginError('Administrative email and password are required.');
+      return;
+    }
     setLoginLoading(true);
     setLoginError(null);
     try {
       const res = await fetch('/api/sub-admin/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: emailInput, password: passwordInput })
+        body: JSON.stringify({ email: cleanEmail, password: passwordInput })
       });
       const data = await res.json();
-      if (!res.ok) {
+      if (!res.ok || !data.success || !data.token) {
         throw new Error(data.message || 'Login failed');
       }
+      localStorage.removeItem('auth_token');
+      sessionStorage.removeItem('auth_token');
+      localStorage.removeItem('superadmin_token');
+      sessionStorage.removeItem('superadmin_token');
       localStorage.setItem('subadmin_token', data.token);
       localStorage.setItem('subadmin_user', JSON.stringify(data.user));
       setToken(data.token);
@@ -236,21 +246,21 @@ export const SubAdminPortal: React.FC = () => {
   // If Not Logged In, Render Dedicated Sub-Admin Login
   if (!token || !subAdminUser) {
     return (
-      <div className="min-h-screen bg-[#001F23] flex flex-col justify-center items-center p-6 text-white font-sans relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-96 h-96 bg-teal-500/10 rounded-full blur-3xl" />
-        <div className="absolute bottom-0 left-0 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl" />
+      <div className="min-h-[100dvh] lg:h-[100dvh] lg:overflow-hidden bg-[#001F23] flex flex-col justify-center items-center p-4 sm:p-6 text-white font-sans relative overflow-hidden">
+        <div className="absolute top-0 right-0 w-96 h-96 bg-teal-500/10 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute bottom-0 left-0 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="max-w-md w-full bg-[#002D32] border border-[#004850] rounded-3xl shadow-2xl p-8 relative z-10">
+        <div className="max-w-md w-full bg-[#002D32] border border-[#004850] rounded-3xl shadow-2xl p-6 sm:p-7 relative z-10">
           {/* Logo & Brand */}
-          <div className="text-center mb-6">
-            <div className="w-48 h-12 mx-auto mb-3 bg-black/40 rounded-xl px-3 py-1 flex items-center justify-center border border-teal-500/30">
+          <div className="text-center mb-5">
+            <div className="w-44 h-11 mx-auto mb-2.5 bg-black/40 rounded-xl px-3 py-1 flex items-center justify-center border border-teal-500/30">
               <img
-                src="/pharmaseven-logo-white.jpg"
+                src="/pharmaseven-logo-white-transparent.png"
                 alt="PHARMA SEVEN Logo"
-                className="max-h-9 max-w-full object-contain"
+                className="max-h-7 max-w-full object-contain"
               />
             </div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-500/20 border border-amber-500/40 rounded-full text-amber-300 text-xs font-bold uppercase tracking-wider mb-2">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-500/20 border border-amber-500/40 rounded-full text-amber-300 text-xs font-bold uppercase tracking-wider mb-1.5">
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>Delegated Sub-Admin (Level 2)</span>
             </div>
@@ -260,76 +270,69 @@ export const SubAdminPortal: React.FC = () => {
           </div>
 
           {loginError && (
-            <div className="mb-4 p-3 bg-rose-500/20 border border-rose-500/40 rounded-xl text-rose-300 text-xs flex items-center gap-2">
+            <div className="mb-3.5 p-2.5 bg-rose-500/20 border border-rose-500/40 rounded-xl text-rose-300 text-xs flex items-center gap-2">
               <XCircle className="w-4 h-4 shrink-0" />
               <span>{loginError}</span>
             </div>
           )}
 
-          <form onSubmit={handleLogin} className="space-y-4">
+          <form onSubmit={handleLogin} className="space-y-3.5">
             <div>
               <label className="block text-xs font-semibold text-teal-200 mb-1">Administrative Email</label>
               <input
                 type="email"
                 value={emailInput}
                 onChange={e => setEmailInput(e.target.value)}
+                placeholder="Enter sub-admin email"
+                autoComplete="username"
                 required
-                className="w-full px-4 py-2.5 bg-[#001F23] border border-[#004850] rounded-xl text-sm text-white focus:outline-none focus:border-[#16B8B0]"
+                className="w-full px-4 py-2.5 bg-[#001F23] border border-[#004850] rounded-xl text-sm text-white placeholder:text-teal-200/40 focus:outline-hidden focus:border-[#16B8B0]"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-teal-200 mb-1">Administrative Password</label>
-              <input
-                type="password"
-                value={passwordInput}
-                onChange={e => setPasswordInput(e.target.value)}
-                required
-                className="w-full px-4 py-2.5 bg-[#001F23] border border-[#004850] rounded-xl text-sm text-white focus:outline-none focus:border-[#16B8B0]"
-              />
+              <div className="relative">
+                <input
+                  type={showSubPassword ? 'text' : 'password'}
+                  value={passwordInput}
+                  onChange={e => setPasswordInput(e.target.value)}
+                  placeholder="Enter password"
+                  autoComplete="current-password"
+                  required
+                  className="w-full pl-4 pr-12 py-2.5 bg-[#001F23] border border-[#004850] rounded-xl text-sm text-white placeholder:text-teal-200/40 focus:outline-hidden focus:border-[#16B8B0]"
+                />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => setShowSubPassword(!showSubPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-teal-300 hover:text-white cursor-pointer"
+                >
+                  {showSubPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
             </div>
 
             <button
               type="submit"
               disabled={loginLoading}
-              className="w-full py-3 bg-[#008F91] hover:bg-[#16B8B0] text-white font-bold rounded-xl text-sm shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+              className="w-full py-3 bg-[#008F91] hover:bg-[#16B8B0] text-white font-bold rounded-xl text-sm shadow-lg transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
             >
               {loginLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
               <span>Authenticate Sub-Admin Portal</span>
             </button>
           </form>
 
-          {/* Quick-Fill Roles only in local Vite DEV mode (never shipped in production bundle) */}
-          {import.meta.env.DEV && (
-            <div className="mt-6 pt-5 border-t border-[#004850]">
-              <p className="text-[11px] text-teal-200/60 uppercase tracking-wider font-semibold mb-2 text-center">
-                Dev Quick Role Fill
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[10px]">
-                <button
-                  type="button"
-                  onClick={() => setEmailInput('support@codesseven.com')}
-                  className="p-2 bg-[#001F23] hover:bg-[#00383E] rounded-lg border border-[#004850] text-center text-teal-300 font-semibold"
-                >
-                  Support Lead
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEmailInput('finance@codesseven.com')}
-                  className="p-2 bg-[#001F23] hover:bg-[#00383E] rounded-lg border border-[#004850] text-center text-emerald-300 font-semibold"
-                >
-                  Finance Lead
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEmailInput('tech@codesseven.com')}
-                  className="p-2 bg-[#001F23] hover:bg-[#00383E] rounded-lg border border-[#004850] text-center text-cyan-300 font-semibold"
-                >
-                  Tech Ops
-                </button>
-              </div>
-            </div>
-          )}
+          <div className="mt-4 pt-3 border-t border-[#004850] flex items-center justify-between text-[11px] text-teal-200/60">
+            <button
+              type="button"
+              onClick={() => { window.location.hash = '#/login'; }}
+              className="text-teal-300 hover:text-white underline cursor-pointer"
+            >
+              ← Store Login
+            </button>
+            <span>PHARMA SEVEN • CODESSEVEN</span>
+          </div>
         </div>
       </div>
     );

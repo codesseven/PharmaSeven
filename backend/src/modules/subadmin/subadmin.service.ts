@@ -9,18 +9,20 @@ export class SubAdminService {
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async subAdminLogin(email: string, password?: string) {
-    if (!email || !password || !String(password).trim()) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanPwd = String(password || '');
+    if (!cleanEmail || !cleanPwd.trim()) {
       throw new UnauthorizedException('Email and password are required.');
     }
-    const subAdmin = await this.prisma.subAdmin.findUnique({
-      where: { email: email.toLowerCase() }
+    const subAdmin = await this.prisma.subAdmin.findFirst({
+      where: { email: { equals: cleanEmail, mode: 'insensitive' } }
     });
 
     if (!subAdmin || !subAdmin.isActive) {
       throw new UnauthorizedException('Invalid sub-administrative credentials or account inactive.');
     }
 
-    if (!(await bcrypt.compare(password, subAdmin.passwordHash))) {
+    if (!(await bcrypt.compare(cleanPwd, subAdmin.passwordHash))) {
       throw new UnauthorizedException('Invalid sub-administrative credentials.');
     }
 

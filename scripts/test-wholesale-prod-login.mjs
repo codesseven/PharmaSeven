@@ -198,14 +198,32 @@ async function run() {
     await cdp.send('Page.navigate', { url: `${baseUrl}/` });
     await cdp.waitFor(`window.location.href.startsWith('http://127.0.0.1') && document.readyState === 'complete'`);
     try {
-      await cdp.waitFor(`(document.body?.textContent || '').includes('Medical Store Sign In') && (document.body?.textContent || '').includes('Wholesale B2B')`, 15000);
+      await cdp.waitFor(`(document.body?.textContent || '').includes('Medical Store Sign In')`, 15000);
     } catch {
       const snap = await cdp.eval(`({ url: window.location.href, htmlLen: document.documentElement.innerHTML.length, txt: (document.body?.textContent || '').slice(0, 400) })`);
       throw new Error(`Login screen did not render as expected: ${JSON.stringify(snap)}`);
     }
+    const loginLayout = await cdp.eval(`(() => {
+      const txt = document.body?.textContent || '';
+      return {
+        hasQuickDemo: txt.includes('Quick Demo Logins') || txt.includes('QUICK DEMO LOGINS') || txt.includes('1-Click Auto Fill'),
+        scrollHeight: document.documentElement.scrollHeight,
+        innerHeight: window.innerHeight
+      };
+    })()`);
+    assert.equal(loginLayout.hasQuickDemo, false, 'Quick Demo Logins block must be completely removed from Login UI');
+    assert.equal(loginLayout.scrollHeight <= loginLayout.innerHeight, true, `Login page must fit fixed full viewport with zero vertical scroll (${JSON.stringify(loginLayout)})`);
+
     await cdp.eval(`(() => {
-      const wsBtn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Wholesale B2B'));
-      wsBtn.click();
+      const setNativeValue = (el, val) => {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(el, val);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      const idInput = document.querySelector('input[type="text"]');
+      const pwdInput = document.querySelector('input[type="password"]');
+      setNativeValue(idInput, 'wholesale@pharmaseven.com');
+      setNativeValue(pwdInput, 'Pharma@2026');
       return true;
     })()`);
     await new Promise((r) => setTimeout(r, 150));

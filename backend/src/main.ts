@@ -71,9 +71,11 @@ async function bootstrap() {
       const sensitivePaths = [
         '/api/auth/login',
         '/api/auth/forgot-password',
+        '/api/auth/reset-password',
         '/api/super-admin/auth/login',
         '/api/sub-admin/auth/login',
         '/api/tenant/login',
+        '/api/tenant/register',
         '/api/tenant/verify-otp',
         '/api/tenant/register/verify-otp'
       ];

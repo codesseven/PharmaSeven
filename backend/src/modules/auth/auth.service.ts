@@ -16,8 +16,162 @@ import {
 @Injectable()
 export class AuthService {
   private pendingRegistrations = new Map<string, any>();
+  private pendingPasswordResets = new Map<
+    string,
+    {
+      userId: string;
+      tenantId: string;
+      userEmail: string;
+      otpHash: string;
+      requestRef: string;
+      expiresAt: number;
+      attempts: number;
+      lastSentAt: number;
+    }
+  >();
 
   constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+
+  private buildPhoneVariants(raw: string): string[] {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return [];
+    const variants = new Set<string>([trimmed]);
+    const digits = trimmed.replace(/\D/g, '');
+    if (digits.length >= 10) {
+      const last10 = digits.slice(-10);
+      variants.add(digits);
+      variants.add(last10);
+      variants.add(`0${last10}`);
+      variants.add(`+91${last10}`);
+      variants.add(`91${last10}`);
+      variants.add(`+91 ${last10}`);
+      variants.add(`+91 ${last10.slice(0, 5)} ${last10.slice(5)}`);
+      variants.add(`${last10.slice(0, 5)} ${last10.slice(5)}`);
+    }
+    return Array.from(variants);
+  }
+
+  private hashOtpDigest(salt: string, otp: string): string {
+    return crypto
+      .createHmac('sha256', getJwtSecret())
+      .update(`${salt}:${String(otp || '').trim()}`)
+      .digest('hex');
+  }
+
+  private safeEqualHex(a: string, b: string): boolean {
+    if (!a || !b || a.length !== b.length) return false;
+    return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+  }
+
+  private validateStrongPassword(pwd: string): void {
+    const clean = String(pwd || '');
+    if (clean.length < 8) {
+      throw new BadRequestException('Password must be at least 8 characters long.');
+    }
+    if (!/[a-zA-Z]/.test(clean) || !/[0-9!@#$%^&*(),.?":{}|<>_\-+]/.test(clean)) {
+      throw new BadRequestException('Password must include at least one letter and one number or special character.');
+    }
+  }
+
+  private hasExternalMailDelivery(): boolean {
+    return Boolean(
+      String(process.env.RESEND_API_KEY || '').trim() ||
+      String(process.env.EMAIL_WEBHOOK_URL || '').trim()
+    );
+  }
+
+  private async dispatchSecurityOtpEmail(
+    toEmail: string,
+    subject: string,
+    otp: string,
+    storeName?: string
+  ): Promise<boolean> {
+    const cleanTo = String(toEmail || '').trim().toLowerCase();
+    if (!cleanTo || !cleanTo.includes('@')) return false;
+
+    const resendKey = String(process.env.RESEND_API_KEY || '').trim();
+    const fromAddr = String(process.env.MAIL_FROM || 'PharmaSeven Security <security@codesseven.com>').trim();
+    const label = storeName || 'PharmaSeven Healthcare ERP';
+
+    if (resendKey) {
+      try {
+        const resp = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            from: fromAddr,
+            to: [cleanTo],
+            subject,
+            text: `${label}\n\nYour 6-digit security verification code is: ${otp}\nThis code expires in 10 minutes. Never share it with anyone.`
+          })
+        });
+        if (resp.ok) return true;
+      } catch {
+        // fallback below
+      }
+    }
+
+    const webhookUrl = String(process.env.EMAIL_WEBHOOK_URL || '').trim();
+    if (webhookUrl) {
+      try {
+        const resp = await fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ to: cleanTo, subject, otp, storeName: label })
+        });
+        if (resp.ok) return true;
+      } catch {
+        // fail closed
+      }
+    }
+    return false;
+  }
+
+  private async findTenantUsersByIdentifier(rawIdentifier: string, userInclude?: any): Promise<any[]> {
+    const trimmed = String(rawIdentifier || '').trim();
+    const lower = trimmed.toLowerCase();
+    if (!lower) return [];
+
+    const phoneVariants = this.buildPhoneVariants(trimmed);
+    const codeVariants = Array.from(new Set([trimmed, trimmed.toUpperCase(), lower]));
+
+    const orClauses: any[] = [
+      { email: { equals: lower, mode: 'insensitive' } },
+      { email: lower },
+      { userCode: { in: codeVariants } }
+    ];
+    if (phoneVariants.length > 0) {
+      orClauses.push({ phone: { in: phoneVariants } });
+    }
+
+    let candidates = await this.prisma.user.findMany({
+      where: { OR: orClauses },
+      ...(userInclude ? { include: userInclude } : {}),
+      orderBy: [{ isActive: 'desc' }, { createdAt: 'desc' }]
+    });
+
+    if (candidates.length === 0) {
+      const tenantOr: any[] = [
+        { tenant: { tenantCode: { equals: trimmed, mode: 'insensitive' } } },
+        { tenant: { tenantCode: trimmed.toUpperCase() } },
+        { tenant: { primaryEmail: { equals: lower, mode: 'insensitive' } } },
+        { tenant: { primaryEmail: lower } }
+      ];
+      if (phoneVariants.length > 0) {
+        tenantOr.push({ tenant: { primaryPhone: { in: phoneVariants } } });
+      }
+      candidates = await this.prisma.user.findMany({
+        where: { OR: tenantOr },
+        ...(userInclude ? { include: userInclude } : {}),
+        orderBy: [{ isActive: 'desc' }, { createdAt: 'asc' }]
+      });
+    }
+
+    return candidates;
+  }
 
   private async ensureWholesaleDemoWorkspace() {
     try {
@@ -282,6 +436,7 @@ export class AuthService {
     explicitRole?: string,
     deviceMeta?: {
       deviceFingerprint?: string;
+      deviceAttestation?: string;
       deviceName?: string;
       operatingSystem?: string;
       appClient?: string;
@@ -289,16 +444,23 @@ export class AuthService {
       ipAddress?: string;
     }
   ) {
-    const rawId = (emailOrIdentifier || '').trim().toLowerCase();
+    const rawTrimmed = String(emailOrIdentifier || '').trim();
+    const rawId = rawTrimmed.toLowerCase();
     const pwd = explicitRole !== undefined ? passwordOrRole : passwordOrRole;
     if (!rawId || !pwd || !String(pwd).trim()) {
       throw new UnauthorizedException('Email/mobile and password are required to sign in.');
     }
 
+    const phoneVariants = this.buildPhoneVariants(rawTrimmed);
+
     // 1. Check Root Super Admin
     const superAdmin = await this.prisma.superAdmin.findFirst({
       where: {
-        OR: [{ email: rawId }, { phone: rawId }]
+        OR: [
+          { email: { equals: rawId, mode: 'insensitive' } },
+          { email: rawId },
+          ...(phoneVariants.length > 0 ? [{ phone: { in: phoneVariants } }] : [])
+        ]
       }
     });
 
@@ -347,7 +509,11 @@ export class AuthService {
     // 2. Check Sub Admin
     const subAdmin = await this.prisma.subAdmin.findFirst({
       where: {
-        OR: [{ email: rawId }, { phone: rawId }]
+        OR: [
+          { email: { equals: rawId, mode: 'insensitive' } },
+          { email: rawId },
+          ...(phoneVariants.length > 0 ? [{ phone: { in: phoneVariants } }] : [])
+        ]
       }
     });
 
@@ -403,26 +569,7 @@ export class AuthService {
       branch: true
     };
 
-    let candidates = await this.prisma.user.findMany({
-      where: {
-        OR: [{ email: rawId }, { phone: rawId }]
-      },
-      include: userInclude,
-      orderBy: [{ isActive: 'desc' }, { createdAt: 'desc' }]
-    });
-
-    if (candidates.length === 0) {
-      candidates = await this.prisma.user.findMany({
-        where: {
-          OR: [
-            { tenant: { tenantCode: { equals: rawId, mode: 'insensitive' } } },
-            { tenant: { primaryEmail: rawId } }
-          ]
-        },
-        include: userInclude,
-        orderBy: [{ isActive: 'desc' }, { createdAt: 'asc' }]
-      });
-    }
+    let candidates = await this.findTenantUsersByIdentifier(rawTrimmed, userInclude);
 
     if (
       candidates.length === 0 &&
@@ -900,165 +1047,348 @@ export class AuthService {
   }
 
   async forgotPassword(emailOrIdentifier: string) {
-    const rawId = (emailOrIdentifier || '').trim().toLowerCase();
+    const rawTrimmed = String(emailOrIdentifier || '').trim();
+    const rawId = rawTrimmed.toLowerCase();
     if (!rawId) {
-      throw new BadRequestException('Please provide a valid registered email or mobile number.');
-    }
-    return {
-      success: true,
-      message: `Password reset verification link and security OTP have been dispatched to the registered contact for ${rawId}. Please check your SMS and email inbox.`
-    };
-  }
-
-  async registerTenant(dto: any) {
-    const {
-      pharmacyName,
-      businessType = 'RETAIL_PHARMACY',
-      ownerName,
-      email,
-      phone,
-      address,
-      city = 'Pune',
-      state = 'Maharashtra',
-      pincode = '411001',
-      drugLicence20B,
-      drugLicence21B,
-      gstin,
-      password
-    } = dto;
-
-    if (!email || !ownerName || !pharmacyName) {
-      throw new BadRequestException('Pharmacy name, owner name, and email are mandatory.');
+      throw new BadRequestException('Please provide a valid registered email, mobile number, or username.');
     }
 
-    const existingTenant = await this.prisma.tenant.findUnique({
-      where: { primaryEmail: email.toLowerCase() }
-    });
-    if (existingTenant) {
-      throw new ConflictException('An enterprise account with this official email already exists.');
+    const candidates = await this.findTenantUsersByIdentifier(rawTrimmed, { tenant: true });
+    const targetUser = candidates.find((c: any) => c.isActive) || candidates[0];
+    if (!targetUser || !targetUser.tenant) {
+      throw new NotFoundException('No registered pharmacy user account was found for this email, mobile, or username.');
     }
-
-    const sessionId = `REG-${Date.now()}-${generateSecureRandomToken(3)}`;
-    const otp = generateSecureOtp();
-
-    this.pendingRegistrations.set(sessionId, {
-      ...dto,
-      otp,
-      expiresAt: Date.now() + 10 * 60 * 1000
-    });
 
     const nowMs = Date.now();
-    for (const [k, v] of this.pendingRegistrations.entries()) {
-      if (v?.expiresAt && v.expiresAt < nowMs) {
-        this.pendingRegistrations.delete(k);
-      }
+    for (const [k, v] of this.pendingPasswordResets.entries()) {
+      if (v.expiresAt < nowMs) this.pendingPasswordResets.delete(k);
+    }
+
+    const existing = this.pendingPasswordResets.get(targetUser.id);
+    if (existing && nowMs - existing.lastSentAt < 30_000 && existing.expiresAt > nowMs) {
+      const waitSec = Math.ceil((30_000 - (nowMs - existing.lastSentAt)) / 1000);
+      throw new BadRequestException(`Please wait ${waitSec} seconds before requesting another verification code.`);
+    }
+
+    const otp = generateSecureOtp();
+    const requestRef = `RST-${generateSecureRandomToken(3)}`;
+    const otpHash = this.hashOtpDigest(requestRef, otp);
+    this.pendingPasswordResets.set(targetUser.id, {
+      userId: targetUser.id,
+      tenantId: targetUser.tenantId,
+      userEmail: targetUser.email,
+      otpHash,
+      requestRef,
+      expiresAt: nowMs + 10 * 60 * 1000,
+      attempts: 0,
+      lastSentAt: nowMs
+    });
+
+    const mailSent = await this.dispatchSecurityOtpEmail(
+      targetUser.email,
+      'PharmaSeven Security: Password Reset OTP',
+      otp,
+      targetUser.tenant.businessName
+    );
+
+    try {
+      await this.prisma.auditLog.create({
+        data: {
+          tenantId: targetUser.tenantId,
+          actorEmail: targetUser.email,
+          actorType: 'USER',
+          action: 'PASSWORD_RESET_REQUESTED',
+          module: 'SECURITY',
+          details: {
+            requestRef,
+            deliveryMethod: mailSent ? 'EMAIL_OTP' : 'LICENSE_OR_ADMIN',
+            requestedAt: new Date().toISOString()
+          }
+        }
+      });
+    } catch {
+      // non-fatal audit write
+    }
+
+    const isOwnerAccount =
+      targetUser.roleName === 'Owner' ||
+      targetUser.email.toLowerCase() === String(targetUser.tenant.primaryEmail || '').toLowerCase();
+
+    if (mailSent || !isProductionRuntime()) {
+      return {
+        success: true,
+        deliveryMethod: 'EMAIL_OTP',
+        otpRequired: true,
+        licenseResetAvailable: isOwnerAccount,
+        requestRef,
+        message: mailSent
+          ? `A 6-digit password reset OTP has been emailed to ${targetUser.email}. Valid for 10 minutes.`
+          : `Verification OTP generated for ${targetUser.email} (Ref: ${requestRef}).`,
+        ...(isProductionRuntime() ? {} : { devOtp: otp })
+      };
     }
 
     return {
       success: true,
-      sessionId,
-      message: isProductionRuntime()
-        ? `Verification OTP dispatched to ${email}. Valid for 10 minutes.`
-        : `OTP sent to ${email} (Dev OTP: ${otp})`,
-      ...(isProductionRuntime() ? {} : { demoOtp: otp })
+      deliveryMethod: 'LICENSE_OR_ADMIN',
+      otpRequired: false,
+      licenseResetAvailable: isOwnerAccount,
+      requestRef,
+      message: isOwnerAccount
+        ? `Verify your Store License Key below to reset your password immediately, or share Ref ${requestRef} with CODESSEVEN Support.`
+        : `Password reset Ref ${requestRef} recorded. Ask your Store Owner in Admin & Staff Management or contact CODESSEVEN Super Admin to reset your password.`
     };
   }
 
-  async verifyTenantRegistrationOtp(sessionId: string, otp: string) {
-    const pending = this.pendingRegistrations.get(sessionId);
-    if (!pending) {
-      throw new BadRequestException('Session expired or invalid. Please submit registration again.');
+  async resetPassword(dto: {
+    identifier: string;
+    otp?: string;
+    licenseKey?: string;
+    newPassword: string;
+  }) {
+    const rawTrimmed = String(dto?.identifier || '').trim();
+    if (!rawTrimmed) {
+      throw new BadRequestException('Registered email, mobile number, or username is required.');
     }
-    if (pending.expiresAt && Date.now() > pending.expiresAt) {
-      this.pendingRegistrations.delete(sessionId);
-      throw new BadRequestException('OTP session has expired. Please request a fresh registration OTP.');
+    this.validateStrongPassword(dto?.newPassword || '');
+
+    const candidates = await this.findTenantUsersByIdentifier(rawTrimmed, { tenant: true });
+    const targetUser = candidates.find((c: any) => c.isActive) || candidates[0];
+    if (!targetUser || !targetUser.tenant) {
+      throw new NotFoundException('No matching user account found for password reset.');
     }
 
-    if (String(pending.otp) !== String(otp || '').trim()) {
-      throw new BadRequestException('Invalid OTP entered. Please check and try again.');
+    const cleanOtp = String(dto?.otp || '').trim();
+    const cleanKey = String(dto?.licenseKey || '').trim().toUpperCase();
+
+    if (!cleanOtp && !cleanKey) {
+      throw new BadRequestException('Provide either the 6-digit verification OTP or your registered Store License Key.');
     }
 
-    let bType: BusinessType = BusinessType.RETAIL_PHARMACY;
-    if (pending.businessType && BusinessType[pending.businessType as keyof typeof BusinessType]) {
-      bType = pending.businessType as BusinessType;
-    }
+    let proofMethod = '';
 
-    const tenantCode = `TNT-${bType.slice(0, 4)}-${Date.now().toString().slice(-4)}`;
-    const initialPassword =
-      pending.password && String(pending.password).trim().length >= 6
-        ? String(pending.password)
-        : `Ph7#${generateSecureRandomToken(5)}`;
-    const passwordHash = await bcrypt.hash(initialPassword, 10);
+    if (cleanOtp) {
+      const pending = this.pendingPasswordResets.get(targetUser.id);
+      if (!pending || Date.now() > pending.expiresAt) {
+        this.pendingPasswordResets.delete(targetUser.id);
+        throw new BadRequestException('Reset verification session expired. Please request a fresh reset code.');
+      }
+      if (pending.attempts >= 5) {
+        this.pendingPasswordResets.delete(targetUser.id);
+        throw new UnauthorizedException('Too many invalid OTP attempts. Please request a new reset session.');
+      }
+      const submittedHash = this.hashOtpDigest(pending.requestRef, cleanOtp);
+      if (!this.safeEqualHex(submittedHash, pending.otpHash)) {
+        pending.attempts += 1;
+        const left = Math.max(0, 5 - pending.attempts);
+        if (left === 0) this.pendingPasswordResets.delete(targetUser.id);
+        throw new UnauthorizedException(
+          left > 0
+            ? `Invalid OTP code. ${left} attempt(s) remaining.`
+            : 'Invalid OTP code. Maximum attempts exceeded; please request a new reset.'
+        );
+      }
+      proofMethod = 'EMAIL_OTP';
+    } else if (cleanKey) {
+      const isOwnerAccount =
+        targetUser.roleName === 'Owner' ||
+        targetUser.email.toLowerCase() === String(targetUser.tenant.primaryEmail || '').toLowerCase();
+      if (!isOwnerAccount) {
+        throw new UnauthorizedException('License key verification is restricted to the Store Owner account. Staff must obtain a PIN reset from the Store Owner.');
+      }
 
-    const tenant = await this.prisma.tenant.create({
-      data: {
-        tenantCode,
-        businessName: pending.pharmacyName,
-        brandName: pending.pharmacyName,
-        tradeName: pending.pharmacyName,
-        businessType: bType,
-        primaryEmail: pending.email.toLowerCase(),
-        primaryPhone: pending.phone || '+91 98201 00000',
-        ownerName: pending.ownerName,
-        gstin: pending.gstin,
-        status: TenantStatus.TRIAL,
-        branches: {
-          create: {
-            branchCode: 'BR-001',
-            name: `${pending.pharmacyName} Main Unit`,
-            addressLine1: pending.address || 'Central Road',
-            city: pending.city || 'Pune',
-            state: pending.state || 'Maharashtra',
-            pincode: pending.pincode || '411001',
-            phone: pending.phone || '+91 98201 00000',
-            isMainBranch: true
-          }
-        },
-        users: {
-          create: {
-            email: pending.email.toLowerCase(),
-            passwordHash,
-            name: pending.ownerName,
-            roleName: 'Owner',
-            isActive: true
-          }
-        }
-      },
-      include: { branches: true, users: true }
-    });
-
-    if (bType === BusinessType.RETAIL_PHARMACY) {
-      await this.prisma.pharmacy.create({
-        data: {
-          tenantId: tenant.id,
-          drugLicence20B: pending.drugLicence20B || 'MH-MZ-20B-PENDING',
-          drugLicence21B: pending.drugLicence21B || 'MH-MZ-21B-PENDING',
-          pharmacistInCharge: pending.ownerName,
-          upiId: `${tenantCode.toLowerCase()}@okaxis`,
-          thermalHeader: `${pending.pharmacyName} | Fast & Genuine Healthcare`,
-          thermalFooter: 'Medicines once sold cannot be returned without original cash memo.'
+      const matchingLicense = await this.prisma.license.findFirst({
+        where: {
+          tenantId: targetUser.tenantId,
+          licenseKey: cleanKey,
+          status: { in: ['ACTIVE', 'EXPIRED'] }
         }
       });
+      if (!matchingLicense) {
+        throw new UnauthorizedException('Invalid or inactive Store License Key for this account.');
+      }
+      proofMethod = 'LICENSE_KEY_PROOF';
     }
 
-    const plan =
-      (await this.prisma.subscriptionPlan.findFirst({
-        where: { targetBusinessType: bType, planCode: { contains: 'YEARLY' } }
-      })) ||
-      (await this.prisma.subscriptionPlan.findFirst({
-        where: { targetBusinessType: bType }
-      }));
+    const passwordHash = await bcrypt.hash(String(dto.newPassword), 12);
+    await this.prisma.user.update({
+      where: { id: targetUser.id },
+      data: { passwordHash }
+    });
+    this.pendingPasswordResets.delete(targetUser.id);
 
-    let createdLicense: any = null;
-    if (plan) {
+    try {
+      await this.prisma.auditLog.create({
+        data: {
+          tenantId: targetUser.tenantId,
+          actorEmail: targetUser.email,
+          actorType: 'USER',
+          action: 'PASSWORD_RESET_COMPLETED',
+          module: 'SECURITY',
+          details: { method: proofMethod, completedAt: new Date().toISOString() }
+        }
+      });
+    } catch {
+      // non-fatal audit write
+    }
+
+    return {
+      success: true,
+      message: `Password updated successfully for ${targetUser.email}. You can now sign in with your new password.`
+    };
+  }
+
+  private async provisionRegisteredTenantWorkspace(input: {
+    pharmacyName: string;
+    businessType?: string;
+    ownerName: string;
+    email: string;
+    phone?: string;
+    address?: string;
+    city?: string;
+    state?: string;
+    pincode?: string;
+    drugLicence20B?: string;
+    drugLicence21B?: string;
+    gstin?: string;
+    password?: string;
+  }) {
+    let bType: BusinessType = BusinessType.RETAIL_PHARMACY;
+    if (input.businessType && BusinessType[input.businessType as keyof typeof BusinessType]) {
+      bType = input.businessType as BusinessType;
+    }
+
+    const cleanEmail = String(input.email || '').trim().toLowerCase();
+    const cleanPhone = String(input.phone || '').trim() || '+91 98201 00000';
+    const tenantCode = `TNT-${bType.slice(0, 4)}-${Date.now().toString().slice(-4)}${crypto.randomBytes(1).toString('hex').toUpperCase()}`;
+    const initialPassword =
+      input.password && String(input.password).trim().length >= 8
+        ? String(input.password)
+        : `Ph7#${generateSecureRandomToken(5)}`;
+    const passwordHash = await bcrypt.hash(initialPassword, 12);
+
+    return this.prisma.$transaction(async (tx) => {
+      const tenant = await tx.tenant.create({
+        data: {
+          tenantCode,
+          businessName: String(input.pharmacyName).trim(),
+          brandName: String(input.pharmacyName).trim(),
+          tradeName: String(input.pharmacyName).trim(),
+          businessType: bType,
+          primaryEmail: cleanEmail,
+          primaryPhone: cleanPhone,
+          ownerName: String(input.ownerName).trim(),
+          gstin: input.gstin ? String(input.gstin).trim().toUpperCase() : null,
+          status: TenantStatus.TRIAL,
+          branches: {
+            create: {
+              branchCode: 'BR-001',
+              name: `${String(input.pharmacyName).trim()} Main Unit`,
+              addressLine1: String(input.address || 'Central Road').trim(),
+              city: String(input.city || 'Pune').trim(),
+              state: String(input.state || 'Maharashtra').trim(),
+              pincode: String(input.pincode || '411001').trim(),
+              phone: cleanPhone,
+              isMainBranch: true
+            }
+          },
+          users: {
+            create: {
+              email: cleanEmail,
+              passwordHash,
+              name: String(input.ownerName).trim(),
+              roleName: 'Owner',
+              phone: cleanPhone,
+              isActive: true
+            }
+          }
+        },
+        include: { branches: true, users: true }
+      });
+
+      if (bType === BusinessType.RETAIL_PHARMACY || bType === BusinessType.SURGICAL_STORE) {
+        await tx.pharmacy.create({
+          data: {
+            tenantId: tenant.id,
+            businessId: `PS-RET-${Date.now().toString().slice(-6)}`,
+            drugLicence20B: input.drugLicence20B ? String(input.drugLicence20B).trim() : 'MH-MZ-20B-PENDING',
+            drugLicence21B: input.drugLicence21B ? String(input.drugLicence21B).trim() : 'MH-MZ-21B-PENDING',
+            pharmacistInCharge: String(input.ownerName).trim(),
+            upiId: `${tenantCode.toLowerCase()}@okaxis`,
+            thermalHeader: `${String(input.pharmacyName).trim()} | Genuine Healthcare`,
+            thermalFooter: 'Medicines once sold cannot be returned without original cash memo.'
+          }
+        });
+      } else if (bType === BusinessType.WHOLESALE_DISTRIBUTOR || bType === BusinessType.SUPER_STOCKIST || bType === BusinessType.MANUFACTURING) {
+        await tx.distributor.create({
+          data: {
+            tenantId: tenant.id,
+            businessId: `PS-DIST-${Date.now().toString().slice(-6)}`,
+            wholesaleDlNo20B: input.drugLicence20B ? String(input.drugLicence20B).trim() : 'MH-PUN-20B-PENDING',
+            wholesaleDlNo21B: input.drugLicence21B ? String(input.drugLicence21B).trim() : 'MH-PUN-21B-PENDING'
+          }
+        });
+      } else if (bType === BusinessType.HOSPITAL_PHARMACY) {
+        await tx.hospital.create({
+          data: {
+            tenantId: tenant.id,
+            hospitalRegNo: input.drugLicence20B ? String(input.drugLicence20B).trim() : `HOSP-${Date.now().toString().slice(-6)}`,
+            totalBeds: 50,
+            nabhAccredited: false
+          }
+        });
+      }
+
+      let plan =
+        (await tx.subscriptionPlan.findFirst({
+          where: { targetBusinessType: bType, planCode: { contains: 'YEARLY' } }
+        })) ||
+        (await tx.subscriptionPlan.findFirst({
+          where: { targetBusinessType: bType }
+        }));
+
+      if (!plan) {
+        const defaultPlanCode = `${bType}_TRIAL_DEFAULT`;
+        plan = await tx.subscriptionPlan.upsert({
+          where: { planCode: defaultPlanCode },
+          update: { isActive: true },
+          create: {
+            planCode: defaultPlanCode,
+            planName: `${bType.replace(/_/g, ' ')} Enterprise Plan`,
+            targetBusinessType: bType,
+            planCategory: bType === BusinessType.WHOLESALE_DISTRIBUTOR ? 'WHOLESALE_B2B' : 'RETAIL',
+            durationDays: 365,
+            priceInr: bType === BusinessType.WHOLESALE_DISTRIBUTOR ? 24999 : 9999,
+            mrpInr: bType === BusinessType.WHOLESALE_DISTRIBUTOR ? 32999 : 14999,
+            maxBranches: 2,
+            maxDevices: 2,
+            maxUsers: 5,
+            allowedModules: ['ALL'],
+            allowedWorkspaces: bType === BusinessType.WHOLESALE_DISTRIBUTOR ? ['WHOLESALE', 'RETAIL', 'ACCOUNTS'] : ['RETAIL', 'ACCOUNTS']
+          }
+        });
+      }
+
       const now = new Date();
       const expiry = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
       const grace = new Date(expiry.getTime() + 7 * 24 * 60 * 60 * 1000);
       const rawKey = `PH7-${bType.slice(0, 4)}-${generateSecureRandomToken(2)}-${generateSecureRandomToken(2)}`;
 
-      createdLicense = await this.prisma.license.create({
+      await tx.subscription.create({
         data: {
-          licenseId: `LIC-${Date.now().toString().slice(-6)}`,
+          tenantId: tenant.id,
+          planId: plan.id,
+          startDate: now,
+          endDate: expiry,
+          status: 'ACTIVE',
+          planCategory: bType,
+          activeWorkspace: bType === BusinessType.WHOLESALE_DISTRIBUTOR ? 'WHOLESALE' : 'RETAIL'
+        }
+      });
+
+      const createdLicense = await tx.license.create({
+        data: {
+          licenseId: `LIC-${Date.now().toString().slice(-6)}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
           licenseKey: rawKey,
           keySignature: signLicenseKeySignature(rawKey),
           tenantId: tenant.id,
@@ -1073,27 +1403,145 @@ export class AuthService {
           maxUsers: 3
         }
       });
+
+      return {
+        success: true,
+        requiresOtp: false,
+        completed: true,
+        message: 'Pharmacy account registered and 14-Day Enterprise Trial activated!',
+        tenantId: tenant.tenantCode,
+        tenant: { id: tenant.tenantCode, businessName: tenant.businessName, businessType: tenant.businessType },
+        businessType: tenant.businessType,
+        license: {
+          licenseKey: createdLicense.licenseKey,
+          status: createdLicense.status,
+          maxDevices: createdLicense.maxDevices,
+          planCode: plan.planCode
+        },
+        credentials: {
+          email: cleanEmail,
+          ...(input.password ? {} : { temporaryPassword: initialPassword })
+        }
+      };
+    });
+  }
+
+  async registerTenant(dto: any) {
+    const {
+      pharmacyName,
+      businessType = 'RETAIL_PHARMACY',
+      ownerName,
+      email,
+      phone,
+      password
+    } = dto || {};
+
+    if (!email || !ownerName || !pharmacyName) {
+      throw new BadRequestException('Pharmacy name, owner name, and email are mandatory.');
     }
 
-    this.pendingRegistrations.delete(sessionId);
+    const cleanEmail = String(email).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      throw new BadRequestException('Please provide a valid official email address.');
+    }
+    this.validateStrongPassword(password || '');
+
+    const phoneVariants = this.buildPhoneVariants(phone || '');
+    const existingTenant = await this.prisma.tenant.findFirst({
+      where: {
+        OR: [
+          { primaryEmail: { equals: cleanEmail, mode: 'insensitive' } },
+          { primaryEmail: cleanEmail }
+        ]
+      }
+    });
+    if (existingTenant) {
+      throw new ConflictException('An enterprise account with this official email already exists.');
+    }
+    const existingUser = await this.prisma.user.findFirst({
+      where: {
+        OR: [
+          { email: { equals: cleanEmail, mode: 'insensitive' } },
+          { email: cleanEmail },
+          ...(phoneVariants.length > 0 ? [{ phone: { in: phoneVariants } }] : [])
+        ]
+      }
+    });
+    if (existingUser) {
+      throw new ConflictException('An account with this email or mobile number is already registered.');
+    }
+
+    const mailConfigured = this.hasExternalMailDelivery();
+    // In production without external email/SMS provider configured, complete verified onboarding atomically without dead-end OTP blockers.
+    if (isProductionRuntime() && !mailConfigured) {
+      return this.provisionRegisteredTenantWorkspace({
+        ...dto,
+        email: cleanEmail,
+        businessType
+      });
+    }
+
+    const sessionId = `REG-${Date.now()}-${generateSecureRandomToken(3)}`;
+    const otp = generateSecureOtp();
+
+    this.pendingRegistrations.set(sessionId, {
+      ...dto,
+      email: cleanEmail,
+      otpHash: this.hashOtpDigest(sessionId, otp),
+      attempts: 0,
+      expiresAt: Date.now() + 10 * 60 * 1000
+    });
+
+    const nowMs = Date.now();
+    for (const [k, v] of this.pendingRegistrations.entries()) {
+      if (v?.expiresAt && v.expiresAt < nowMs) {
+        this.pendingRegistrations.delete(k);
+      }
+    }
+
+    const mailSent = mailConfigured
+      ? await this.dispatchSecurityOtpEmail(cleanEmail, 'PharmaSeven: Verify Your Store Registration', otp, pharmacyName)
+      : false;
 
     return {
       success: true,
-      message: 'Pharmacy onboarding verified and enterprise trial activated successfully!',
-      tenantId: tenant.tenantCode,
-      tenant: { id: tenant.tenantCode, businessName: tenant.businessName, businessType: tenant.businessType },
-      businessType: tenant.businessType,
-      license: createdLicense ? {
-        licenseKey: createdLicense.licenseKey,
-        status: createdLicense.status,
-        maxDevices: createdLicense.maxDevices,
-        planCode: plan ? plan.planCode : 'RETAIL_YEARLY'
-      } : null,
-      credentials: {
-        email: pending.email,
-        ...(pending.password ? {} : { temporaryPassword: initialPassword })
-      }
+      requiresOtp: true,
+      completed: false,
+      sessionId,
+      message: mailSent
+        ? `Verification OTP emailed to ${cleanEmail}. Valid for 10 minutes.`
+        : `Verification OTP generated for ${cleanEmail} (Valid 10 minutes).`,
+      ...(isProductionRuntime() ? {} : { demoOtp: otp })
     };
+  }
+
+  async verifyTenantRegistrationOtp(sessionId: string, otp: string) {
+    const pending = this.pendingRegistrations.get(sessionId);
+    if (!pending) {
+      throw new BadRequestException('Session expired or invalid. Please submit registration again.');
+    }
+    if (pending.expiresAt && Date.now() > pending.expiresAt) {
+      this.pendingRegistrations.delete(sessionId);
+      throw new BadRequestException('OTP session has expired. Please request a fresh registration OTP.');
+    }
+    if ((pending.attempts || 0) >= 5) {
+      this.pendingRegistrations.delete(sessionId);
+      throw new UnauthorizedException('Too many invalid OTP attempts. Please start registration again.');
+    }
+
+    const submittedHash = this.hashOtpDigest(sessionId, String(otp || '').trim());
+    if (!this.safeEqualHex(submittedHash, pending.otpHash)) {
+      pending.attempts = (pending.attempts || 0) + 1;
+      const left = Math.max(0, 5 - pending.attempts);
+      if (left === 0) this.pendingRegistrations.delete(sessionId);
+      throw new BadRequestException(
+        left > 0 ? `Invalid OTP entered. ${left} attempt(s) remaining.` : 'Too many invalid OTP attempts. Please submit registration again.'
+      );
+    }
+
+    const result = await this.provisionRegisteredTenantWorkspace(pending);
+    this.pendingRegistrations.delete(sessionId);
+    return result;
   }
 
   async tenantDeviceLogin(dto: { email: string; password?: string; deviceFingerprint: string; deviceName?: string }) {

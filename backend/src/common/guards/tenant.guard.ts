@@ -43,6 +43,7 @@ export class TenantGuard implements CanActivate {
       url.includes('/api/auth/login') ||
       url.includes('/api/auth/register') ||
       url.includes('/api/auth/forgot-password') ||
+      url.includes('/api/auth/reset-password') ||
       url.includes('/api/tenant/register') ||
       url.includes('/api/tenant/verify-otp') ||
       url.includes('/api/tenant/plans') ||

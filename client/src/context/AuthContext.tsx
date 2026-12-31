@@ -449,140 +449,183 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     fetchStoreProfile(newTenantId);
   };
 
+  const clearStoredAuthSession = () => {
+    const keys = [
+      'auth_token',
+      'superadmin_token',
+      'subadmin_token',
+      'subadmin_user',
+      'auth_user',
+      'auth_base_role',
+      'tenant_id',
+      'tenant_business_type',
+      'tenant_business_name',
+      'tenant_rbac_overrides',
+      'pharmaseven_offline_entitlement',
+      'pharmaseven_offline_token'
+    ];
+    for (const k of keys) {
+      try { localStorage.removeItem(k); } catch {}
+      try { sessionStorage.removeItem(k); } catch {}
+    }
+  };
+
   const login = async (
     identifier: string,
     password?: string,
     rememberMe: boolean = true
-  ): Promise<{ success: boolean; message?: string; redirectRoute?: string }> => {
-    try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier, password })
-      });
+  ): Promise<{ success: boolean; message?: string; redirectRoute?: string; errorCode?: string; requestCode?: string }> => {
+    const cleanId = String(identifier || '').trim();
+    const maxAttempts = 2;
+    let lastError = 'Unable to connect to authentication server.';
 
-      const rawText = await res.text();
-      let data: any = {};
-      if (rawText) {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: cleanId, password })
+        });
+
+        const rawText = await res.text();
+        let data: any = {};
+        if (rawText) {
+          try {
+            data = JSON.parse(rawText);
+          } catch {
+            data = {};
+          }
+        }
+
+        const isWakeUp = res.status >= 500 || data?.error === 'CLOUD_AUTH_WAKING_UP';
+        if (isWakeUp && attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 2500));
+          continue;
+        }
+
+        if (!res.ok || !data.success) {
+          return {
+            success: false,
+            errorCode: data?.error,
+            requestCode: data?.requestCode,
+            message:
+              data.message ||
+              (res.status >= 500
+                ? `Cloud server returned HTTP ${res.status}. If server is waking up, please wait a few seconds and try Sign In again.`
+                : 'Invalid credentials. Please verify your email/mobile and password.')
+          };
+        }
+
+        clearStoredAuthSession();
+        const storage = rememberMe ? localStorage : sessionStorage;
+
+        // 1. Root Super Admin
+        if (data.accountType === 'SUPER_ADMIN') {
+          storage.setItem('superadmin_token', data.token);
+          storage.setItem('auth_token', data.token);
+          storage.setItem('auth_user', JSON.stringify(data.user));
+
+          const adminUser: User = {
+            id: data.user.id,
+            name: data.user.name || data.user.fullName || 'CODESSEVEN Master Admin',
+            email: data.user.email,
+            role: 'Super Admin',
+            branchId: 'ALL',
+            phone: data.user.phone || '+91 99999 00000',
+            active: true
+          };
+          setUser(adminUser);
+          setActiveRole('Super Admin');
+          setIsAuthenticated(true);
+          setIs2FAVerified(true);
+          window.location.hash = '#/super-admin';
+          return { success: true, redirectRoute: 'super-admin' };
+        }
+
+        // 2. Sub Admin
+        if (data.accountType === 'SUB_ADMIN') {
+          storage.setItem('subadmin_token', data.token);
+          storage.setItem('auth_token', data.token);
+          storage.setItem('subadmin_user', JSON.stringify(data.user));
+          storage.setItem('auth_user', JSON.stringify(data.user));
+
+          const subUser: User = {
+            id: data.user.id,
+            name: data.user.name || data.user.fullName || 'Sub Admin Officer',
+            email: data.user.email,
+            role: 'Branch Manager',
+            branchId: 'HQ-01',
+            phone: data.user.phone || '',
+            active: true
+          };
+          setUser(subUser);
+          setActiveRole('Branch Manager');
+          setIsAuthenticated(true);
+          setIs2FAVerified(true);
+          window.location.hash = '#/sub-admin';
+          return { success: true, redirectRoute: 'sub-admin' };
+        }
+
+        // 3. Regular Tenant / Pharmacy / Distributor / Hospital Store
+        const assignedTenantId = data.tenant?.id || data.user?.tenantId || 'TNT-RETAIL-001';
+        const resolvedBusinessType =
+          data.tenant?.businessType ||
+          data.user?.businessType ||
+          (assignedTenantId === 'TNT-WHOLESALE-002' ? 'WHOLESALE_DISTRIBUTOR' : 'RETAIL_PHARMACY');
+        storage.setItem('auth_token', data.token);
+        storage.setItem('tenant_id', assignedTenantId);
+        storage.setItem('tenant_business_type', resolvedBusinessType);
+        if (data.tenant?.businessName) {
+          storage.setItem('tenant_business_name', data.tenant.businessName);
+        }
+        const resolvedRole = (data.user.role as Role) || 'Owner';
+        storage.setItem('auth_user', JSON.stringify(data.user));
+        storage.setItem('auth_base_role', resolvedRole);
+
+        setTenantId(assignedTenantId);
+        const tenantUser: User = {
+          id: data.user.id,
+          name: data.user.name,
+          email: data.user.email,
+          role: resolvedRole,
+          branchId: data.user.branchId || 'BR-001',
+          phone: data.user.phone || '',
+          regNo: data.user.regNo || undefined,
+          active: true
+        };
+        setUser(tenantUser);
+        setBaseRole(resolvedRole);
+        setActiveRole(resolvedRole);
+        setIsAuthenticated(true);
+        setIs2FAVerified(true);
+
+        if (data.tenant?.profile) {
+          setStoreProfile((prev) => ({
+            ...prev,
+            ...data.tenant.profile,
+            tenantId: assignedTenantId,
+            storeName: data.tenant.businessName || prev.storeName
+          }));
+        } else {
+          fetchStoreProfile(assignedTenantId);
+        }
+
         try {
-          data = JSON.parse(rawText);
-        } catch {
-          data = {};
+          (window as any)?.pharmaDesktop?.registerSecuritySession?.(assignedTenantId, data.token);
+        } catch {}
+
+        window.location.hash = '#/dashboard';
+        return { success: true, redirectRoute: 'dashboard' };
+      } catch (err: any) {
+        lastError = err?.message || 'Unable to connect to authentication server.';
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 2000));
+          continue;
         }
       }
-      if (!res.ok || !data.success) {
-        return {
-          success: false,
-          message:
-            data.message ||
-            (res.status >= 500
-              ? `Cloud server returned HTTP ${res.status}. If server is waking up, please wait a few seconds and try Sign In again.`
-              : 'Invalid credentials. Please verify your email/phone and password.')
-        };
-      }
-
-      const storage = rememberMe ? localStorage : sessionStorage;
-
-      // 1. Root Super Admin
-      if (data.accountType === 'SUPER_ADMIN') {
-        storage.setItem('superadmin_token', data.token);
-        storage.setItem('auth_token', data.token);
-        storage.setItem('auth_user', JSON.stringify(data.user));
-
-        const adminUser: User = {
-          id: data.user.id,
-          name: data.user.name || data.user.fullName || 'CODESSEVEN Master Admin',
-          email: data.user.email,
-          role: 'Super Admin',
-          branchId: 'ALL',
-          phone: data.user.phone || '+91 99999 00000',
-          active: true
-        };
-        setUser(adminUser);
-        setActiveRole('Super Admin');
-        setIsAuthenticated(true);
-        setIs2FAVerified(true);
-        window.location.hash = '#/super-admin';
-        return { success: true, redirectRoute: 'super-admin' };
-      }
-
-      // 2. Sub Admin
-      if (data.accountType === 'SUB_ADMIN') {
-        storage.setItem('subadmin_token', data.token);
-        storage.setItem('auth_token', data.token);
-        storage.setItem('subadmin_user', JSON.stringify(data.user));
-        storage.setItem('auth_user', JSON.stringify(data.user));
-
-        const subUser: User = {
-          id: data.user.id,
-          name: data.user.name || data.user.fullName || 'Sub Admin Officer',
-          email: data.user.email,
-          role: 'Branch Manager', // mapped to authorized privilege
-          branchId: 'HQ-01',
-          phone: data.user.phone || '',
-          active: true
-        };
-        setUser(subUser);
-        setActiveRole('Branch Manager');
-        setIsAuthenticated(true);
-        setIs2FAVerified(true);
-        window.location.hash = '#/sub-admin';
-        return { success: true, redirectRoute: 'sub-admin' };
-      }
-
-      // 3. Regular Tenant / Pharmacy / Distributor / Hospital Store
-      const assignedTenantId = data.tenant?.id || data.user?.tenantId || 'TNT-RETAIL-001';
-      const resolvedBusinessType = data.tenant?.businessType || data.user?.businessType || (assignedTenantId === 'TNT-WHOLESALE-002' ? 'WHOLESALE_DISTRIBUTOR' : 'RETAIL_PHARMACY');
-      storage.setItem('auth_token', data.token);
-      storage.setItem('tenant_id', assignedTenantId);
-      storage.setItem('tenant_business_type', resolvedBusinessType);
-      if (data.tenant?.businessName) {
-        storage.setItem('tenant_business_name', data.tenant.businessName);
-      }
-      const resolvedRole = (data.user.role as Role) || 'Owner';
-      storage.setItem('auth_user', JSON.stringify(data.user));
-      storage.setItem('auth_base_role', resolvedRole);
-
-      setTenantId(assignedTenantId);
-      const tenantUser: User = {
-        id: data.user.id,
-        name: data.user.name,
-        email: data.user.email,
-        role: resolvedRole,
-        branchId: data.user.branchId || 'BR-001',
-        phone: data.user.phone || '',
-        regNo: data.user.regNo || undefined,
-        active: true
-      };
-      setUser(tenantUser);
-      setBaseRole(resolvedRole);
-      setActiveRole(resolvedRole);
-      setIsAuthenticated(true);
-      setIs2FAVerified(true);
-
-      if (data.tenant?.profile) {
-        setStoreProfile(prev => ({
-          ...prev,
-          ...data.tenant.profile,
-          tenantId: assignedTenantId,
-          storeName: data.tenant.businessName || prev.storeName
-        }));
-      } else {
-        fetchStoreProfile(assignedTenantId);
-      }
-
-      try {
-        (window as any)?.pharmaDesktop?.registerSecuritySession?.(assignedTenantId, data.token);
-      } catch {}
-
-      window.location.hash = '#/dashboard';
-      return { success: true, redirectRoute: 'dashboard' };
-    } catch (err: any) {
-      return {
-        success: false,
-        message: err.message || 'Unable to connect to authentication server.'
-      };
     }
+
+    return { success: false, message: lastError };
   };
 
   useEffect(() => {
@@ -610,20 +653,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setBaseRole('Owner');
     setIsAuthenticated(false);
     setIs2FAVerified(false);
-    localStorage.removeItem('auth_token');
-    sessionStorage.removeItem('auth_token');
-    localStorage.removeItem('superadmin_token');
-    sessionStorage.removeItem('superadmin_token');
-    localStorage.removeItem('subadmin_token');
-    sessionStorage.removeItem('subadmin_token');
-    localStorage.removeItem('auth_user');
-    sessionStorage.removeItem('auth_user');
-    localStorage.removeItem('auth_base_role');
-    sessionStorage.removeItem('auth_base_role');
-    localStorage.removeItem('tenant_id');
-    sessionStorage.removeItem('tenant_id');
-    localStorage.removeItem('pharmaseven_offline_entitlement');
-    localStorage.removeItem('pharmaseven_offline_token');
+    clearStoredAuthSession();
     if (typeof window !== 'undefined') {
       (window as any).__pharmaLicenseLock = { locked: false, status: 'ACTIVE', message: '' };
     }

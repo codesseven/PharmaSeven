@@ -33,18 +33,20 @@ export class SuperAdminService {
   }
 
   async superAdminLogin(email: string, password?: string) {
-    if (!email || !password || !String(password).trim()) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanPwd = String(password || '');
+    if (!cleanEmail || !cleanPwd.trim()) {
       throw new UnauthorizedException('Email and password are required.');
     }
-    const admin = await this.prisma.superAdmin.findUnique({
-      where: { email: email.toLowerCase() }
+    const admin = await this.prisma.superAdmin.findFirst({
+      where: { email: { equals: cleanEmail, mode: 'insensitive' } }
     });
 
     if (!admin || !admin.isActive) {
       throw new UnauthorizedException('Invalid administrative credentials or account suspended.');
     }
 
-    if (!(await bcrypt.compare(password, admin.passwordHash))) {
+    if (!(await bcrypt.compare(cleanPwd, admin.passwordHash))) {
       throw new UnauthorizedException('Invalid administrative credentials.');
     }
 
