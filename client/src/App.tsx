@@ -2,7 +2,7 @@
 // A Product by CODESSEVEN | Smart Pharmacy. Smarter Business.
 
 import React, { useState, useEffect, Suspense } from 'react';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import { AuthProvider, useAuth, getTabPermission } from './context/AuthContext';
 import { BranchProvider } from './context/BranchContext';
 import { SyncProvider, useSync } from './context/SyncContext';
 import { LicenseProvider, useLicense } from './context/LicenseContext';
@@ -92,6 +92,24 @@ const MainApp: React.FC = () => {
   } = useLicense();
 
   const [currentTab, setCurrentTab] = useState<string>('dashboard');
+  const canAccessTab = React.useCallback(
+    (tab: string) => hasPermission(getTabPermission(tab)),
+    [hasPermission]
+  );
+  const navigateToTab = React.useCallback(
+    (tab: string) => {
+      if (canAccessTab(tab)) {
+        setCurrentTab(tab);
+      }
+    },
+    [canAccessTab]
+  );
+
+  useEffect(() => {
+    if (!canAccessTab(currentTab)) {
+      setCurrentTab('dashboard');
+    }
+  }, [currentTab, activeRole, canAccessTab]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState<boolean>(false);
@@ -395,6 +413,7 @@ const MainApp: React.FC = () => {
 
       // Jump directly to POS Billing & focus Barcode Input
       if (matchesShortcut(e, shortcutMap.pos_focus_barcode)) {
+        if (!canAccessTab('pos')) return;
         e.preventDefault();
         const isDist = localStorage.getItem('tenant_business_type') === 'WHOLESALE_DISTRIBUTOR';
         setCurrentTab(isDist ? 'wholesale_pos' : 'pos');
@@ -413,7 +432,7 @@ const MainApp: React.FC = () => {
       const matchedNavDef = DESKTOP_SHORTCUT_DEFINITIONS.find(
         (d) => d.navTab && d.id !== 'pos_focus_barcode' && matchesShortcut(e, shortcutMap[d.id])
       );
-      if (matchedNavDef?.navTab) {
+      if (matchedNavDef?.navTab && canAccessTab(matchedNavDef.navTab)) {
         e.preventDefault();
         setCurrentTab(matchedNavDef.navTab);
         return;
@@ -422,7 +441,8 @@ const MainApp: React.FC = () => {
       if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'PageDown' || e.key === 'PageUp')) {
         e.preventDefault();
         const isDist = localStorage.getItem('tenant_business_type') === 'WHOLESALE_DISTRIBUTOR';
-        const tabsList = isDist ? wholesaleTabsOrder : retailTabsOrder;
+        const tabsList = (isDist ? wholesaleTabsOrder : retailTabsOrder).filter(tab => canAccessTab(tab));
+        if (tabsList.length === 0) return;
         setCurrentTab(prev => {
           const idx = tabsList.indexOf(prev);
           const safeIdx = idx === -1 ? 0 : idx;
@@ -826,7 +846,7 @@ const MainApp: React.FC = () => {
       {/* Sidebar Navigation */}
       <Sidebar
         currentTab={currentTab}
-        setCurrentTab={setCurrentTab}
+        setCurrentTab={navigateToTab}
         collapsed={sidebarCollapsed}
         setCollapsed={setSidebarCollapsed}
         mobileOpen={mobileNavOpen}
@@ -965,9 +985,28 @@ const MainApp: React.FC = () => {
           }`}
         >
           <Suspense fallback={<PageLoadingSkeleton />}>
+          {!canAccessTab(currentTab) ? (
+            <div className="bg-white rounded-2xl border border-rose-200 p-8 text-center max-w-lg mx-auto mt-10 shadow-sm space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+                <Lock className="w-6 h-6" />
+              </div>
+              <h2 className="text-lg font-black text-slate-900">Access Restricted for Role: {activeRole}</h2>
+              <p className="text-xs text-slate-600">
+                Your current permission profile does not grant access to this module. Contact your Store Owner if you need temporary authorization.
+              </p>
+              <button
+                type="button"
+                onClick={() => setCurrentTab('dashboard')}
+                className="px-4 py-2 bg-[#008F91] hover:bg-[#007476] text-white rounded-xl text-xs font-bold cursor-pointer"
+              >
+                Return to Overview
+              </button>
+            </div>
+          ) : (
+            <>
           {currentTab === 'dashboard' && (
             <DashboardPage
-              onNavigate={(tab) => setCurrentTab(tab)}
+              onNavigate={navigateToTab}
               onOpenReceipt={(inv) => setActiveReceiptModalInvoice(inv)}
               onOpenStandardInvoice={(inv) => setActiveStandardInvoiceModal(inv)}
             />
@@ -976,7 +1015,7 @@ const MainApp: React.FC = () => {
           {currentTab === 'b2b_orders' && (
             <DistributorDashboard
               initialTab="orders"
-              onNavigate={(tab) => setCurrentTab(tab)}
+              onNavigate={navigateToTab}
               onOpenReceipt={(inv) => setActiveReceiptModalInvoice(inv)}
               onOpenStandardInvoice={(inv) => setActiveStandardInvoiceModal(inv)}
             />
@@ -985,7 +1024,7 @@ const MainApp: React.FC = () => {
           {currentTab === 'wholesale_pos' && (
             <DistributorDashboard
               initialTab="wholesale_pos"
-              onNavigate={(tab) => setCurrentTab(tab)}
+              onNavigate={navigateToTab}
               onOpenReceipt={(inv) => setActiveReceiptModalInvoice(inv)}
               onOpenStandardInvoice={(inv) => setActiveStandardInvoiceModal(inv)}
             />
@@ -994,14 +1033,14 @@ const MainApp: React.FC = () => {
           {(currentTab === 'new_rx' || currentTab === 'patients' || currentTab === 'prescriptions') && (
             <DoctorPortal
               initialTab={currentTab === 'new_rx' ? 'new_rx' : currentTab === 'patients' ? 'patients' : 'rx_history'}
-              onNavigate={(tab) => setCurrentTab(tab)}
+              onNavigate={navigateToTab}
             />
           )}
 
           {currentTab === 'retailers' && (
             <DistributorDashboard
               initialTab="retailers"
-              onNavigate={(tab) => setCurrentTab(tab)}
+              onNavigate={navigateToTab}
               onOpenReceipt={(inv) => setActiveReceiptModalInvoice(inv)}
               onOpenStandardInvoice={(inv) => setActiveStandardInvoiceModal(inv)}
             />
@@ -1010,7 +1049,7 @@ const MainApp: React.FC = () => {
           {currentTab === 'catalog' && (
             <DistributorDashboard
               initialTab="catalog"
-              onNavigate={(tab) => setCurrentTab(tab)}
+              onNavigate={navigateToTab}
               onOpenReceipt={(inv) => setActiveReceiptModalInvoice(inv)}
               onOpenStandardInvoice={(inv) => setActiveStandardInvoiceModal(inv)}
             />
@@ -1019,7 +1058,7 @@ const MainApp: React.FC = () => {
           {currentTab === 'warehouses' && (
             <DistributorDashboard
               initialTab="warehouses"
-              onNavigate={(tab) => setCurrentTab(tab)}
+              onNavigate={navigateToTab}
               onOpenReceipt={(inv) => setActiveReceiptModalInvoice(inv)}
               onOpenStandardInvoice={(inv) => setActiveStandardInvoiceModal(inv)}
             />
@@ -1042,18 +1081,18 @@ const MainApp: React.FC = () => {
           )}
 
           {(currentTab === 'purchase' || currentTab === 'purchases') && <PurchasePage />}
-          {currentTab === 'pharmacies' && <SuppliersPage onNavigate={(tab) => setCurrentTab(tab)} />}
+          {currentTab === 'pharmacies' && <SuppliersPage onNavigate={navigateToTab} />}
           {currentTab === 'inventory' && <InventoryPage />}
           {currentTab === 'medicines' && <MedicineMasterPage />}
           {currentTab === 'batches' && <BatchExpiryPage />}
           {currentTab === 'customers' && <CustomersPage />}
-          {currentTab === 'suppliers' && <SuppliersPage onNavigate={(tab) => setCurrentTab(tab)} />}
+          {currentTab === 'suppliers' && <SuppliersPage onNavigate={navigateToTab} />}
           {currentTab === 'accounts' && <AccountsGstPage />}
           {currentTab === 'reports' && <ReportsAnalyticsPage />}
           {currentTab === 'compliance' && <CompliancePage />}
           {currentTab === 'sync' && <SyncCenterPage />}
-          {currentTab === 'admin' && hasPermission('admin') && <AdminManagementPage />}
-          {currentTab === 'settings' && hasPermission('settings') && <SettingsPage />}
+          {currentTab === 'admin' && <AdminManagementPage />}
+          {currentTab === 'settings' && <SettingsPage />}
           {currentTab === 'ai_assistant' && (
             <React.Suspense
               fallback={
@@ -1062,10 +1101,12 @@ const MainApp: React.FC = () => {
                 </div>
               }
             >
-              <AiAssistantPage onNavigate={(tab) => setCurrentTab(tab)} />
+              <AiAssistantPage onNavigate={navigateToTab} />
             </React.Suspense>
           )}
-          {currentTab === 'subscription' && hasPermission('subscription') && <SubscriptionLicenseCenter />}
+          {currentTab === 'subscription' && <SubscriptionLicenseCenter />}
+            </>
+          )}
           </Suspense>
         </main>
       </div>
@@ -1190,7 +1231,7 @@ const MainApp: React.FC = () => {
       <CommandPalette
         isOpen={isCommandPaletteOpen}
         onClose={() => setIsCommandPaletteOpen(false)}
-        onNavigateTab={(tab) => setCurrentTab(tab)}
+        onNavigateTab={navigateToTab}
       />
 
       {/* Windows Desktop (.exe) Exclusive Keyboard Shortcuts Cheat-Sheet (F1) */}
@@ -1204,7 +1245,7 @@ const MainApp: React.FC = () => {
       {/* Mobile Bottom Navigation Bar (< 768px) */}
       <MobileBottomNav
         currentTab={currentTab}
-        setCurrentTab={setCurrentTab}
+        setCurrentTab={navigateToTab}
         onOpenMobileMenu={() => setMobileNavOpen(true)}
         isDistributor={activeBusinessType === 'WHOLESALE_DISTRIBUTOR'}
       />

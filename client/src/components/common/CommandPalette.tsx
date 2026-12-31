@@ -28,6 +28,7 @@ import {
   X,
   CornerDownLeft
 } from 'lucide-react';
+import { useAuth, getTabPermission } from '../../context/AuthContext';
 
 interface CommandItem {
   id: string;
@@ -54,6 +55,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenAddBusinessModal,
   onOpenTransferModal
 }) => {
+  const { activeRole, hasPermission } = useAuth();
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [remoteResults, setRemoteResults] = useState<{ medicines: any[]; tenants: [] }>({ medicines: [], tenants: [] });
@@ -371,8 +373,33 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     }))
   ];
 
-  // Filter static items by query
-  const filteredStatic = staticItems.filter(item => {
+  // Filter static items by role/permission first, then by search query
+  const permittedStatic = staticItems.filter(item => {
+    if (item.category === 'SUPER_ADMIN') {
+      return activeRole === 'Super Admin';
+    }
+    if (item.id === 'act-add-business') {
+      return activeRole === 'Owner' || activeRole === 'Super Admin';
+    }
+    if (item.id === 'act-transfer') {
+      return hasPermission('inventory');
+    }
+    const navTabMap: Record<string, string> = {
+      'nav-pos': 'pos',
+      'nav-wholesale-pos': 'wholesale_pos',
+      'nav-b2b-orders': 'b2b_orders',
+      'nav-medicines-master': 'medicines',
+      'nav-inventory': 'inventory',
+      'nav-purchases': 'purchases',
+      'nav-sales': 'sales',
+      'nav-compliance': 'compliance',
+      'nav-reports': 'reports'
+    };
+    const targetTab = navTabMap[item.id];
+    return targetTab ? hasPermission(getTabPermission(targetTab)) : true;
+  });
+
+  const filteredStatic = permittedStatic.filter(item => {
     if (!query) return true;
     const q = query.toLowerCase();
     return (

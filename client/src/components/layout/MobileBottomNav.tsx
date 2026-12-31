@@ -8,6 +8,7 @@ import {
   Stethoscope,
   FileSpreadsheet
 } from 'lucide-react';
+import { useAuth, getTabPermission } from '../../context/AuthContext';
 
 interface MobileBottomNavProps {
   currentTab: string;
@@ -59,10 +60,13 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     { id: '__menu__', label: 'More', icon: Menu, isAction: true }
   ];
 
-  let items = retailItems;
-  if (businessType === 'WHOLESALE_DISTRIBUTOR' || isDistributor) items = distributorItems;
-  else if (businessType === 'DOCTOR') items = doctorItems;
-  else if (businessType === 'SUPER_STOCKIST') items = stockistItems;
+  let baseItems = retailItems;
+  if (businessType === 'WHOLESALE_DISTRIBUTOR' || isDistributor) baseItems = distributorItems;
+  else if (businessType === 'DOCTOR') baseItems = doctorItems;
+  else if (businessType === 'SUPER_STOCKIST') baseItems = stockistItems;
+
+  const { hasPermission } = useAuth();
+  const items = baseItems.filter(item => item.isAction || hasPermission(getTabPermission(item.id)));
 
   return (
     <nav

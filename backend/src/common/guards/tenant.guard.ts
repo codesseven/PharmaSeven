@@ -5,6 +5,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { PrismaClient } from '@prisma/client';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { getJwtSecret } from '../config/security.config';
+import { normalizeTenantRole } from '../utils/role.utils';
 
 let fallbackPrisma: PrismaClient | null = null;
 
@@ -61,8 +62,30 @@ export class TenantGuard implements CanActivate {
       const token = authHeader.split(' ')[1];
       try {
         decodedToken = jwt.verify(token, getJwtSecret());
+        const tokenRole = String(decodedToken?.role || '');
+        const tokenUserId = decodedToken?.userId || decodedToken?.id;
+        if (
+          tokenUserId &&
+          tokenRole !== 'SUPER_ADMIN' &&
+          tokenRole !== 'SUB_ADMIN' &&
+          !decodedToken?.isImpersonatedByAdmin
+        ) {
+          const liveUser = await this.db.user.findUnique({
+            where: { id: String(tokenUserId) },
+            select: { isActive: true, roleName: true }
+          });
+          if (!liveUser || !liveUser.isActive) {
+            throw new UnauthorizedException('USER_SUSPENDED: Your user account is inactive or removed. Please contact your Store Owner.');
+          }
+          decodedToken.role = normalizeTenantRole(liveUser.roleName);
+        } else if (tokenRole && tokenRole !== 'SUPER_ADMIN' && tokenRole !== 'SUB_ADMIN') {
+          decodedToken.role = normalizeTenantRole(tokenRole);
+        }
         request.user = decodedToken;
-      } catch {
+      } catch (err: any) {
+        if (err instanceof UnauthorizedException) {
+          throw err;
+        }
         if (!isPublicFallback) {
           throw new UnauthorizedException('INVALID_TOKEN: Session expired or invalid signature');
         }

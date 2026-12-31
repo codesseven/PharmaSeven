@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException, BadRequestException, Inject } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Inject } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import * as bcrypt from 'bcryptjs';
+import { CANONICAL_TENANT_ROLES, isStrictOwnerOrSuperAdmin, normalizeTenantRole } from '../../common/utils/role.utils';
 
 @Injectable()
 export class BranchesService {
@@ -278,7 +279,7 @@ export class BranchesService {
       id: u.id,
       name: u.name,
       email: u.email,
-      role: u.roleName,
+      role: normalizeTenantRole(u.roleName),
       branchId: u.branchId || u.branch?.branchCode || 'BR-001',
       branchName: u.branch?.name || 'Main Branch',
       phone: u.phone || tenant.primaryPhone,
@@ -287,7 +288,11 @@ export class BranchesService {
     }));
   }
 
-  async createStaff(tenantCode: string, dto: any) {
+  async createStaff(
+    tenantCode: string,
+    dto: any,
+    actor?: { role?: string; email?: string; isImpersonatedByAdmin?: boolean }
+  ) {
     const tenant = await this.prisma.tenant.findFirst({
       where: this.tenantWhere(tenantCode),
       include: {
@@ -296,6 +301,15 @@ export class BranchesService {
       }
     });
     if (!tenant) throw new NotFoundException('Tenant not found');
+
+    const requestedRole = normalizeTenantRole(dto.role || 'Pharmacist');
+    if (!(CANONICAL_TENANT_ROLES as readonly string[]).includes(requestedRole)) {
+      throw new BadRequestException(`Invalid staff role '${dto.role}'.`);
+    }
+    const actorIsOwner = Boolean(actor?.isImpersonatedByAdmin) || isStrictOwnerOrSuperAdmin(actor?.role);
+    if (requestedRole === 'Owner' && !actorIsOwner) {
+      throw new ForbiddenException('Only Store Owner can create an Owner account.');
+    }
 
     const maxUsers = tenant.licenses[0]?.maxUsers || 3;
     const activeUserCount = await this.prisma.user.count({
@@ -330,7 +344,7 @@ export class BranchesService {
         name: dto.name.trim(),
         email: emailLower,
         passwordHash,
-        roleName: dto.role || 'Pharmacist',
+        roleName: requestedRole,
         phone: dto.phone || '',
         userCode: dto.regNo || null,
         isActive: true
@@ -340,11 +354,11 @@ export class BranchesService {
     await this.prisma.auditLog.create({
       data: {
         tenantId: tenant.id,
-        actorEmail: tenant.primaryEmail,
-        actorType: 'OWNER',
+        actorEmail: actor?.email || tenant.primaryEmail,
+        actorType: actorIsOwner ? 'OWNER' : 'MANAGER',
         action: 'STAFF_CREATED',
         module: 'ADMIN',
-        details: { staffName: user.name, email: user.email, role: user.roleName }
+        details: { staffName: user.name, email: user.email, role: requestedRole }
       }
     });
 
@@ -352,7 +366,7 @@ export class BranchesService {
       id: user.id,
       name: user.name,
       email: user.email,
-      role: user.roleName,
+      role: normalizeTenantRole(user.roleName),
       branchId: user.branchId || 'BR-001',
       phone: user.phone || '',
       active: user.isActive,
@@ -360,12 +374,25 @@ export class BranchesService {
     };
   }
 
-  async toggleStaffStatus(tenantCode: string, userId: string) {
+  async toggleStaffStatus(
+    tenantCode: string,
+    userId: string,
+    actor?: { role?: string; email?: string; userId?: string; isImpersonatedByAdmin?: boolean }
+  ) {
     const tenant = await this.prisma.tenant.findFirst({ where: this.tenantWhere(tenantCode) });
     if (!tenant) throw new NotFoundException('Tenant not found');
 
     const user = await this.prisma.user.findFirst({ where: { id: userId, tenantId: tenant.id } });
     if (!user) throw new NotFoundException('Staff member not found');
+
+    const actorIsOwner = Boolean(actor?.isImpersonatedByAdmin) || isStrictOwnerOrSuperAdmin(actor?.role);
+    const targetNormRole = normalizeTenantRole(user.roleName);
+    if (targetNormRole === 'Owner' && !actorIsOwner) {
+      throw new ForbiddenException('Only Store Owner can change status of an Owner account.');
+    }
+    if (user.isActive && (user.email === tenant.primaryEmail || (actor?.userId && actor.userId === user.id))) {
+      throw new BadRequestException('Cannot deactivate the primary Store Owner or your own active session.');
+    }
 
     const updated = await this.prisma.user.update({
       where: { id: user.id },
@@ -375,11 +402,11 @@ export class BranchesService {
     await this.prisma.auditLog.create({
       data: {
         tenantId: tenant.id,
-        actorEmail: tenant.primaryEmail,
-        actorType: 'OWNER',
+        actorEmail: actor?.email || tenant.primaryEmail,
+        actorType: actorIsOwner ? 'OWNER' : 'MANAGER',
         action: updated.isActive ? 'STAFF_ACTIVATED' : 'STAFF_DEACTIVATED',
         module: 'SECURITY',
-        details: { staffName: updated.name, email: updated.email }
+        details: { staffName: updated.name, email: updated.email, role: targetNormRole }
       }
     });
 
@@ -392,7 +419,7 @@ export class BranchesService {
 
     const user = await this.prisma.user.findFirst({ where: { id: userId, tenantId: tenant.id } });
     if (!user) throw new NotFoundException('Staff member not found');
-    if (user.roleName === 'Owner' || user.email === tenant.primaryEmail) {
+    if (normalizeTenantRole(user.roleName) === 'Owner' || user.email === tenant.primaryEmail) {
       throw new BadRequestException('Cannot delete the primary Store Owner account.');
     }
 
@@ -405,25 +432,51 @@ export class BranchesService {
         actorType: 'OWNER',
         action: 'STAFF_DELETED',
         module: 'ADMIN',
-        details: { staffName: user.name, email: user.email, role: user.roleName }
+        details: { staffName: user.name, email: user.email, role: normalizeTenantRole(user.roleName) }
       }
     });
 
     return { success: true, message: `Staff member '${user.name}' removed.` };
   }
 
-  async updateStaff(tenantCode: string, userId: string, dto: any) {
+  async updateStaff(
+    tenantCode: string,
+    userId: string,
+    dto: any,
+    actor?: { role?: string; email?: string; isImpersonatedByAdmin?: boolean }
+  ) {
     const tenant = await this.prisma.tenant.findFirst({ where: this.tenantWhere(tenantCode) });
     if (!tenant) throw new NotFoundException('Tenant not found');
 
     const user = await this.prisma.user.findFirst({ where: { id: userId, tenantId: tenant.id } });
     if (!user) throw new NotFoundException('Staff member not found');
 
+    const actorIsOwner = Boolean(actor?.isImpersonatedByAdmin) || isStrictOwnerOrSuperAdmin(actor?.role);
+    const currentNormRole = normalizeTenantRole(user.roleName);
+    if (currentNormRole === 'Owner' && !actorIsOwner) {
+      throw new ForbiddenException('Only Store Owner can modify an Owner account.');
+    }
+
+    let nextRole = currentNormRole;
+    if (dto.role !== undefined) {
+      const normalizedNext = normalizeTenantRole(dto.role);
+      if (!(CANONICAL_TENANT_ROLES as readonly string[]).includes(normalizedNext)) {
+        throw new BadRequestException(`Invalid staff role '${dto.role}'.`);
+      }
+      if (normalizedNext === 'Owner' && !actorIsOwner) {
+        throw new ForbiddenException('Only Store Owner can assign the Owner role.');
+      }
+      if (user.email === tenant.primaryEmail && normalizedNext !== 'Owner') {
+        throw new BadRequestException('Cannot downgrade the primary Store Owner role.');
+      }
+      nextRole = normalizedNext;
+    }
+
     const updated = await this.prisma.user.update({
       where: { id: user.id },
       data: {
         name: dto.name !== undefined ? String(dto.name).trim() : user.name,
-        roleName: dto.role !== undefined ? dto.role : user.roleName,
+        roleName: dto.role !== undefined ? nextRole : currentNormRole,
         phone: dto.phone !== undefined ? dto.phone : user.phone,
         userCode: dto.regNo !== undefined ? (dto.regNo || null) : user.userCode
       }
@@ -432,11 +485,11 @@ export class BranchesService {
     await this.prisma.auditLog.create({
       data: {
         tenantId: tenant.id,
-        actorEmail: tenant.primaryEmail,
-        actorType: 'OWNER',
+        actorEmail: actor?.email || tenant.primaryEmail,
+        actorType: actorIsOwner ? 'OWNER' : 'MANAGER',
         action: 'STAFF_UPDATED',
         module: 'ADMIN',
-        details: { staffName: updated.name, email: updated.email, role: updated.roleName }
+        details: { staffName: updated.name, email: updated.email, role: normalizeTenantRole(updated.roleName) }
       }
     });
 
@@ -445,19 +498,29 @@ export class BranchesService {
       id: updated.id,
       name: updated.name,
       email: updated.email,
-      role: updated.roleName,
+      role: normalizeTenantRole(updated.roleName),
       phone: updated.phone || '',
       regNo: updated.userCode || undefined,
       active: updated.isActive
     };
   }
 
-  async resetStaffPin(tenantCode: string, userId: string, newPin?: string) {
+  async resetStaffPin(
+    tenantCode: string,
+    userId: string,
+    newPin?: string,
+    actor?: { role?: string; email?: string; isImpersonatedByAdmin?: boolean }
+  ) {
     const tenant = await this.prisma.tenant.findFirst({ where: this.tenantWhere(tenantCode) });
     if (!tenant) throw new NotFoundException('Tenant not found');
 
     const user = await this.prisma.user.findFirst({ where: { id: userId, tenantId: tenant.id } });
     if (!user) throw new NotFoundException('Staff member not found');
+
+    const actorIsOwner = Boolean(actor?.isImpersonatedByAdmin) || isStrictOwnerOrSuperAdmin(actor?.role);
+    if (normalizeTenantRole(user.roleName) === 'Owner' && !actorIsOwner) {
+      throw new ForbiddenException('Only Store Owner can reset an Owner PIN or password.');
+    }
 
     const cleanPin = (newPin || '').trim();
     if (cleanPin.length < 4) {
@@ -473,11 +536,11 @@ export class BranchesService {
     await this.prisma.auditLog.create({
       data: {
         tenantId: tenant.id,
-        actorEmail: tenant.primaryEmail,
-        actorType: 'OWNER',
+        actorEmail: actor?.email || tenant.primaryEmail,
+        actorType: actorIsOwner ? 'OWNER' : 'MANAGER',
         action: 'STAFF_PIN_RESET',
         module: 'SECURITY',
-        details: { staffName: user.name, email: user.email }
+        details: { staffName: user.name, email: user.email, role: normalizeTenantRole(user.roleName) }
       }
     });
 
@@ -660,13 +723,29 @@ export class BranchesService {
     const tenant = await this.prisma.tenant.findFirst({ where: this.tenantWhere(tenantCode) });
     if (!tenant) throw new NotFoundException('Tenant not found');
 
+    let sanitizedOverrides: Record<string, string[]> | null = null;
+    if (dto.rbacOverrides && typeof dto.rbacOverrides === 'object' && !Array.isArray(dto.rbacOverrides)) {
+      sanitizedOverrides = {};
+      for (const [key, rawRoles] of Object.entries(dto.rbacOverrides)) {
+        if (!Array.isArray(rawRoles)) continue;
+        const normalizedSet = new Set<string>(['Owner']);
+        for (const roleItem of rawRoles) {
+          const norm = normalizeTenantRole(String(roleItem || ''));
+          if ((CANONICAL_TENANT_ROLES as readonly string[]).includes(norm)) {
+            normalizedSet.add(norm);
+          }
+        }
+        sanitizedOverrides[key] = Array.from(normalizedSet);
+      }
+    }
+
     const payload = {
       policy2FA: Boolean(dto.policy2FA),
       policyAutoLock: String(dto.policyAutoLock || '15'),
       policyMandatoryH1Doc: Boolean(dto.policyMandatoryH1Doc),
       policyBlindCashClosing: Boolean(dto.policyBlindCashClosing),
       policyManagerDiscountOverride: Boolean(dto.policyManagerDiscountOverride),
-      rbacOverrides: dto.rbacOverrides || null
+      rbacOverrides: sanitizedOverrides
     };
 
     const log = await this.prisma.auditLog.create({

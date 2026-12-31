@@ -15,6 +15,67 @@ import {
 import { ingestTrustedServerResponse, startTrustedClockBackgroundSync } from '../utils/trustedClock';
 import { getValidStoredToken } from '../utils/tokenHelpers';
 
+export const CANONICAL_TENANT_ROLES: Role[] = [
+  'Owner',
+  'Branch Manager',
+  'Pharmacist',
+  'Billing Staff',
+  'Accountant',
+  'Inventory Manager'
+];
+
+export function normalizeClientRole(rawRole?: string | null): Role {
+  const lower = String(rawRole || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ');
+
+  if (!lower) return 'Billing Staff';
+  if (lower === 'super admin' || lower === 'superadmin' || lower === 'root super admin') return 'Super Admin';
+  if (lower === 'owner' || lower === 'store owner' || lower === 'proprietor' || lower === 'admin') return 'Owner';
+  if (lower === 'branch manager' || lower === 'store manager' || lower === 'manager') return 'Branch Manager';
+  if (lower === 'pharmacist' || lower === 'registered pharmacist' || lower === 'chemist') return 'Pharmacist';
+  if (lower === 'billing staff' || lower === 'billing cashier' || lower === 'cashier' || lower === 'billing' || lower === 'staff' || lower === 'salesman') return 'Billing Staff';
+  if (lower === 'accountant' || lower === 'finance' || lower === 'accounts') return 'Accountant';
+  if (lower === 'inventory manager' || lower === 'inventory' || lower === 'stock manager' || lower === 'warehouse manager') return 'Inventory Manager';
+  return 'Billing Staff';
+}
+
+export const TAB_PERMISSION_MAP: Record<string, string> = {
+  dashboard: 'dashboard',
+  pos: 'pos',
+  wholesale_pos: 'pos',
+  b2b_orders: 'b2b_orders',
+  sales: 'sales',
+  purchase: 'purchases',
+  purchases: 'purchases',
+  inventory: 'inventory',
+  medicines: 'medicines',
+  batches: 'batches',
+  customers: 'customers',
+  retailers: 'retailers',
+  catalog: 'catalog',
+  suppliers: 'suppliers',
+  pharmacies: 'suppliers',
+  warehouses: 'warehouses',
+  accounts: 'accounts',
+  reports: 'reports',
+  compliance: 'compliance',
+  sync: 'sync',
+  admin: 'admin',
+  settings: 'settings',
+  subscription: 'subscription',
+  new_rx: 'dashboard',
+  patients: 'dashboard',
+  prescriptions: 'dashboard',
+  ai_assistant: 'dashboard'
+};
+
+export function getTabPermission(tab: string): string {
+  return TAB_PERMISSION_MAP[tab] || tab;
+}
+
 interface AuthContextType {
   user: User | null;
   activeRole: Role;
@@ -373,20 +434,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(() => {
     const saved = localStorage.getItem('auth_user') || sessionStorage.getItem('auth_user');
     if (saved) {
-      try { return JSON.parse(saved); } catch {}
+      try {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            ...parsed,
+            role: normalizeClientRole(parsed.role)
+          };
+        }
+      } catch {}
     }
     return null;
   });
 
   const [baseRole, setBaseRole] = useState<Role>(() => {
-    const savedBase = (localStorage.getItem('auth_base_role') || sessionStorage.getItem('auth_base_role')) as Role | null;
-    if (savedBase) return savedBase;
-    if (user?.role) return user.role;
+    const savedBase = localStorage.getItem('auth_base_role') || sessionStorage.getItem('auth_base_role');
+    if (savedBase) return normalizeClientRole(savedBase);
+    if (user?.role) return normalizeClientRole(user.role);
     return 'Owner';
   });
 
   const [activeRole, setActiveRole] = useState<Role>(() => {
-    if (user?.role) return user.role;
+    if (user?.role) return normalizeClientRole(user.role);
     return 'Owner';
   });
 
@@ -612,8 +681,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (data.tenant?.businessName) {
           storage.setItem('tenant_business_name', data.tenant.businessName);
         }
-        const resolvedRole = (data.user.role as Role) || 'Owner';
-        storage.setItem('auth_user', JSON.stringify(data.user));
+        const resolvedRole = normalizeClientRole(data.user.role);
+        const normalizedUserPayload = { ...data.user, role: resolvedRole };
+        storage.setItem('auth_user', JSON.stringify(normalizedUserPayload));
         storage.setItem('auth_base_role', resolvedRole);
 
         setTenantId(assignedTenantId);
@@ -698,9 +768,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (baseRole !== 'Owner' && baseRole !== 'Super Admin') {
       return;
     }
-    setActiveRole(role);
+    const nextRole = normalizeClientRole(role);
+    setActiveRole(nextRole);
     if (user) {
-      setUser({ ...user, role });
+      setUser({ ...user, role: nextRole });
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('pharmaseven:role-changed', { detail: { role: nextRole } }));
     }
   };
 
@@ -736,11 +810,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Enterprise Role-Based Access Control Matrix (Reads saved overrides + statutory defaults)
   const hasPermission = (module: string): boolean => {
-    if (activeRole === 'Super Admin' || activeRole === 'Owner') return true;
+    const effectiveRole = normalizeClientRole(activeRole);
+    if (effectiveRole === 'Super Admin' || effectiveRole === 'Owner') return true;
 
     const overrideMap: Record<string, string> = {
       pos: 'pos',
-      discount_override: 'pos',
+      discount_override: 'discount_override',
       compliance: 'compliance',
       purchases: 'purchases',
       medicines: 'medicines',
@@ -752,33 +827,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const overrideKey = overrideMap[module];
     if (rbacOverrides && overrideKey && Array.isArray(rbacOverrides[overrideKey])) {
-      return rbacOverrides[overrideKey].includes(activeRole);
+      return rbacOverrides[overrideKey].map(r => normalizeClientRole(r)).includes(effectiveRole);
     }
 
     switch (module) {
       case 'dashboard':
         return true;
       case 'pos':
-        return ['Branch Manager', 'Pharmacist', 'Billing Staff'].includes(activeRole);
+        return ['Branch Manager', 'Pharmacist', 'Billing Staff'].includes(effectiveRole);
+      case 'b2b_orders':
+        return ['Branch Manager', 'Pharmacist', 'Billing Staff'].includes(effectiveRole);
+      case 'retailers':
+        return ['Branch Manager', 'Billing Staff', 'Accountant'].includes(effectiveRole);
+      case 'catalog':
+        return ['Branch Manager', 'Pharmacist', 'Billing Staff', 'Inventory Manager'].includes(effectiveRole);
+      case 'warehouses':
+        return ['Branch Manager', 'Inventory Manager'].includes(effectiveRole);
+      case 'discount_override':
+        return ['Branch Manager'].includes(effectiveRole);
       case 'medicines':
-        return ['Branch Manager', 'Pharmacist', 'Inventory Manager'].includes(activeRole);
+        return ['Branch Manager', 'Pharmacist', 'Inventory Manager'].includes(effectiveRole);
       case 'batches':
       case 'inventory':
-        return ['Branch Manager', 'Pharmacist', 'Inventory Manager'].includes(activeRole);
+        return ['Branch Manager', 'Pharmacist', 'Inventory Manager'].includes(effectiveRole);
       case 'purchases':
-        return ['Branch Manager', 'Accountant', 'Inventory Manager'].includes(activeRole);
+        return ['Branch Manager', 'Accountant', 'Inventory Manager'].includes(effectiveRole);
       case 'sales':
-        return ['Branch Manager', 'Pharmacist', 'Billing Staff', 'Accountant'].includes(activeRole);
+        return ['Branch Manager', 'Pharmacist', 'Billing Staff', 'Accountant'].includes(effectiveRole);
       case 'customers':
-        return ['Branch Manager', 'Pharmacist', 'Billing Staff'].includes(activeRole);
+        return ['Branch Manager', 'Pharmacist', 'Billing Staff'].includes(effectiveRole);
       case 'suppliers':
-        return ['Branch Manager', 'Accountant', 'Inventory Manager'].includes(activeRole);
+        return ['Branch Manager', 'Accountant', 'Inventory Manager'].includes(effectiveRole);
       case 'accounts':
-        return ['Branch Manager', 'Accountant', 'Billing Staff'].includes(activeRole);
+        return ['Branch Manager', 'Accountant'].includes(effectiveRole);
       case 'reports':
-        return ['Branch Manager', 'Accountant', 'Pharmacist'].includes(activeRole);
+        return ['Branch Manager', 'Accountant', 'Pharmacist'].includes(effectiveRole);
       case 'compliance':
-        return ['Branch Manager', 'Pharmacist'].includes(activeRole);
+        return ['Branch Manager', 'Pharmacist'].includes(effectiveRole);
       case 'sync':
       case 'settings':
         return true;

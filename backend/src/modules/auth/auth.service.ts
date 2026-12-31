@@ -12,6 +12,7 @@ import {
   generateSecureRandomToken,
   isProductionRuntime
 } from '../../common/config/security.config';
+import { normalizeTenantRole } from '../../common/utils/role.utils';
 
 @Injectable()
 export class AuthService {
@@ -636,11 +637,12 @@ export class AuthService {
       boundDevice = await this.verifyAndBindDesktopDevice(user, deviceMeta);
     }
 
+    const canonicalRole = normalizeTenantRole(user.roleName);
     const token = jwt.sign(
       {
         userId: user.id,
         email: user.email,
-        role: user.roleName,
+        role: canonicalRole,
         tenantId: user.tenant.tenantCode,
         tenantDbId: user.tenant.id,
         businessType: user.tenant.businessType
@@ -663,7 +665,7 @@ export class AuthService {
         id: user.id,
         name: user.name,
         email: user.email,
-        role: user.roleName,
+        role: canonicalRole,
         phone: user.phone || '',
         regNo: user.userCode || undefined,
         tenantId: user.tenant.tenantCode,
