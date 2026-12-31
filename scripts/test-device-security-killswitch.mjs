@@ -601,6 +601,52 @@ async function run() {
       if (cancelBtn) cancelBtn.click();
     })()`);
 
+    // Verify upgraded /super-admin pages: Overview, License Vault, Finance Ledger, Master Formulary, Webhooks Modal
+    await cdp.eval(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Master Overview'));
+      if (btn) btn.click();
+      return Boolean(btn);
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Registered Stores') && document.body.textContent.includes('Verified SaaS Revenue') && document.body.textContent.includes('Retail Chemist')`);
+
+    await cdp.eval(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('License Vault'));
+      if (btn) btn.click();
+      return Boolean(btn);
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Cryptographic License Key Vault') && document.body.textContent.includes('Total Vault Keys') && document.body.textContent.includes('Expiring')`);
+
+    await cdp.eval(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Finance Ledger'));
+      if (btn) btn.click();
+      return Boolean(btn);
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Gross Verified Collections') && document.body.textContent.includes('18% GST Output Liability') && document.body.textContent.includes('Export CSV')`);
+
+    await cdp.eval(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Default Products (Formulary)'));
+      if (btn) btn.click();
+      return Boolean(btn);
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Default Products (Central Master Directory)') && document.body.textContent.includes('Paginated 50/Page') && (document.body.textContent.includes('master formulations') || document.body.textContent.includes('No master products match your search or filters.'))`);
+
+    await cdp.eval(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('API & Webhooks Bridge'));
+      if (btn) btn.click();
+      return Boolean(btn);
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('API & Webhook Integrations')`);
+    await cdp.eval(`(() => {
+      const btn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('+ Register New Webhook'));
+      if (btn) btn.click();
+      return Boolean(btn);
+    })()`);
+    await cdp.waitFor(`document.body.textContent.includes('Register Outbound Webhook Bridge') && document.body.textContent.includes('Save & Activate Webhook')`);
+    await cdp.eval(`(() => {
+      const cancelBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Cancel');
+      if (cancelBtn) cancelBtn.click();
+    })()`);
+
     // Toggle Disable -> immediate Sub-Admin session cutoff (401), then cleanup
     const toggleRes = await fetch(`${baseUrl}/api/super-admin/sub-admins/${createdOfficer.id}/toggle-status`, {
       method: 'POST',

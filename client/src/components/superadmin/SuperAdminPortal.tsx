@@ -79,6 +79,8 @@ import { getValidStoredToken } from '../../utils/tokenHelpers';
 import type { Tenant, License, SubscriptionPlan, RegisteredDevice, SaaSPayment, AuditLogEntry, MasterMedicine, PrescriptionCategory } from '../../types';
 import { SuperAdminGstReportsModule } from './SuperAdminGstReportsModule';
 import { CommandPalette } from '../common/CommandPalette';
+import { TablePaginationFooter } from '../common/TablePaginationFooter';
+import { PHARMACY_AND_GENERAL_CATEGORIES } from '../../utils/productCategories';
 import { SaaSInvoiceModal } from '../modals/SaaSInvoiceModal';
 import { AiBrainConfigCard } from './AiBrainConfigCard';
 import { SuperAdminAiManagement } from './SuperAdminAiManagement';
@@ -708,7 +710,33 @@ export const SuperAdminPortal: React.FC = () => {
   const [masterMedicines, setMasterMedicines] = useState<MasterMedicine[]>([]);
   const [masterSearch, setMasterSearch] = useState<string>('');
   const [masterCatFilter, setMasterCatFilter] = useState<string>('All');
+  const [masterTypeFilter, setMasterTypeFilter] = useState<string>('ALL');
+  const [masterPage, setMasterPage] = useState<number>(1);
   const [isCreateMasterModalOpen, setIsCreateMasterModalOpen] = useState<boolean>(false);
+
+  // Studio Search, Filter & Pagination States across Vault, Finance, Support, Audit & Webhooks
+  const [licenseSearchQuery, setLicenseSearchQuery] = useState<string>('');
+  const [licenseStatusFilter, setLicenseStatusFilter] = useState<string>('ALL');
+  const [licensePage, setLicensePage] = useState<number>(1);
+  const [paymentSearchQuery, setPaymentSearchQuery] = useState<string>('');
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState<string>('ALL');
+  const [paymentPage, setPaymentPage] = useState<number>(1);
+  const [ticketSearchQuery, setTicketSearchQuery] = useState<string>('');
+  const [ticketStatusFilter, setTicketStatusFilter] = useState<string>('ALL');
+  const [ticketReplyDrafts, setTicketReplyDrafts] = useState<Record<string, string>>({});
+  const [auditSearchQuery, setAuditSearchQuery] = useState<string>('');
+  const [auditModuleFilter, setAuditModuleFilter] = useState<string>('ALL');
+  const [auditPage, setAuditPage] = useState<number>(1);
+  const [isWebhookModalOpen, setIsWebhookModalOpen] = useState<boolean>(false);
+  const [newWebhookName, setNewWebhookName] = useState<string>('');
+  const [newWebhookUrl, setNewWebhookUrl] = useState<string>('');
+  const [newWebhookEvents, setNewWebhookEvents] = useState<string[]>([
+    'INVOICE_GENERATED',
+    'LICENSE_ISSUED',
+    'DEVICE_SECURITY_ALERT'
+  ]);
+  const [newWebhookRetryPolicy, setNewWebhookRetryPolicy] = useState<string>('Exponential backoff (3 retries)');
+  const [webhookSaving, setWebhookSaving] = useState<boolean>(false);
 
   // Enterprise Expansion Module States (20 Modules)
   const [complianceData, setComplianceData] = useState<any>(null);
@@ -834,6 +862,13 @@ export const SuperAdminPortal: React.FC = () => {
   const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState<boolean>(false);
   const [selectedPharmacyForDetail, setSelectedPharmacyForDetail] = useState<Tenant | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const [toastTone, setToastTone] = useState<'success' | 'error'>('success');
+
+  const notifyToast = (msg: string, tone: 'success' | 'error' = 'success', ms = 3800) => {
+    setToastTone(tone);
+    setCopyFeedback(msg);
+    setTimeout(() => setCopyFeedback(null), ms);
+  };
 
   // Form States: Sub-Admin Creation & Security Console
   const [subEmail, setSubEmail] = useState<string>('');
@@ -1122,39 +1157,45 @@ export const SuperAdminPortal: React.FC = () => {
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-        setCopyFeedback(
-          `Snapshot exported (${data.snapshot?.recordCount || 0} records • ${(Number(data.snapshot?.sizeBytes || 0) / 1024).toFixed(1)} KB).`
+        notifyToast(
+          `Snapshot exported (${data.snapshot?.recordCount || 0} records • ${(Number(data.snapshot?.sizeBytes || 0) / 1024).toFixed(1)} KB).`,
+          'success',
+          5000
         );
-        setTimeout(() => setCopyFeedback(null), 5000);
         await handleRefreshInfrastructure();
       } else {
-        alert(data?.message || 'Failed to export platform snapshot.');
+        notifyToast(data?.message || 'Failed to export platform snapshot.', 'error');
       }
     } catch (err: any) {
-      alert(err?.message || 'Error exporting database snapshot.');
+      notifyToast(err?.message || 'Error exporting database snapshot.', 'error');
     } finally {
       setInfraActionBusy(null);
     }
   };
 
-  const handleRunInfraCleanup = async () => {
-    if (!confirm('Purge stale (>30 days) diagnostic retry/sync flush logs? All billing, GST & piracy logs remain 100% intact.')) {
-      return;
-    }
-    setInfraActionBusy('cleanup');
-    try {
-      const res = await fetchWithAuth('/api/super-admin/infrastructure/cleanup', { method: 'POST' });
-      const data = await res.json();
-      if (res.ok) {
-        setCopyFeedback(data.message || 'Telemetry cleanup completed.');
-        setTimeout(() => setCopyFeedback(null), 4500);
-        await handleRefreshInfrastructure();
-      } else {
-        alert(data?.message || 'Cleanup failed.');
+  const handleRunInfraCleanup = () => {
+    setConfirmModal({
+      title: 'Purge Stale Telemetry Logs',
+      message:
+        'Purge stale (>30 days) diagnostic retry/sync flush logs? All billing, GST & anti-piracy logs remain 100% intact.',
+      tone: 'amber',
+      confirmLabel: 'Purge Telemetry',
+      onConfirm: async () => {
+        setInfraActionBusy('cleanup');
+        try {
+          const res = await fetchWithAuth('/api/super-admin/infrastructure/cleanup', { method: 'POST' });
+          const data = await res.json();
+          if (res.ok) {
+            notifyToast(data.message || 'Telemetry cleanup completed.', 'success', 4500);
+            await handleRefreshInfrastructure();
+          } else {
+            notifyToast(data?.message || 'Cleanup failed.', 'error');
+          }
+        } finally {
+          setInfraActionBusy(null);
+        }
       }
-    } finally {
-      setInfraActionBusy(null);
-    }
+    });
   };
 
   const handleSaveGovernancePolicy = async (patch: {
@@ -1172,10 +1213,9 @@ export const SuperAdminPortal: React.FC = () => {
       const data = await res.json();
       if (res.ok && data?.policy) {
         setInfrastructureMetrics((prev: any) => (prev ? { ...prev, governancePolicy: data.policy } : prev));
-        setCopyFeedback(data.message || 'Platform governance policy updated.');
-        setTimeout(() => setCopyFeedback(null), 4000);
+        notifyToast(data.message || 'Platform governance policy updated.');
       } else {
-        alert(data?.message || 'Failed to update governance policy.');
+        notifyToast(data?.message || 'Failed to update governance policy.', 'error');
       }
     } finally {
       setInfraActionBusy(null);
@@ -1200,15 +1240,14 @@ export const SuperAdminPortal: React.FC = () => {
       });
       const data = await res.json();
       if (data.success) {
-        setCopyFeedback(data.message || 'Trial application approved!');
-        setTimeout(() => setCopyFeedback(null), 4000);
+        notifyToast(data.message || 'Trial application approved!');
         setSelectedAppForApproval(null);
         await loadAllData();
       } else {
-        alert(data.message || 'Failed to approve application');
+        notifyToast(data.message || 'Failed to approve application', 'error');
       }
     } catch (err: any) {
-      alert(err.message || 'Error approving application');
+      notifyToast(err.message || 'Error approving application', 'error');
     } finally {
       setApprovalLoading(false);
     }
@@ -1228,14 +1267,13 @@ export const SuperAdminPortal: React.FC = () => {
       });
       const data = await res.json();
       if (data.success) {
-        setCopyFeedback(data.message || 'Application rejected');
-        setTimeout(() => setCopyFeedback(null), 3000);
+        notifyToast(data.message || 'Application rejected');
         setSelectedAppForReject(null);
         setRejectionReason('');
         await loadAllData();
       }
     } catch (err: any) {
-      alert(err.message || 'Error rejecting application');
+      notifyToast(err.message || 'Error rejecting application', 'error');
     } finally {
       setRejectLoading(false);
     }
@@ -1254,14 +1292,13 @@ export const SuperAdminPortal: React.FC = () => {
       });
       const data = await res.json();
       if (data.success) {
-        setCopyFeedback(data.message || 'Application put on hold');
-        setTimeout(() => setCopyFeedback(null), 3000);
+        notifyToast(data.message || 'Application put on hold');
         setSelectedAppForHold(null);
         setHoldNotes('');
         await loadAllData();
       }
     } catch (err: any) {
-      alert(err.message || 'Error putting application on hold');
+      notifyToast(err.message || 'Error putting application on hold', 'error');
     } finally {
       setHoldLoading(false);
     }
@@ -1276,14 +1313,13 @@ export const SuperAdminPortal: React.FC = () => {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
-        setCopyFeedback(data.message || 'Trial updated');
-        setTimeout(() => setCopyFeedback(null), 3500);
+        notifyToast(data.message || 'Trial updated');
         await loadAllData();
       } else {
-        alert(data.message || 'Failed to update client trial/subscription status.');
+        notifyToast(data.message || 'Failed to update client trial/subscription status.', 'error');
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to update trial');
+      notifyToast(err.message || 'Failed to update trial', 'error');
     }
   };
 
@@ -1322,10 +1358,10 @@ export const SuperAdminPortal: React.FC = () => {
         setRegSuccessData(data);
         await loadAllData();
       } else {
-        alert(data.message || 'Failed to register client');
+        notifyToast(data.message || 'Failed to register client', 'error');
       }
     } catch (err: any) {
-      alert(err.message || 'Network error registering client');
+      notifyToast(err.message || 'Network error registering client', 'error');
     } finally {
       setRegLoading(false);
     }
@@ -1346,14 +1382,13 @@ export const SuperAdminPortal: React.FC = () => {
       const data = await res.json();
       if (data.success) {
         setIsExtendModalOpen(false);
-        setCopyFeedback(`License extended by ${extendDays} days!`);
-        setTimeout(() => setCopyFeedback(null), 3000);
+        notifyToast(`License extended by ${extendDays} days!`);
         await loadAllData();
       } else {
-        alert(data.message || 'Failed to extend license');
+        notifyToast(data.message || 'Failed to extend license', 'error');
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to extend license');
+      notifyToast(err.message || 'Failed to extend license', 'error');
     } finally {
       setExtendLoading(false);
     }
@@ -1397,33 +1432,36 @@ export const SuperAdminPortal: React.FC = () => {
 
         const baseHref = window.location.href.split('#')[0];
         window.open(`${baseHref}${targetRoute}`, '_blank');
-        setCopyFeedback(`Support session launched for ${data.businessName}!`);
-        setTimeout(() => setCopyFeedback(null), 3500);
+        notifyToast(`Support session launched for ${data.businessName}!`);
       } else {
-        alert(data.message || 'Failed to start support session');
+        notifyToast(data.message || 'Failed to start support session', 'error');
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to start support session');
+      notifyToast(err.message || 'Failed to start support session', 'error');
     }
   };
 
   // Super Admin: Reissue License Key
-  const handleReissueKey = async (licId: string) => {
-    if (!confirm('Reissue a new cryptographic license key? The previous key will be superseded.')) return;
-    try {
-      const res = await fetchWithAuth(`/api/super-admin/licenses/${licId}/regenerate-key`, {
-        method: 'POST'
-      });
-      const data = await res.json();
-      if (data.success) {
-        setCopyFeedback(`New License Key Issued: ${data.licenseKey}`);
-        navigator.clipboard.writeText(data.licenseKey);
-        setTimeout(() => setCopyFeedback(null), 3500);
-        await loadAllData();
+  const handleReissueKey = (licId: string) => {
+    setConfirmModal({
+      title: 'Reissue Cryptographic License Key',
+      message: 'Reissue a new cryptographic license key? The previous key will be superseded immediately.',
+      tone: 'amber',
+      confirmLabel: 'Reissue Key',
+      onConfirm: async () => {
+        const res = await fetchWithAuth(`/api/super-admin/licenses/${licId}/regenerate-key`, {
+          method: 'POST'
+        });
+        const data = await res.json();
+        if (data.success) {
+          notifyToast(`New License Key Issued: ${data.licenseKey}`);
+          navigator.clipboard?.writeText(data.licenseKey).catch(() => {});
+          await loadAllData();
+        } else {
+          notifyToast(data.message || 'Failed to reissue key', 'error');
+        }
       }
-    } catch (err) {
-      console.error('Failed to reissue key:', err);
-    }
+    });
   };
 
   // Super Admin: Toggle Tenant Status (via In-App Confirmation Modal)
@@ -1445,11 +1483,10 @@ export const SuperAdminPortal: React.FC = () => {
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.success) {
-          setCopyFeedback(`Client account is now ${nextStatus}`);
-          setTimeout(() => setCopyFeedback(null), 3500);
+          notifyToast(`Client account is now ${nextStatus}`);
           await loadAllData();
         } else {
-          alert(data.message || 'Failed to update client status.');
+          notifyToast(data.message || 'Failed to update client status.', 'error');
         }
       }
     });
@@ -1856,7 +1893,7 @@ export const SuperAdminPortal: React.FC = () => {
     e.preventDefault();
     const validRows = bulkRows.filter(r => r.name && r.name.trim().length > 0);
     if (validRows.length === 0) {
-      alert('Please enter at least one product with a valid name.');
+      notifyToast('Please enter at least one product with a valid name.', 'error');
       return;
     }
     setBulkLoading(true);
@@ -1873,15 +1910,14 @@ export const SuperAdminPortal: React.FC = () => {
       const data = await res.json();
       if (data.success) {
         setIsBulkMasterModalOpen(false);
-        setCopyFeedback(data.message || `Successfully added ${validRows.length} master medicines!`);
-        setTimeout(() => setCopyFeedback(null), 4000);
+        notifyToast(data.message || `Successfully added ${validRows.length} master medicines!`);
         await loadAllData();
       } else {
-        alert(data.message || 'Failed to add bulk products.');
+        notifyToast(data.message || 'Failed to add bulk products.', 'error');
       }
     } catch (err) {
       console.error('Failed to add bulk master medicines:', err);
-      alert('Error adding bulk medicines.');
+      notifyToast('Error adding bulk medicines.', 'error');
     } finally {
       setBulkLoading(false);
     }
@@ -1901,15 +1937,14 @@ export const SuperAdminPortal: React.FC = () => {
       const data = await res.json();
       if (data.success) {
         setIsSyncMasterModalOpen(false);
-        setCopyFeedback(data.message || 'Master Catalog successfully synced to all client store inventories!');
-        setTimeout(() => setCopyFeedback(null), 4000);
+        notifyToast(data.message || 'Master Catalog successfully synced to all client store inventories!');
         await loadAllData();
       } else {
-        alert(data.message || 'Sync failed.');
+        notifyToast(data.message || 'Sync failed.', 'error');
       }
     } catch (err) {
       console.error('Sync failed:', err);
-      alert('Failed to sync master catalog.');
+      notifyToast('Failed to sync master catalog.', 'error');
     } finally {
       setSyncLoading(false);
     }
@@ -1924,8 +1959,7 @@ export const SuperAdminPortal: React.FC = () => {
         body: JSON.stringify({ status, verifiedBy: 'Super Admin Compliance Desk' })
       });
       if (res.ok) {
-        setCopyFeedback(`Distributor verification status updated to ${status}`);
-        setTimeout(() => setCopyFeedback(null), 3000);
+        notifyToast(`Distributor verification status updated to ${status}`);
         await loadAllData();
       }
     } catch (err) {
@@ -1934,21 +1968,25 @@ export const SuperAdminPortal: React.FC = () => {
   };
 
   // Master Medicine Delete
-  const handleDeleteMasterMedicine = async (id: string) => {
-    if (!confirm('Remove this medicine formulation from the central global catalog?')) return;
-    try {
-      const res = await fetchWithAuth(`/api/super-admin/master-medicines/${id}`, {
-        method: 'DELETE'
-      });
-      const data = await res.json();
-      if (data.success) {
-        setCopyFeedback('Medicine removed from Master Catalog');
-        setTimeout(() => setCopyFeedback(null), 3000);
-        await loadAllData();
+  const handleDeleteMasterMedicine = (id: string) => {
+    setConfirmModal({
+      title: 'Delete Master Formulation',
+      message: 'Remove this formulation from the central global formulary directory?',
+      tone: 'danger',
+      confirmLabel: 'Remove Product',
+      onConfirm: async () => {
+        const res = await fetchWithAuth(`/api/super-admin/master-medicines/${id}`, {
+          method: 'DELETE'
+        });
+        const data = await res.json();
+        if (data.success) {
+          notifyToast('Medicine removed from Master Catalog');
+          await loadAllData();
+        } else {
+          notifyToast(data.message || 'Failed to delete formulation', 'error');
+        }
       }
-    } catch (err) {
-      console.error('Failed to delete master medicine:', err);
-    }
+    });
   };
 
   const generateStrongSubPassword = () => {
@@ -2023,22 +2061,6 @@ export const SuperAdminPortal: React.FC = () => {
       await loadAllData();
     } catch (err: any) {
       setSubResetPwdModal({ ...subResetPwdModal, saving: false, error: err?.message || 'Password reset failed' });
-    }
-  };
-
-  // Revoke Sub Admin
-  const handleRevokeSubAdmin = async (id: string) => {
-    if (!confirm('Are you sure you want to permanently revoke this Sub-Admin account?')) return;
-    try {
-      const res = await fetchWithAuth(`/api/super-admin/sub-admins/${id}`, {
-        method: 'DELETE'
-      });
-      const data = await res.json();
-      if (data.success) {
-        await loadAllData();
-      }
-    } catch (err) {
-      console.error('Failed to revoke sub-admin:', err);
     }
   };
 
@@ -2229,7 +2251,7 @@ export const SuperAdminPortal: React.FC = () => {
     if (!resetPassModal?.client) return;
     const pwd = resetPassModal.newPassword.trim();
     if (pwd.length < 6) {
-      alert('Temporary password must be at least 6 characters.');
+      notifyToast('Temporary password must be at least 6 characters.', 'error');
       return;
     }
     setResetPassModal((prev) => (prev ? { ...prev, saving: true } : null));
@@ -2243,42 +2265,46 @@ export const SuperAdminPortal: React.FC = () => {
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
         setResetPassModal(null);
-        setCopyFeedback(`Password updated for ${data.email || resetPassModal.client.primaryEmail || resetPassModal.client.businessName}`);
-        setTimeout(() => setCopyFeedback(null), 4500);
+        notifyToast(`Password updated for ${data.email || resetPassModal.client.primaryEmail || resetPassModal.client.businessName}`, 'success', 4500);
         await loadAllData();
       } else {
-        alert(data.message || 'Failed to reset client password.');
+        notifyToast(data.message || 'Failed to reset client password.', 'error');
         setResetPassModal((prev) => (prev ? { ...prev, saving: false } : null));
       }
     } catch (err: any) {
-      alert(err?.message || 'Network error resetting password.');
+      notifyToast(err?.message || 'Network error resetting password.', 'error');
       setResetPassModal((prev) => (prev ? { ...prev, saving: false } : null));
     }
   };
 
   // Deactivate Device
-  const handleDeactivateDevice = async (deviceId: string) => {
-    if (!confirm('Are you sure you want to revoke this terminal authorization? The terminal will be disconnected immediately.')) return;
-    try {
-      const res = await fetchWithAuth(`/api/super-admin/devices/${deviceId}/deactivate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason: 'Revoked by Super Admin to prevent unauthorized terminal sharing.' })
-      });
-      if (res.ok) await loadAllData();
-    } catch (err) {
-      console.error('Failed to revoke device:', err);
-    }
+  const handleDeactivateDevice = (deviceId: string) => {
+    setConfirmModal({
+      title: 'Revoke Terminal Authorization',
+      message: 'Revoke this hardware terminal immediately? It will be disconnected on next heartbeat.',
+      tone: 'danger',
+      confirmLabel: 'Revoke Terminal',
+      onConfirm: async () => {
+        const res = await fetchWithAuth(`/api/super-admin/devices/${deviceId}/deactivate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reason: 'Revoked by Super Admin to prevent unauthorized terminal sharing.' })
+        });
+        if (res.ok) {
+          notifyToast('Terminal authorization revoked.');
+          await loadAllData();
+        } else {
+          notifyToast('Failed to revoke terminal.', 'error');
+        }
+      }
+    });
   };
 
   // Remote EXE Command (Approve / Lock / Kill EXE / Unlock / Replace Old PC)
-  const handleDeviceCommand = async (
+  const executeDeviceCommand = async (
     deviceId: string,
-    command: 'APPROVE' | 'REPLACE_AND_APPROVE' | 'LOCK_SCREEN' | 'KILL_EXE' | 'UNLOCK' | 'REVOKE',
-    label?: string
+    command: 'APPROVE' | 'REPLACE_AND_APPROVE' | 'LOCK_SCREEN' | 'KILL_EXE' | 'UNLOCK' | 'REVOKE'
   ) => {
-    if (command === 'KILL_EXE' && !confirm(`Immediately shut down running .EXE on "${label || 'this PC'}" remotely?`)) return;
-    if (command === 'REVOKE' && !confirm(`Permanently revoke "${label || 'this PC'}" authorization?`)) return;
     setDeviceActionBusyId(deviceId);
     try {
       const res = await fetchWithAuth(`/api/super-admin/devices/${deviceId}/command`, {
@@ -2288,17 +2314,38 @@ export const SuperAdminPortal: React.FC = () => {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setCopyFeedback(data.message || `Command ${command} applied.`);
-        setTimeout(() => setCopyFeedback(null), 5000);
+        notifyToast(data.message || `Command ${command} applied.`, 'success', 4500);
         await loadAllData();
       } else {
-        alert(data.message || 'Device command failed.');
+        notifyToast(data.message || 'Device command failed.', 'error');
       }
     } catch (err) {
       console.error('Failed to execute device command:', err);
+      notifyToast('Network error sending terminal command.', 'error');
     } finally {
       setDeviceActionBusyId(null);
     }
+  };
+
+  const handleDeviceCommand = async (
+    deviceId: string,
+    command: 'APPROVE' | 'REPLACE_AND_APPROVE' | 'LOCK_SCREEN' | 'KILL_EXE' | 'UNLOCK' | 'REVOKE',
+    label?: string
+  ) => {
+    if (command === 'KILL_EXE' || command === 'REVOKE') {
+      setConfirmModal({
+        title: command === 'KILL_EXE' ? 'Remote Kill Client .EXE' : 'Permanently Revoke Terminal',
+        message:
+          command === 'KILL_EXE'
+            ? `Immediately shut down running Windows .EXE on "${label || 'this PC'}" remotely?`
+            : `Permanently revoke "${label || 'this PC'}" authorization?`,
+        tone: 'danger',
+        confirmLabel: command === 'KILL_EXE' ? 'Kill .EXE Now' : 'Revoke PC',
+        onConfirm: () => executeDeviceCommand(deviceId, command)
+      });
+      return;
+    }
+    await executeDeviceCommand(deviceId, command);
   };
 
   // Client-Level Remote EXE Control (Stop / Lock / Unlock All PCs of a Client via In-App Confirmation Modal)
@@ -2339,11 +2386,10 @@ export const SuperAdminPortal: React.FC = () => {
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
-          setCopyFeedback(data.message || `${action} enforced.`);
-          setTimeout(() => setCopyFeedback(null), 5000);
+          notifyToast(data.message || `${action} enforced.`, 'success', 4500);
           await loadAllData();
         } else {
-          alert(data.message || 'Remote .EXE control failed.');
+          notifyToast(data.message || 'Remote .EXE control failed.', 'error');
         }
       }
     });
@@ -2501,15 +2547,64 @@ export const SuperAdminPortal: React.FC = () => {
     }
   };
 
-  // Resolve Ticket
-  const handleResolveTicket = async (ticketId: string) => {
+  // Resolve Ticket (with optional custom admin reply)
+  const handleResolveTicket = async (ticketId: string, customReply?: string) => {
     try {
       const res = await fetchWithAuth(`/api/super-admin/support-tickets/${ticketId}/resolve`, {
-        method: 'POST'
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          replyText: (customReply || '').trim() || 'Issue verified and resolved by CODESSEVEN Root Authority.'
+        })
       });
-      if (res.ok) await loadAllData();
+      if (res.ok) {
+        notifyToast('Support ticket reply posted & marked RESOLVED.');
+        setTicketReplyDrafts((prev) => {
+          const next = { ...prev };
+          delete next[ticketId];
+          return next;
+        });
+        await loadAllData();
+      } else {
+        notifyToast('Failed to resolve support ticket.', 'error');
+      }
     } catch (err) {
       console.error('Failed to resolve ticket:', err);
+      notifyToast('Network error updating support ticket.', 'error');
+    }
+  };
+
+  // Register New Outbound Webhook
+  const handleRegisterWebhook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newWebhookName.trim() || !newWebhookUrl.trim()) {
+      notifyToast('Connector name and HTTPS endpoint URL are required.', 'error');
+      return;
+    }
+    setWebhookSaving(true);
+    try {
+      const res = await fetchWithAuth('/api/super-admin/integrations/webhooks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: newWebhookName.trim(),
+          targetUrl: newWebhookUrl.trim(),
+          events: newWebhookEvents.length ? newWebhookEvents : ['INVOICE_GENERATED'],
+          status: 'ACTIVE',
+          retryPolicy: newWebhookRetryPolicy
+        })
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.message || 'Failed to register webhook');
+      setIsWebhookModalOpen(false);
+      setNewWebhookName('');
+      setNewWebhookUrl('');
+      notifyToast(`Webhook bridge "${newWebhookName.trim()}" registered cleanly.`);
+      await loadAllData();
+    } catch (err: any) {
+      notifyToast(err?.message || 'Failed to register webhook', 'error');
+    } finally {
+      setWebhookSaving(false);
     }
   };
 
@@ -2750,7 +2845,7 @@ export const SuperAdminPortal: React.FC = () => {
       setTimeout(() => setCopyFeedback(null), 3000);
       await loadAllData();
     } catch (err: any) {
-      alert(err?.message || 'Failed to save changes');
+      notifyToast(err?.message || 'Failed to save changes', 'error');
     } finally {
       setAdvEditSaving(false);
     }
@@ -2773,11 +2868,10 @@ export const SuperAdminPortal: React.FC = () => {
       if (!res.ok) throw new Error(json?.message || 'Delete failed');
 
       setAdvDeleteState(null);
-      setCopyFeedback(json.message || 'Record deleted permanently!');
-      setTimeout(() => setCopyFeedback(null), 3000);
+      notifyToast(json.message || 'Record deleted permanently!');
       await loadAllData();
     } catch (err: any) {
-      alert(err?.message || 'Failed to delete record');
+      notifyToast(err?.message || 'Failed to delete record', 'error');
     } finally {
       setAdvDeleteLoading(false);
     }
@@ -3830,8 +3924,8 @@ export const SuperAdminPortal: React.FC = () => {
         }`}
       >
         {/* Top Control Header */}
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-5 flex items-center justify-between gap-3 sticky top-0 z-30 shadow-xs">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="h-16 bg-white border-b border-slate-200 px-3 sm:px-5 flex items-center justify-between gap-2 sticky top-0 z-30 shadow-xs">
+          <div className="flex items-center gap-2 flex-1 min-w-0">
             {/* Mobile Hamburger Button */}
             <button
               onClick={() => setMobileNavOpen(true)}
@@ -3844,7 +3938,7 @@ export const SuperAdminPortal: React.FC = () => {
             {/* Global Search Bar (Universal Command Palette Trigger) */}
             <div
               onClick={() => setIsCommandPaletteOpen(true)}
-              className="relative hidden sm:block cursor-pointer group min-w-0"
+              className="relative hidden sm:flex items-center flex-1 max-w-xs lg:max-w-[260px] xl:max-w-xs min-w-[160px] cursor-pointer group"
               title="Click or press Ctrl + K to launch Command Palette"
             >
               <Search className="w-4 h-4 text-slate-400 group-hover:text-teal-600 absolute left-3 top-1/2 -translate-y-1/2 transition-colors pointer-events-none" />
@@ -3852,18 +3946,18 @@ export const SuperAdminPortal: React.FC = () => {
                 type="text"
                 readOnly
                 placeholder="Search tenants, licenses, actions..."
-                className="w-44 md:w-56 xl:w-72 pl-9 pr-12 py-2 bg-slate-50 group-hover:bg-slate-100/80 border border-slate-200 group-hover:border-teal-400 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-hidden transition-all shadow-2xs cursor-pointer"
+                className="w-full pl-9 pr-12 py-2 bg-slate-50 group-hover:bg-slate-100/80 border border-slate-200 group-hover:border-teal-400 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-hidden transition-all shadow-2xs cursor-pointer truncate"
               />
-              <kbd className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[9px] font-mono font-bold text-slate-400 group-hover:text-teal-700 bg-white group-hover:bg-teal-50 rounded border border-slate-200 group-hover:border-teal-300 absolute right-2.5 top-1/2 -translate-y-1/2 transition-colors shadow-2xs">
+              <kbd className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[9px] font-mono font-bold text-slate-400 group-hover:text-teal-700 bg-white group-hover:bg-teal-50 rounded border border-slate-200 group-hover:border-teal-300 absolute right-2.5 top-1/2 -translate-y-1/2 transition-colors shadow-2xs pointer-events-none">
                 <span>⌘</span><span>K</span>
               </kbd>
             </div>
           </div>
 
           {/* Right Header Status Controls & CTAs */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {/* Live Ticking Date & Time Badge */}
-            <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200/80 rounded-xl text-[11px] font-semibold shadow-2xs whitespace-nowrap shrink-0">
+            <div className="hidden 2xl:flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200/80 rounded-xl text-[11px] font-semibold shadow-2xs whitespace-nowrap shrink-0">
               <Clock className="w-3.5 h-3.5 text-emerald-600 animate-pulse shrink-0" />
               <span>{formattedDate}</span>
               <span className="text-emerald-400">•</span>
@@ -3885,7 +3979,7 @@ export const SuperAdminPortal: React.FC = () => {
                 setRegSuccessData(null);
                 setIsRegisterClientModalOpen(true);
               }}
-              className="flex items-center gap-1.5 px-3 py-2 bg-[#FF8A00] hover:bg-[#e67c00] text-white rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 bg-[#FF8A00] hover:bg-[#e67c00] text-white rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer whitespace-nowrap shrink-0"
             >
               <UserPlus className="w-3.5 h-3.5 shrink-0" />
               <span>Register Client</span>
@@ -3894,7 +3988,7 @@ export const SuperAdminPortal: React.FC = () => {
             {/* Quick Action: Issue License */}
             <button
               onClick={() => setIsGenerateModalOpen(true)}
-              className="hidden sm:flex items-center gap-1.5 px-3 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+              className="hidden md:flex items-center gap-1.5 px-2.5 sm:px-3 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer whitespace-nowrap shrink-0"
             >
               <KeyRound className="w-3.5 h-3.5 shrink-0" />
               <span>Issue License</span>
@@ -3903,7 +3997,7 @@ export const SuperAdminPortal: React.FC = () => {
             {/* Quick Action: Record Payment */}
             <button
               onClick={() => setIsOfflinePayModalOpen(true)}
-              className="hidden lg:flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer whitespace-nowrap shrink-0"
+              className="hidden xl:flex items-center gap-1.5 px-2.5 sm:px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-xs cursor-pointer whitespace-nowrap shrink-0"
             >
               <CreditCard className="w-3.5 h-3.5 shrink-0" />
               <span>Record Payment</span>
@@ -3924,11 +4018,11 @@ export const SuperAdminPortal: React.FC = () => {
               onClick={() => {
                 window.location.hash = '#/';
               }}
-              className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0"
               title="Return to Pharmacy ERP"
             >
               <Store className="w-3.5 h-3.5 text-[#008F91] shrink-0" />
-              <span className="hidden sm:inline">Pharmacy ERP</span>
+              <span className="hidden xl:inline">Pharmacy ERP</span>
             </button>
 
             {/* Root Admin Pill & Sign Out */}
@@ -3947,11 +4041,24 @@ export const SuperAdminPortal: React.FC = () => {
           </div>
         </header>
 
-        {/* Global Copied Feedback Toast */}
+        {/* Global Toast Feedback */}
         {copyFeedback && (
-          <div className="fixed top-20 right-6 z-50 px-4 py-2 bg-emerald-600 text-white text-xs font-bold rounded-2xl shadow-xl flex items-center gap-2 animate-bounce left-3 sm:left-auto max-w-[calc(100vw-1.5rem)] sm:max-w-md">
-            <CheckCircle2 className="w-4 h-4" />
-            <span>{copyFeedback}</span>
+          <div
+            className={`fixed top-20 right-6 z-50 px-4 py-2.5 text-white text-xs font-bold rounded-2xl shadow-xl flex items-center gap-2 left-3 sm:left-auto max-w-[calc(100vw-1.5rem)] sm:max-w-md border ${
+              toastTone === 'error'
+                ? 'bg-rose-600 border-rose-400'
+                : 'bg-emerald-600 border-emerald-400'
+            }`}
+          >
+            {toastTone === 'error' ? <AlertCircle className="w-4 h-4 shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
+            <span className="flex-1">{copyFeedback}</span>
+            <button
+              type="button"
+              onClick={() => setCopyFeedback(null)}
+              className="text-white/80 hover:text-white cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         )}
 
@@ -3988,7 +4095,10 @@ export const SuperAdminPortal: React.FC = () => {
                     Registered Devices: <strong>{devices.length || infrastructureMetrics?.database?.tableMetrics?.devices || stats?.kpis?.registeredDevices || 0}</strong>
                   </span>
                   <span className="px-2 py-0.5 bg-[#002D32]/60 rounded-md border border-teal-500/30">
-                    Formulary Drugs: <strong>{masterMedicines.length || infrastructureMetrics?.database?.tableMetrics?.medicines || 0}</strong>
+                    Formulary Drugs: <strong>{(masterMedicines.length || infrastructureMetrics?.database?.tableMetrics?.medicines || 0).toLocaleString('en-IN')}</strong>
+                  </span>
+                  <span className="px-2 py-0.5 bg-[#002D32]/60 rounded-md border border-teal-500/30">
+                    Live Time: <strong>{formattedTime}</strong>
                   </span>
                 </div>
               </div>
@@ -4020,176 +4130,280 @@ export const SuperAdminPortal: React.FC = () => {
             </div>
           </div>
         {/* ==================================================================== */}
-        {/* TAB 1: MASTER OVERVIEW & REVENUE ANALYTICS */}
+        {/* TAB 1: MASTER OVERVIEW & REVENUE ANALYTICS                           */}
         {/* ==================================================================== */}
-        {activeTab === 'overview' && (
-          <div className="space-y-6">
-            {/* Top Authority KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Registered Pharmacies</p>
-                  <p className="text-2xl font-black text-[#003F46] mt-1">{stats?.kpis?.totalPharmacies || pharmacies.length}</p>
-                  <p className="text-[11px] text-emerald-600 font-medium mt-1 flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3" />
-                    <span>{stats?.kpis?.activePharmacies || 1} Active • {stats?.kpis?.trialPharmacies || 1} Trial</span>
-                  </p>
-                </div>
-                <div className="w-12 h-12 rounded-xl bg-teal-50 flex items-center justify-center text-[#008F91]">
-                  <Building2 className="w-6 h-6" />
-                </div>
-              </div>
+        {activeTab === 'overview' && (() => {
+          const totalTenantsCount = allTenants.length || Number(stats?.kpis?.totalPharmacies || 0);
+          const activeTenantsCount = allTenants.filter((t: any) => t.status === 'ACTIVE').length;
+          const trialTenantsCount = allTenants.filter((t: any) => t.status === 'TRIAL').length;
+          const activeLicCount = licenses.filter((l) => l.status === 'ACTIVE').length;
+          const expiredOrSuspendedLicCount = licenses.filter((l) => l.status !== 'ACTIVE').length;
+          const verifiedRevenueInr = payments
+            .filter((p) => p.paymentStatus === 'SUCCESS' || p.paymentStatus === 'VERIFIED_OFFLINE')
+            .reduce((s, p) => s + Number(p.amount || 0), 0);
+          const pendingPaymentsCount = payments.filter((p) => p.paymentStatus === 'PENDING').length;
+          const authorizedDevicesCount = devices.filter((d) => d.status === 'AUTHORIZED').length;
+          const openTicketsCount = supportTickets.filter((t) => t.status === 'OPEN').length;
 
-              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Active Licenses</p>
-                  <p className="text-2xl font-black text-[#003F46] mt-1">{stats?.kpis?.activeLicenses || licenses.filter(l => l.status === 'ACTIVE').length}</p>
-                  <p className="text-[11px] text-amber-600 font-medium mt-1">
-                    <span>{stats?.kpis?.expiredLicenses || 1} Expired</span>
-                  </p>
-                </div>
-                <div className="w-12 h-12 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-600">
-                  <KeyRound className="w-6 h-6" />
-                </div>
-              </div>
+          const sectorPulseCards = [
+            { tab: 'pharmacies' as const, label: 'Retail Chemists', type: 'RETAIL_PHARMACY', cls: 'bg-teal-50 border-teal-200 text-teal-900' },
+            { tab: 'distributors' as const, label: 'Wholesale B2B', type: 'WHOLESALE_DISTRIBUTOR', cls: 'bg-indigo-50 border-indigo-200 text-indigo-900' },
+            { tab: 'hospitals' as const, label: 'Hospital Pharmacies', type: 'HOSPITAL_PHARMACY', cls: 'bg-rose-50 border-rose-200 text-rose-900' },
+            { tab: 'stockists' as const, label: 'Super Stockists', type: 'SUPER_STOCKIST', cls: 'bg-amber-50 border-amber-200 text-amber-900' },
+            { tab: 'manufacturing' as const, label: 'Manufacturing Units', type: 'MANUFACTURING', cls: 'bg-violet-50 border-violet-200 text-violet-900' },
+            { tab: 'allClients' as const, label: 'Surgical / Combined', type: 'SURGICAL_STORE', cls: 'bg-cyan-50 border-cyan-200 text-cyan-900' }
+          ];
 
-              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">SaaS Collections (ARR)</p>
-                  <p className="text-2xl font-black text-emerald-700 mt-1">
-                    ₹{((stats?.kpis?.totalRevenue || 25998)).toLocaleString('en-IN')}
-                  </p>
-                  <p className="text-[11px] text-slate-500 font-medium mt-1">
-                    Verified Gateway &amp; Direct NEFT
-                  </p>
-                </div>
-                <div className="w-12 h-12 rounded-xl bg-amber-50 flex items-center justify-center text-amber-600">
-                  <DollarSign className="w-6 h-6" />
-                </div>
-              </div>
-
-              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Active Terminals</p>
-                  <p className="text-2xl font-black text-[#003F46] mt-1">{stats?.kpis?.activeDevices || devices.filter(d => d.status === 'AUTHORIZED').length}</p>
-                  <p className="text-[11px] text-slate-500 font-medium mt-1">
-                    Anti-Device Sharing Enforced
-                  </p>
-                </div>
-                <div className="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center text-blue-600">
-                  <Laptop className="w-6 h-6" />
-                </div>
-              </div>
-            </div>
-
-            {/* Quick Actions Panel & License Expiry Radar */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Quick Generation Card */}
-              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-[#008F91]" />
-                    <h3 className="font-bold text-sm text-slate-900">Platform Command Center</h3>
+          return (
+            <div className="space-y-6">
+              {/* Top Authority KPI Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div
+                  onClick={() => setActiveTab('allClients')}
+                  className="bg-white p-5 rounded-2xl border border-slate-200 hover:border-[#008F91] shadow-xs flex items-center justify-between cursor-pointer transition-all"
+                >
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Registered Stores</p>
+                    <p className="text-2xl font-black text-[#003F46] mt-1">{totalTenantsCount}</p>
+                    <p className="text-[11px] text-emerald-600 font-medium mt-1 flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" />
+                      <span>{activeTenantsCount} Active • {trialTenantsCount} Trial</span>
+                    </p>
+                  </div>
+                  <div className="w-12 h-12 rounded-xl bg-teal-50 flex items-center justify-center text-[#008F91]">
+                    <Building2 className="w-6 h-6" />
                   </div>
                 </div>
 
-                <div className="space-y-2.5">
-                  <button
-                    onClick={() => setIsGenerateModalOpen(true)}
-                    className="w-full py-2.5 px-4 bg-[#008F91] hover:bg-[#007A7C] text-white font-bold rounded-xl text-xs flex items-center justify-between transition-all"
-                  >
-                    <span className="flex items-center gap-2">
-                      <KeyRound className="w-4 h-4" />
-                      <span>Issue New Cryptographic License</span>
-                    </span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
+                <div
+                  onClick={() => setActiveTab('licenses')}
+                  className="bg-white p-5 rounded-2xl border border-slate-200 hover:border-[#008F91] shadow-xs flex items-center justify-between cursor-pointer transition-all"
+                >
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Active Licenses</p>
+                    <p className="text-2xl font-black text-[#003F46] mt-1">{activeLicCount}</p>
+                    <p className="text-[11px] text-amber-600 font-medium mt-1">
+                      <span>{expiredOrSuspendedLicCount} Expired / Suspended</span>
+                    </p>
+                  </div>
+                  <div className="w-12 h-12 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-600">
+                    <KeyRound className="w-6 h-6" />
+                  </div>
+                </div>
 
-                  <button
-                    onClick={() => setIsOfflinePayModalOpen(true)}
-                    className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center justify-between transition-all"
-                  >
-                    <span className="flex items-center gap-2">
-                      <CreditCard className="w-4 h-4" />
-                      <span>Record &amp; Approve Offline Payment</span>
-                    </span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
+                <div
+                  onClick={() => setActiveTab('payments')}
+                  className="bg-white p-5 rounded-2xl border border-slate-200 hover:border-[#008F91] shadow-xs flex items-center justify-between cursor-pointer transition-all"
+                >
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Verified SaaS Revenue</p>
+                    <p className="text-2xl font-black text-emerald-700 mt-1">
+                      ₹{verifiedRevenueInr.toLocaleString('en-IN')}
+                    </p>
+                    <p className="text-[11px] text-slate-500 font-medium mt-1">
+                      {pendingPaymentsCount > 0 ? `${pendingPaymentsCount} Pending Approval` : 'All Settlements Reconciled'}
+                    </p>
+                  </div>
+                  <div className="w-12 h-12 rounded-xl bg-amber-50 flex items-center justify-center text-amber-600">
+                    <DollarSign className="w-6 h-6" />
+                  </div>
+                </div>
 
-                  <button
-                    onClick={() => openCreatePlanModal()}
-                    className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl text-xs flex items-center justify-between transition-all"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Layers className="w-4 h-4" />
-                      <span>Configure Custom Subscription Plan</span>
-                    </span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    onClick={() => setIsBroadcastModalOpen(true)}
-                    className="w-full py-2.5 px-4 bg-amber-500 hover:bg-amber-600 text-slate-900 font-bold rounded-xl text-xs flex items-center justify-between transition-all"
-                  >
-                    <span className="flex items-center gap-2">
-                      <Radio className="w-4 h-4" />
-                      <span>Dispatch Broadcast Alert</span>
-                    </span>
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
+                <div
+                  onClick={() => setActiveTab('devices')}
+                  className="bg-white p-5 rounded-2xl border border-slate-200 hover:border-[#008F91] shadow-xs flex items-center justify-between cursor-pointer transition-all"
+                >
+                  <div>
+                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Authorized Terminals</p>
+                    <p className="text-2xl font-black text-[#003F46] mt-1">{authorizedDevicesCount}</p>
+                    <p className="text-[11px] font-medium mt-1 text-slate-500">
+                      {pendingApprovalDevices.length > 0 ? (
+                        <span className="text-rose-600 font-bold">{pendingApprovalDevices.length} Piracy Alerts Pending</span>
+                      ) : (
+                        'Anti-Sharing Guard Clean'
+                      )}
+                    </p>
+                  </div>
+                  <div className="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center text-blue-600">
+                    <Laptop className="w-6 h-6" />
+                  </div>
                 </div>
               </div>
 
-              {/* License Health & Expiry Radar */}
-              <div className="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                  <div className="flex items-center gap-2">
-                    <Activity className="w-5 h-5 text-[#008F91]" />
-                    <h3 className="font-bold text-sm text-slate-900">License Expiry &amp; Renewal Forecast</h3>
-                  </div>
-                  <span className="text-[11px] font-semibold text-slate-500">Real-Time Forecast</span>
+              {/* Actionable Alert Chips when Attention Needed */}
+              {(pendingApprovalDevices.length > 0 || pendingPaymentsCount > 0 || openTicketsCount > 0) && (
+                <div className="flex flex-wrap items-center gap-2.5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
+                  <span className="font-extrabold text-slate-700 uppercase text-[10px] tracking-wider">Needs Attention:</span>
+                  {pendingApprovalDevices.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('devices')}
+                      className="px-3 py-1 rounded-full bg-rose-100 text-rose-800 border border-rose-200 font-bold cursor-pointer hover:bg-rose-200"
+                    >
+                      🔒 {pendingApprovalDevices.length} Pending PC Approval(s)
+                    </button>
+                  )}
+                  {pendingPaymentsCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('payments')}
+                      className="px-3 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 font-bold cursor-pointer hover:bg-amber-200"
+                    >
+                      💳 {pendingPaymentsCount} Pending Offline Payment(s)
+                    </button>
+                  )}
+                  {openTicketsCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('support')}
+                      className="px-3 py-1 rounded-full bg-teal-100 text-teal-800 border border-teal-200 font-bold cursor-pointer hover:bg-teal-200"
+                    >
+                      🎫 {openTicketsCount} Open Support Ticket(s)
+                    </button>
+                  )}
                 </div>
+              )}
 
-                <div className="divide-y divide-slate-100">
-                  {licenses.slice(0, 4).map(lic => {
-                    const daysLeft = Math.ceil((new Date(lic.expiryDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
-                    return (
-                      <div key={lic.id} className="py-2.5 flex items-center justify-between text-xs">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-slate-900">{lic.tenantName || 'Unassigned License'}</span>
-                            <span className="font-mono text-[10px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-600">
-                              {lic.licenseKey}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-slate-500 mt-0.5">
-                            Plan: {lic.planName} • Max Devices: {lic.maxDevices} • Max Branches: {lic.maxBranches}
-                          </p>
-                        </div>
-                        <div className="text-right">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              daysLeft > 30
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : daysLeft > 0
-                                ? 'bg-amber-50 text-amber-700'
-                                : 'bg-rose-50 text-rose-700'
-                            }`}
-                          >
-                            {daysLeft > 0 ? `${daysLeft} Days Left` : 'Expired'}
-                          </span>
-                          <p className="text-[10px] text-slate-400 mt-0.5">
-                            {new Date(lic.expiryDate).toLocaleDateString()}
-                          </p>
-                        </div>
+              {/* Multi-Sector Quick Switcher */}
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+                {sectorPulseCards.map((sec) => {
+                  const cnt = allTenants.filter((t: any) => t.businessType === sec.type).length;
+                  return (
+                    <button
+                      key={sec.label}
+                      type="button"
+                      onClick={() => setActiveTab(sec.tab)}
+                      className={`p-3.5 rounded-2xl border text-left transition-all hover:shadow-sm cursor-pointer ${sec.cls}`}
+                    >
+                      <div className="text-[10px] font-bold uppercase tracking-wider opacity-75">{sec.label}</div>
+                      <div className="text-xl font-black mt-1">{cnt}</div>
+                      <div className="text-[10px] font-semibold mt-0.5 flex items-center gap-1 opacity-80">
+                        <span>Open Directory</span>
+                        <ChevronRight className="w-3 h-3" />
                       </div>
-                    );
-                  })}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Quick Actions Panel & License Expiry Radar */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-5 h-5 text-[#008F91]" />
+                      <h3 className="font-bold text-sm text-slate-900">Platform Command Center</h3>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <button
+                      onClick={() => setIsGenerateModalOpen(true)}
+                      className="w-full py-2.5 px-4 bg-[#008F91] hover:bg-[#007A7C] text-white font-bold rounded-xl text-xs flex items-center justify-between transition-all cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <KeyRound className="w-4 h-4" />
+                        <span>Issue New Cryptographic License</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      onClick={() => setIsOfflinePayModalOpen(true)}
+                      className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center justify-between transition-all cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <CreditCard className="w-4 h-4" />
+                        <span>Record &amp; Approve Offline Payment</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      onClick={() => openCreatePlanModal()}
+                      className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl text-xs flex items-center justify-between transition-all cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Layers className="w-4 h-4" />
+                        <span>Configure Custom Subscription Plan</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      onClick={() => setIsBroadcastModalOpen(true)}
+                      className="w-full py-2.5 px-4 bg-amber-500 hover:bg-amber-600 text-slate-900 font-bold rounded-xl text-xs flex items-center justify-between transition-all cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Radio className="w-4 h-4" />
+                        <span>Dispatch Broadcast Alert</span>
+                      </span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* License Health & Expiry Radar */}
+                <div className="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                    <div className="flex items-center gap-2">
+                      <Activity className="w-5 h-5 text-[#008F91]" />
+                      <h3 className="font-bold text-sm text-slate-900">License Expiry &amp; 1-Click Renewal Radar</h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('licenses')}
+                      className="text-[11px] font-bold text-[#008F91] hover:underline cursor-pointer"
+                    >
+                      View All {licenses.length} Keys →
+                    </button>
+                  </div>
+
+                  <div className="divide-y divide-slate-100">
+                    {licenses.slice(0, 5).map((lic) => {
+                      const daysLeft = Math.ceil((new Date(lic.expiryDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+                      return (
+                        <div key={lic.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-slate-900">{lic.tenantName || 'Unassigned License'}</span>
+                              <span className="font-mono text-[10px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-600">
+                                {lic.licenseKey}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              Plan: {lic.planName} • Max Devices: {lic.maxDevices} • Max Branches: {lic.maxBranches}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                daysLeft > 30
+                                  ? 'bg-emerald-50 text-emerald-700'
+                                  : daysLeft > 0
+                                  ? 'bg-amber-50 text-amber-700'
+                                  : 'bg-rose-50 text-rose-700'
+                              }`}
+                            >
+                              {daysLeft > 0 ? `${daysLeft}d Left` : 'Expired'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleExtendLicense(lic.id, 30)}
+                              className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded-lg font-bold text-[10px] cursor-pointer"
+                            >
+                              +30d
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* ==================================================================== */}
         {/* TAB 1B: SOFTWARE USAGE TELEMETRY & CLIENT LEADERBOARD                 */}
@@ -4708,131 +4922,271 @@ export const SuperAdminPortal: React.FC = () => {
         {/* ==================================================================== */}
         {/* TAB 3: CRYPTOGRAPHIC LICENSE VAULT */}
         {/* ==================================================================== */}
-        {activeTab === 'licenses' && (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Cryptographic License Key Vault</h3>
-                <p className="text-xs text-slate-500">
-                  Generate, assign, extend and manage cryptographically signed license keys (format: PH7-XXXX-XXXX-XXXX-XXXX).
-                </p>
+        {activeTab === 'licenses' && (() => {
+          const nowMs = Date.now();
+          const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+          const activeLicCount = licenses.filter(l => l.status === 'ACTIVE').length;
+          const expiringSoonLicCount = licenses.filter(l => {
+            if (l.status !== 'ACTIVE' || !l.expiryDate) return false;
+            const diff = new Date(l.expiryDate).getTime() - nowMs;
+            return diff >= 0 && diff <= thirtyDaysMs;
+          }).length;
+          const suspendedOrExpiredCount = licenses.filter(l => l.status !== 'ACTIVE').length;
+
+          const filteredLicenses = licenses.filter(lic => {
+            if (licenseStatusFilter === 'ACTIVE' && lic.status !== 'ACTIVE') return false;
+            if (licenseStatusFilter === 'EXPIRING_SOON') {
+              const diff = new Date(lic.expiryDate).getTime() - nowMs;
+              if (lic.status !== 'ACTIVE' || diff < 0 || diff > thirtyDaysMs) return false;
+            }
+            if (licenseStatusFilter === 'INACTIVE' && lic.status === 'ACTIVE') return false;
+            const q = licenseSearchQuery.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              (lic.licenseKey || '').toLowerCase().includes(q) ||
+              (lic.licenseId || '').toLowerCase().includes(q) ||
+              (lic.tenantName || '').toLowerCase().includes(q) ||
+              (lic.tenantEmail || '').toLowerCase().includes(q) ||
+              (lic.planName || lic.planCode || '').toLowerCase().includes(q)
+            );
+          });
+
+          const LICENSE_PAGE_SIZE = 15;
+          const totalLicPages = Math.max(1, Math.ceil(filteredLicenses.length / LICENSE_PAGE_SIZE));
+          const safeLicPage = Math.min(licensePage, totalLicPages);
+          const visibleLicenses = filteredLicenses.slice(
+            (safeLicPage - 1) * LICENSE_PAGE_SIZE,
+            safeLicPage * LICENSE_PAGE_SIZE
+          );
+
+          return (
+            <div className="space-y-5">
+              {/* KPI Strip */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+                  <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
+                    <span>Total Vault Keys</span>
+                    <KeyRound className="w-4 h-4 text-[#008F91]" />
+                  </div>
+                  <div className="text-2xl font-black text-slate-900 mt-1">{licenses.length}</div>
+                  <p className="text-[11px] text-slate-400 mt-0.5">RSA-SHA256 Signed</p>
+                </div>
+                <div className="bg-white rounded-2xl border border-emerald-200/80 p-4 shadow-xs">
+                  <div className="flex items-center justify-between text-xs text-emerald-700 font-semibold">
+                    <span>Active Terminals</span>
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  </div>
+                  <div className="text-2xl font-black text-emerald-700 mt-1">{activeLicCount}</div>
+                  <p className="text-[11px] text-emerald-600/80 mt-0.5">Valid Cloud + Offline Seat</p>
+                </div>
+                <div className="bg-white rounded-2xl border border-amber-200/80 p-4 shadow-xs">
+                  <div className="flex items-center justify-between text-xs text-amber-700 font-semibold">
+                    <span>Expiring ≤ 30 Days</span>
+                    <Clock className="w-4 h-4 text-amber-600" />
+                  </div>
+                  <div className="text-2xl font-black text-amber-700 mt-1">{expiringSoonLicCount}</div>
+                  <p className="text-[11px] text-amber-600/80 mt-0.5">Renewal outreach needed</p>
+                </div>
+                <div className="bg-white rounded-2xl border border-rose-200/80 p-4 shadow-xs">
+                  <div className="flex items-center justify-between text-xs text-rose-700 font-semibold">
+                    <span>Suspended / Expired</span>
+                    <AlertTriangle className="w-4 h-4 text-rose-600" />
+                  </div>
+                  <div className="text-2xl font-black text-rose-700 mt-1">{suspendedOrExpiredCount}</div>
+                  <p className="text-[11px] text-rose-600/80 mt-0.5">Locked or archived keys</p>
+                </div>
               </div>
 
-              <button
-                onClick={() => setIsGenerateModalOpen(true)}
-                className="px-4 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white rounded-xl font-bold text-xs flex items-center gap-2 shadow-xs transition-all"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Issue New License</span>
-              </button>
-            </div>
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                <div className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900">Cryptographic License Key Vault</h3>
+                    <p className="text-xs text-slate-500">
+                      Generate, assign, rotate, extend and manage cryptographically signed license keys (PH7-XXXX-XXXX-XXXX-XXXX).
+                    </p>
+                  </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                    <th className="py-3 px-4 font-bold">License ID &amp; Key</th>
-                    <th className="py-3 px-4 font-bold">Assigned Pharmacy</th>
-                    <th className="py-3 px-4 font-bold">Plan &amp; Quotas</th>
-                    <th className="py-3 px-4 font-bold">Expiry &amp; Grace</th>
-                    <th className="py-3 px-4 font-bold">Status</th>
-                    <th className="py-3 px-4 font-bold text-right">Super Admin Authority Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {licenses.map(lic => (
-                    <tr key={lic.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded border border-slate-300">
-                            {lic.licenseKey}
-                          </span>
-                          <button
-                            onClick={() => copyToClipboard(lic.licenseKey, 'License Key')}
-                            className="p-1 hover:bg-slate-200 rounded text-slate-500"
-                            title="Copy Key"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                        <p className="text-[10px] font-mono text-slate-400 mt-1">{lic.licenseId}</p>
-                      </td>
-                      <td className="py-3 px-4">
-                        <p className="font-bold text-slate-800">{lic.tenantName || 'Unassigned'}</p>
-                        <p className="text-[11px] text-slate-500">{lic.tenantEmail || ''}</p>
-                      </td>
-                      <td className="py-3 px-4">
-                        <p className="font-bold text-[#008F91]">{lic.planName || lic.planCode}</p>
-                        <p className="text-[11px] text-slate-500">
-                          Max Devices: {lic.maxDevices} • Max Branches: {lic.maxBranches}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4">
-                        <p className="font-semibold text-slate-800">
-                          {new Date(lic.expiryDate).toLocaleDateString()}
-                        </p>
-                        <p className="text-[10px] text-slate-500">
-                          Grace until {new Date(lic.graceEndDate).toLocaleDateString()}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                            lic.status === 'ACTIVE'
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : lic.status === 'EXPIRED'
-                              ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                              : 'bg-rose-50 text-rose-700 border border-rose-200'
-                          }`}
-                        >
-                          {lic.status}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                          <button
-                            onClick={() => handleExtendLicense(lic.id, 30)}
-                            className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded font-semibold text-[11px] cursor-pointer"
-                            title="Add 30 Days"
-                          >
-                            +30 Days
-                          </button>
-                          <button
-                            onClick={() => handleExtendLicense(lic.id, 365)}
-                            className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded font-semibold text-[11px] cursor-pointer"
-                            title="Add 1 Year"
-                          >
-                            +1 Year
-                          </button>
-                          {lic.status === 'ACTIVE' ? (
-                            <button
-                              onClick={() => handleChangeLicenseStatus(lic.id, 'SUSPENDED')}
-                              className="px-2 py-1 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded font-semibold text-[11px] cursor-pointer"
-                            >
-                              Suspend
-                            </button>
-                          ) : (
-                            <button
-                              onClick={() => handleChangeLicenseStatus(lic.id, 'ACTIVE')}
-                              className="px-2 py-1 text-emerald-600 hover:bg-emerald-50 border border-emerald-200 rounded font-semibold text-[11px] cursor-pointer"
-                            >
-                              Activate
-                            </button>
-                          )}
-                          <AdvRowActions
-                            compact
-                            onEdit={() => openAdvEdit('license', lic)}
-                            onDelete={() => openAdvDelete('license', lic.id, `${lic.licenseKey} (${lic.tenantName || 'Unassigned'})`)}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                  <button
+                    onClick={() => setIsGenerateModalOpen(true)}
+                    className="px-4 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white rounded-xl font-bold text-xs flex items-center gap-2 shadow-xs transition-all cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Issue New License</span>
+                  </button>
+                </div>
+
+                {/* Search & Status Pills */}
+                <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="relative flex-1 max-w-md">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={licenseSearchQuery}
+                      onChange={e => { setLicenseSearchQuery(e.target.value); setLicensePage(1); }}
+                      placeholder="Search by PH7 key, shop name, email or plan..."
+                      className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:border-[#008F91] focus:outline-hidden"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { id: 'ALL', label: `All (${licenses.length})` },
+                      { id: 'ACTIVE', label: `Active (${activeLicCount})` },
+                      { id: 'EXPIRING_SOON', label: `Expiring Soon (${expiringSoonLicCount})` },
+                      { id: 'INACTIVE', label: `Suspended / Expired (${suspendedOrExpiredCount})` }
+                    ].map(pill => (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() => { setLicenseStatusFilter(pill.id); setLicensePage(1); }}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
+                          licenseStatusFilter === pill.id
+                            ? 'bg-[#003F46] text-white shadow-xs'
+                            : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                        <th className="py-3 px-4 font-bold">License ID &amp; Key</th>
+                        <th className="py-3 px-4 font-bold">Assigned Pharmacy</th>
+                        <th className="py-3 px-4 font-bold">Plan &amp; Quotas</th>
+                        <th className="py-3 px-4 font-bold">Expiry &amp; Grace</th>
+                        <th className="py-3 px-4 font-bold">Status</th>
+                        <th className="py-3 px-4 font-bold text-right">Super Admin Authority Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {visibleLicenses.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-10 text-center text-slate-400 text-xs">
+                            No license keys match your current filter.
+                          </td>
+                        </tr>
+                      ) : visibleLicenses.map(lic => {
+                        const daysLeft = lic.expiryDate
+                          ? Math.ceil((new Date(lic.expiryDate).getTime() - nowMs) / (24 * 60 * 60 * 1000))
+                          : 0;
+                        return (
+                          <tr key={lic.id} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="py-3 px-4">
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded border border-slate-300">
+                                  {lic.licenseKey}
+                                </span>
+                                <button
+                                  onClick={() => copyToClipboard(lic.licenseKey, 'License Key')}
+                                  className="p-1 hover:bg-slate-200 rounded text-slate-500 cursor-pointer"
+                                  title="Copy Key"
+                                >
+                                  <Copy className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                              <p className="text-[10px] font-mono text-slate-400 mt-1">{lic.licenseId}</p>
+                            </td>
+                            <td className="py-3 px-4">
+                              <p className="font-bold text-slate-800">{lic.tenantName || 'Unassigned'}</p>
+                              <p className="text-[11px] text-slate-500">{lic.tenantEmail || ''}</p>
+                            </td>
+                            <td className="py-3 px-4">
+                              <p className="font-bold text-[#008F91]">{lic.planName || lic.planCode}</p>
+                              <p className="text-[11px] text-slate-500">
+                                Max Devices: {lic.maxDevices} • Max Branches: {lic.maxBranches}
+                              </p>
+                            </td>
+                            <td className="py-3 px-4">
+                              <p className="font-semibold text-slate-800">
+                                {new Date(lic.expiryDate).toLocaleDateString()}
+                                <span className={`ml-1.5 text-[10px] font-bold ${daysLeft <= 15 ? 'text-rose-600' : daysLeft <= 30 ? 'text-amber-600' : 'text-emerald-600'}`}>
+                                  ({daysLeft > 0 ? `${daysLeft}d left` : 'Expired'})
+                                </span>
+                              </p>
+                              <p className="text-[10px] text-slate-500">
+                                Grace until {new Date(lic.graceEndDate).toLocaleDateString()}
+                              </p>
+                            </td>
+                            <td className="py-3 px-4">
+                              <span
+                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                                  lic.status === 'ACTIVE'
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : lic.status === 'EXPIRED'
+                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                    : 'bg-rose-50 text-rose-700 border border-rose-200'
+                                }`}
+                              >
+                                {lic.status}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                                <button
+                                  onClick={() => handleExtendLicense(lic.id, 30)}
+                                  className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded font-semibold text-[11px] cursor-pointer"
+                                  title="Add 30 Days"
+                                >
+                                  +30 Days
+                                </button>
+                                <button
+                                  onClick={() => handleExtendLicense(lic.id, 365)}
+                                  className="px-2 py-1 bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 rounded font-semibold text-[11px] cursor-pointer"
+                                  title="Add 1 Year"
+                                >
+                                  +1 Year
+                                </button>
+                                <button
+                                  onClick={() => handleReissueKey(lic.id)}
+                                  className="px-2 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded font-semibold text-[11px] cursor-pointer"
+                                  title="Rotate Cryptographic License Key"
+                                >
+                                  Reissue
+                                </button>
+                                {lic.status === 'ACTIVE' ? (
+                                  <button
+                                    onClick={() => handleChangeLicenseStatus(lic.id, 'SUSPENDED')}
+                                    className="px-2 py-1 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded font-semibold text-[11px] cursor-pointer"
+                                  >
+                                    Suspend
+                                  </button>
+                                ) : (
+                                  <button
+                                    onClick={() => handleChangeLicenseStatus(lic.id, 'ACTIVE')}
+                                    className="px-2 py-1 text-emerald-600 hover:bg-emerald-50 border border-emerald-200 rounded font-semibold text-[11px] cursor-pointer"
+                                  >
+                                    Activate
+                                  </button>
+                                )}
+                                <AdvRowActions
+                                  compact
+                                  onEdit={() => openAdvEdit('license', lic)}
+                                  onDelete={() => openAdvDelete('license', lic.id, `${lic.licenseKey} (${lic.tenantName || 'Unassigned'})`)}
+                                />
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <TablePaginationFooter
+                  currentPage={safeLicPage}
+                  totalItems={filteredLicenses.length}
+                  pageSize={LICENSE_PAGE_SIZE}
+                  onPageChange={setLicensePage}
+                  itemLabel="license keys"
+                />
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
 
         {/* ==================================================================== */}
@@ -5745,103 +6099,257 @@ export const SuperAdminPortal: React.FC = () => {
         {/* ==================================================================== */}
         {/* TAB 6: FINANCE LEDGER & OFFLINE APPROVALS */}
         {/* ==================================================================== */}
-        {activeTab === 'payments' && (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Subscription Financial Ledger</h3>
-                <p className="text-xs text-slate-500">
-                  Track gateway collections and manually approve offline payments with complete audit accountability.
-                </p>
+        {activeTab === 'payments' && (() => {
+          const verifiedPayments = payments.filter(p => p.paymentStatus === 'SUCCESS' || p.paymentStatus === 'VERIFIED_OFFLINE');
+          const pendingPayments = payments.filter(p => p.paymentStatus === 'PENDING');
+          const grossRevenue = verifiedPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+          const baseTaxableValue = Math.round((grossRevenue / 1.18) * 100) / 100;
+          const gstOutputTotal = Math.max(0, Math.round((grossRevenue - baseTaxableValue) * 100) / 100);
+          const pendingVolume = pendingPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+
+          const filteredPayments = payments.filter(pay => {
+            if (paymentStatusFilter === 'VERIFIED' && pay.paymentStatus !== 'SUCCESS' && pay.paymentStatus !== 'VERIFIED_OFFLINE') return false;
+            if (paymentStatusFilter === 'PENDING' && pay.paymentStatus !== 'PENDING') return false;
+            const q = paymentSearchQuery.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              (pay.paymentReference || '').toLowerCase().includes(q) ||
+              (pay.tenantName || '').toLowerCase().includes(q) ||
+              (pay.planName || '').toLowerCase().includes(q) ||
+              (pay.bankReferenceNumber || '').toLowerCase().includes(q) ||
+              (pay.paymentMode || '').toLowerCase().includes(q)
+            );
+          });
+
+          const PAY_PAGE_SIZE = 15;
+          const totalPayPages = Math.max(1, Math.ceil(filteredPayments.length / PAY_PAGE_SIZE));
+          const safePayPage = Math.min(paymentPage, totalPayPages);
+          const visiblePayments = filteredPayments.slice(
+            (safePayPage - 1) * PAY_PAGE_SIZE,
+            safePayPage * PAY_PAGE_SIZE
+          );
+
+          const handleExportPaymentsCsv = () => {
+            const headers = ['Reference', 'Date', 'Pharmacy Store', 'Plan', 'Mode', 'Bank Ref', 'Amount INR', 'Status'];
+            const rows = filteredPayments.map(p => [
+              `"${(p.paymentReference || '').replace(/"/g, '""')}"`,
+              `"${new Date(p.createdAt).toISOString()}"`,
+              `"${(p.tenantName || 'Pharmacy Customer').replace(/"/g, '""')}"`,
+              `"${(p.planName || 'Enterprise').replace(/"/g, '""')}"`,
+              `"${(p.paymentMode || '').replace(/"/g, '""')}"`,
+              `"${(p.bankReferenceNumber || 'N/A').replace(/"/g, '""')}"`,
+              Number(p.amount || 0).toFixed(2),
+              `"${p.paymentStatus || ''}"`
+            ].join(','));
+            const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `pharmaseven-finance-ledger-${new Date().toISOString().slice(0, 10)}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            notifyToast(`Exported ${filteredPayments.length} ledger transactions to CSV.`);
+          };
+
+          return (
+            <div className="space-y-5">
+              {/* 4 Revenue & GST KPIs */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="bg-white rounded-2xl border border-emerald-200/80 p-4 shadow-xs">
+                  <div className="flex items-center justify-between text-xs text-emerald-700 font-semibold">
+                    <span>Gross Verified Collections</span>
+                    <DollarSign className="w-4 h-4 text-emerald-600" />
+                  </div>
+                  <div className="text-2xl font-black text-emerald-700 mt-1">₹{grossRevenue.toLocaleString('en-IN')}</div>
+                  <p className="text-[11px] text-emerald-600/80 mt-0.5">{verifiedPayments.length} Verified Invoices</p>
+                </div>
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+                  <div className="flex items-center justify-between text-xs text-slate-600 font-semibold">
+                    <span>Taxable Value (Excl. GST)</span>
+                    <CreditCard className="w-4 h-4 text-[#008F91]" />
+                  </div>
+                  <div className="text-2xl font-black text-slate-900 mt-1">₹{baseTaxableValue.toLocaleString('en-IN')}</div>
+                  <p className="text-[11px] text-slate-400 mt-0.5">SAC 998314 Net SaaS Revenue</p>
+                </div>
+                <div className="bg-white rounded-2xl border border-teal-200/80 p-4 shadow-xs">
+                  <div className="flex items-center justify-between text-xs text-teal-800 font-semibold">
+                    <span>18% GST Output Liability</span>
+                    <Landmark className="w-4 h-4 text-[#008F91]" />
+                  </div>
+                  <div className="text-2xl font-black text-[#003F46] mt-1">₹{gstOutputTotal.toLocaleString('en-IN')}</div>
+                  <p className="text-[11px] text-teal-700/80 mt-0.5">CGST 9% + SGST 9% / IGST 18%</p>
+                </div>
+                <div className="bg-white rounded-2xl border border-amber-200/80 p-4 shadow-xs">
+                  <div className="flex items-center justify-between text-xs text-amber-700 font-semibold">
+                    <span>Pending Offline Approvals</span>
+                    <Clock className="w-4 h-4 text-amber-600" />
+                  </div>
+                  <div className="text-2xl font-black text-amber-700 mt-1">₹{pendingVolume.toLocaleString('en-IN')}</div>
+                  <p className="text-[11px] text-amber-600/80 mt-0.5">{pendingPayments.length} Awaiting Verification</p>
+                </div>
               </div>
 
-              <button
-                onClick={() => setIsOfflinePayModalOpen(true)}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs flex items-center gap-2 shadow-xs transition-all"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Record &amp; Approve Offline Payment</span>
-              </button>
-            </div>
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900">Subscription Financial Ledger</h3>
+                    <p className="text-xs text-slate-500">
+                      Track gateway collections, 18% SAC 998314 GST output, and approve offline NEFT/RTGS/UPI transfers.
+                    </p>
+                  </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                    <th className="py-3 px-4 font-bold">Reference &amp; Date</th>
-                    <th className="py-3 px-4 font-bold">Pharmacy Store</th>
-                    <th className="py-3 px-4 font-bold">Plan</th>
-                    <th className="py-3 px-4 font-bold">Mode &amp; Bank Ref</th>
-                    <th className="py-3 px-4 font-bold">Amount</th>
-                    <th className="py-3 px-4 font-bold">Status</th>
-                    <th className="py-3 px-4 font-bold text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {payments.map(pay => (
-                    <tr key={pay.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3 px-4">
-                        <p className="font-mono font-bold text-slate-900">{pay.paymentReference}</p>
-                        <p className="text-[10px] text-slate-400">
-                          {new Date(pay.createdAt).toLocaleString()}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4 font-semibold text-slate-800">
-                        {pay.tenantName || 'Pharmacy Customer'}
-                      </td>
-                      <td className="py-3 px-4 text-[#008F91] font-bold">
-                        {pay.planName || 'Annual Enterprise'}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className="font-semibold text-slate-700">{pay.paymentMode.replace(/_/g, ' ')}</span>
-                        <p className="text-[10px] font-mono text-slate-400">{pay.bankReferenceNumber || 'N/A'}</p>
-                      </td>
-                      <td className="py-3 px-4 font-black text-slate-900 text-sm">
-                        ₹{pay.amount.toLocaleString('en-IN')}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
-                            pay.paymentStatus === 'SUCCESS' || pay.paymentStatus === 'VERIFIED_OFFLINE'
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : 'bg-amber-50 text-amber-700 border border-amber-200'
-                          }`}
-                        >
-                          {pay.paymentStatus.replace(/_/g, ' ')}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                          {pay.paymentStatus === 'PENDING' && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await fetchWithAuth(`/api/super-admin/payments/approve/${pay.id}`, {
-                                  method: 'POST',
-                                  headers: { 'Content-Type': 'application/json' },
-                                  body: JSON.stringify({ notes: 'Approved by Super Admin' })
-                                });
-                                await loadAllData();
-                              }}
-                              className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold cursor-pointer"
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={handleExportPaymentsCsv}
+                      className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Export CSV</span>
+                    </button>
+                    <button
+                      onClick={() => setIsOfflinePayModalOpen(true)}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs flex items-center gap-2 shadow-xs transition-all cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Record &amp; Approve Offline Payment</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Search & Status Pills */}
+                <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="relative flex-1 max-w-md">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={paymentSearchQuery}
+                      onChange={e => { setPaymentSearchQuery(e.target.value); setPaymentPage(1); }}
+                      placeholder="Search by ref, pharmacy name, bank UTR or plan..."
+                      className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:border-[#008F91] focus:outline-hidden"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { id: 'ALL', label: `All (${payments.length})` },
+                      { id: 'VERIFIED', label: `Verified (${verifiedPayments.length})` },
+                      { id: 'PENDING', label: `Pending (${pendingPayments.length})` }
+                    ].map(pill => (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() => { setPaymentStatusFilter(pill.id); setPaymentPage(1); }}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
+                          paymentStatusFilter === pill.id
+                            ? 'bg-[#003F46] text-white shadow-xs'
+                            : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                        <th className="py-3 px-4 font-bold">Reference &amp; Date</th>
+                        <th className="py-3 px-4 font-bold">Pharmacy Store</th>
+                        <th className="py-3 px-4 font-bold">Plan</th>
+                        <th className="py-3 px-4 font-bold">Mode &amp; Bank Ref</th>
+                        <th className="py-3 px-4 font-bold">Amount</th>
+                        <th className="py-3 px-4 font-bold">Status</th>
+                        <th className="py-3 px-4 font-bold text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {visiblePayments.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-10 text-center text-slate-400 text-xs">
+                            No payments match your search or filter.
+                          </td>
+                        </tr>
+                      ) : visiblePayments.map(pay => (
+                        <tr key={pay.id} className="hover:bg-slate-50/70 transition-colors">
+                          <td className="py-3 px-4">
+                            <p className="font-mono font-bold text-slate-900">{pay.paymentReference}</p>
+                            <p className="text-[10px] text-slate-400">
+                              {new Date(pay.createdAt).toLocaleString()}
+                            </p>
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-slate-800">
+                            {pay.tenantName || 'Pharmacy Customer'}
+                          </td>
+                          <td className="py-3 px-4 text-[#008F91] font-bold">
+                            {pay.planName || 'Annual Enterprise'}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="font-semibold text-slate-700">{pay.paymentMode.replace(/_/g, ' ')}</span>
+                            <p className="text-[10px] font-mono text-slate-400">{pay.bankReferenceNumber || 'N/A'}</p>
+                          </td>
+                          <td className="py-3 px-4 font-black text-slate-900 text-sm">
+                            ₹{pay.amount.toLocaleString('en-IN')}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                                pay.paymentStatus === 'SUCCESS' || pay.paymentStatus === 'VERIFIED_OFFLINE'
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-amber-50 text-amber-700 border border-amber-200'
+                              }`}
                             >
-                              Approve
-                            </button>
-                          )}
-                          <AdvRowActions
-                            compact
-                            onEdit={() => openAdvEdit('payment', pay)}
-                            onDelete={() => openAdvDelete('payment', pay.id, `${pay.paymentReference} (₹${pay.amount})`)}
-                          />
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                              {pay.paymentStatus.replace(/_/g, ' ')}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                              {pay.paymentStatus === 'PENDING' && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const res = await fetchWithAuth(`/api/super-admin/payments/approve/${pay.id}`, {
+                                      method: 'POST',
+                                      headers: { 'Content-Type': 'application/json' },
+                                      body: JSON.stringify({ notes: 'Approved by Super Admin' })
+                                    });
+                                    if (res.ok) {
+                                      notifyToast(`Payment ${pay.paymentReference} verified & approved.`);
+                                      await loadAllData();
+                                    } else {
+                                      notifyToast('Failed to approve payment.', 'error');
+                                    }
+                                  }}
+                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold cursor-pointer"
+                                >
+                                  Approve
+                                </button>
+                              )}
+                              <AdvRowActions
+                                compact
+                                onEdit={() => openAdvEdit('payment', pay)}
+                                onDelete={() => openAdvDelete('payment', pay.id, `${pay.paymentReference} (₹${pay.amount})`)}
+                              />
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <TablePaginationFooter
+                  currentPage={safePayPage}
+                  totalItems={filteredPayments.length}
+                  pageSize={PAY_PAGE_SIZE}
+                  onPageChange={setPaymentPage}
+                  itemLabel="transactions"
+                />
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
 
         {/* ==================================================================== */}
@@ -6516,162 +7024,336 @@ export const SuperAdminPortal: React.FC = () => {
         {/* ==================================================================== */}
         {/* TAB 7: SUPPORT & BROADCAST DESK */}
         {/* ==================================================================== */}
-        {activeTab === 'support' && (
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Support Tickets */}
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                  <div className="flex items-center gap-2">
-                    <LifeBuoy className="w-5 h-5 text-[#008F91]" />
-                    <h3 className="font-bold text-sm text-slate-900">Customer Support Tickets</h3>
-                  </div>
-                  <span className="text-xs text-slate-500 font-semibold">{supportTickets.length} Total</span>
-                </div>
+        {activeTab === 'support' && (() => {
+          const openTicketCount = supportTickets.filter(t => t.status === 'OPEN').length;
+          const resolvedTicketCount = supportTickets.filter(t => t.status !== 'OPEN').length;
+          const filteredTickets = supportTickets.filter(t => {
+            if (ticketStatusFilter === 'OPEN' && t.status !== 'OPEN') return false;
+            if (ticketStatusFilter === 'RESOLVED' && t.status === 'OPEN') return false;
+            const q = ticketSearchQuery.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              (t.pharmacyName || '').toLowerCase().includes(q) ||
+              (t.subject || '').toLowerCase().includes(q) ||
+              (t.ticketNumber || '').toLowerCase().includes(q) ||
+              (t.messages?.[0]?.text || '').toLowerCase().includes(q)
+            );
+          });
 
-                <div className="divide-y divide-slate-100">
-                  {supportTickets.map(ticket => (
-                    <div key={ticket.id} className="py-3 text-xs space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-slate-900">{ticket.pharmacyName}</span>
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              ticket.status === 'OPEN'
-                                ? 'bg-amber-50 text-amber-700'
-                                : 'bg-emerald-50 text-emerald-700'
-                            }`}
-                          >
-                            {ticket.status}
-                          </span>
-                          <AdvRowActions
-                            compact
-                            onEdit={() => openAdvEdit('ticket', ticket)}
-                            onDelete={() => openAdvDelete('ticket', ticket.id, ticket.subject || ticket.ticketNumber)}
-                          />
-                        </div>
-                      </div>
-                      <p className="font-medium text-slate-800">{ticket.subject}</p>
-                      <p className="text-[11px] text-slate-500">{ticket.messages?.[0]?.text}</p>
-                      {ticket.status === 'OPEN' && (
-                        <div className="pt-1 flex justify-end">
-                          <button
-                            onClick={() => handleResolveTicket(ticket.id)}
-                            className="px-3 py-1 bg-emerald-600 text-white rounded-lg font-semibold text-[11px] cursor-pointer"
-                          >
-                            Mark Resolved
-                          </button>
-                        </div>
-                      )}
+          return (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Support Tickets */}
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                    <div className="flex items-center gap-2">
+                      <LifeBuoy className="w-5 h-5 text-[#008F91]" />
+                      <h3 className="font-bold text-sm text-slate-900">Customer Support Tickets</h3>
                     </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Emergency System Broadcasts */}
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                  <div className="flex items-center gap-2">
-                    <Radio className="w-5 h-5 text-amber-500" />
-                    <h3 className="font-bold text-sm text-slate-900">Active Regulatory &amp; Platform Broadcasts</h3>
-                  </div>
-                  <button
-                    onClick={() => setIsBroadcastModalOpen(true)}
-                    className="px-3 py-1 bg-amber-500 text-slate-900 font-bold rounded-lg text-xs cursor-pointer"
-                  >
-                    + New Alert
-                  </button>
-                </div>
-
-                <div className="divide-y divide-slate-100">
-                  {broadcasts.map(bcast => (
-                    <div key={bcast.id} className="py-3 text-xs space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-slate-900">{bcast.title}</span>
-                        <div className="flex items-center gap-1.5">
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-700">
-                            {bcast.priority}
-                          </span>
-                          <AdvRowActions
-                            compact
-                            onEdit={() => openAdvEdit('broadcast', bcast)}
-                            onDelete={() => openAdvDelete('broadcast', bcast.id, bcast.title)}
-                          />
-                        </div>
-                      </div>
-                      <p className="text-[11px] text-slate-600 leading-relaxed">{bcast.message}</p>
-                      <p className="text-[10px] text-slate-400">Dispatched: {new Date(bcast.dispatchedAt).toLocaleString()}</p>
+                    <div className="flex items-center gap-1.5">
+                      {[
+                        { id: 'ALL', label: `All (${supportTickets.length})` },
+                        { id: 'OPEN', label: `Open (${openTicketCount})` },
+                        { id: 'RESOLVED', label: `Resolved (${resolvedTicketCount})` }
+                      ].map(pill => (
+                        <button
+                          key={pill.id}
+                          type="button"
+                          onClick={() => setTicketStatusFilter(pill.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer ${
+                            ticketStatusFilter === pill.id
+                              ? 'bg-[#003F46] text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {pill.label}
+                        </button>
+                      ))}
                     </div>
-                  ))}
+                  </div>
+
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={ticketSearchQuery}
+                      onChange={e => setTicketSearchQuery(e.target.value)}
+                      placeholder="Filter tickets by pharmacy, subject or message..."
+                      className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:border-[#008F91] focus:outline-hidden"
+                    />
+                  </div>
+
+                  <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto pr-1">
+                    {filteredTickets.length === 0 ? (
+                      <div className="py-10 text-center text-xs text-slate-400">
+                        No support tickets match this filter.
+                      </div>
+                    ) : filteredTickets.map(ticket => (
+                      <div key={ticket.id} className="py-3.5 text-xs space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <span className="font-bold text-slate-900">{ticket.pharmacyName}</span>
+                            {ticket.ticketNumber && (
+                              <span className="ml-2 text-[10px] font-mono text-slate-400">{ticket.ticketNumber}</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                ticket.status === 'OPEN'
+                                  ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              }`}
+                            >
+                              {ticket.status}
+                            </span>
+                            <AdvRowActions
+                              compact
+                              onEdit={() => openAdvEdit('ticket', ticket)}
+                              onDelete={() => openAdvDelete('ticket', ticket.id, ticket.subject || ticket.ticketNumber)}
+                            />
+                          </div>
+                        </div>
+                        <p className="font-semibold text-slate-800">{ticket.subject}</p>
+                        <p className="text-[11px] text-slate-500">{ticket.messages?.[0]?.text}</p>
+                        {ticket.status === 'OPEN' && (
+                          <div className="pt-1.5 flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={ticketReplyDrafts[ticket.id] || ''}
+                              onChange={e => setTicketReplyDrafts(prev => ({ ...prev, [ticket.id]: e.target.value }))}
+                              placeholder="Type resolution note / reply to pharmacy..."
+                              className="flex-1 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] focus:bg-white focus:border-[#008F91] focus:outline-hidden"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleResolveTicket(ticket.id, ticketReplyDrafts[ticket.id])}
+                              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[11px] cursor-pointer shrink-0"
+                            >
+                              Reply &amp; Resolve
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Emergency System Broadcasts */}
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                    <div className="flex items-center gap-2">
+                      <Radio className="w-5 h-5 text-amber-500" />
+                      <h3 className="font-bold text-sm text-slate-900">Active Regulatory &amp; Platform Broadcasts</h3>
+                    </div>
+                    <button
+                      onClick={() => setIsBroadcastModalOpen(true)}
+                      className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-900 font-bold rounded-lg text-xs cursor-pointer"
+                    >
+                      + New Alert
+                    </button>
+                  </div>
+
+                  <div className="divide-y divide-slate-100 max-h-[580px] overflow-y-auto pr-1">
+                    {broadcasts.length === 0 ? (
+                      <div className="py-10 text-center text-xs text-slate-400">
+                        No broadcasts dispatched yet.
+                      </div>
+                    ) : broadcasts.map(bcast => (
+                      <div key={bcast.id} className="py-3 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-900">{bcast.title}</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-50 text-red-700 border border-red-200">
+                              {bcast.priority}
+                            </span>
+                            <AdvRowActions
+                              compact
+                              onEdit={() => openAdvEdit('broadcast', bcast)}
+                              onDelete={() => openAdvDelete('broadcast', bcast.id, bcast.title)}
+                            />
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-slate-600 leading-relaxed">{bcast.message}</p>
+                        <p className="text-[10px] text-slate-400">Dispatched: {new Date(bcast.dispatchedAt).toLocaleString()}</p>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        )}
-
+          );
+        })()}
 
         {/* ==================================================================== */}
         {/* TAB 8: AUDIT LOGS */}
         {/* ==================================================================== */}
-        {activeTab === 'audit' && (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Immutable Security &amp; Compliance Audit Stream</h3>
-                <p className="text-xs text-slate-500">
-                  Tamper-evident logs of all administrative overrides, license generations, and security events.
-                </p>
-              </div>
-            </div>
+        {activeTab === 'audit' && (() => {
+          const auditModules = Array.from(new Set(auditLogs.map(l => l.module).filter(Boolean)));
+          const filteredAuditLogs = auditLogs.filter(log => {
+            if (auditModuleFilter !== 'ALL' && log.module !== auditModuleFilter) return false;
+            const q = auditSearchQuery.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              (log.actorEmail || '').toLowerCase().includes(q) ||
+              (log.action || '').toLowerCase().includes(q) ||
+              (log.module || '').toLowerCase().includes(q) ||
+              (log.ipAddress || '').toLowerCase().includes(q) ||
+              JSON.stringify(log.details || {}).toLowerCase().includes(q)
+            );
+          });
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
-                    <th className="py-3 px-4 font-bold">Timestamp</th>
-                    <th className="py-3 px-4 font-bold">Actor &amp; Role</th>
-                    <th className="py-3 px-4 font-bold">Action</th>
-                    <th className="py-3 px-4 font-bold">Module</th>
-                    <th className="py-3 px-4 font-bold">Payload Details</th>
-                    <th className="py-3 px-4 font-bold">IP</th>
-                    <th className="py-3 px-4 font-bold text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
-                  {auditLogs.map(log => (
-                    <tr key={log.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3 px-4 text-slate-500">
-                        {new Date(log.createdAt).toLocaleString()}
-                      </td>
-                      <td className="py-3 px-4 font-sans">
-                        <p className="font-bold text-slate-800">{log.actorEmail}</p>
-                        <span className="text-[10px] text-teal-700 font-semibold">{log.actorType}</span>
-                      </td>
-                      <td className="py-3 px-4 font-bold text-[#008F91]">
-                        {log.action}
-                      </td>
-                      <td className="py-3 px-4 font-sans text-slate-600">
-                        {log.module}
-                      </td>
-                      <td className="py-3 px-4 text-slate-600 max-w-xs truncate" title={JSON.stringify(log.details)}>
-                        {JSON.stringify(log.details)}
-                      </td>
-                      <td className="py-3 px-4 text-slate-400">
-                        {log.ipAddress || '127.0.0.1'}
-                      </td>
-                      <td className="py-3 px-4 text-right font-sans">
-                        <AdvRowActions
-                          compact
-                          onDelete={() => openAdvDelete('audit', log.id, `${log.action} (${log.module})`)}
-                        />
-                      </td>
-                    </tr>
+          const AUDIT_PAGE_SIZE = 25;
+          const totalAuditPages = Math.max(1, Math.ceil(filteredAuditLogs.length / AUDIT_PAGE_SIZE));
+          const safeAuditPage = Math.min(auditPage, totalAuditPages);
+          const visibleAuditLogs = filteredAuditLogs.slice(
+            (safeAuditPage - 1) * AUDIT_PAGE_SIZE,
+            safeAuditPage * AUDIT_PAGE_SIZE
+          );
+
+          const handleExportAuditCsv = () => {
+            const headers = ['Timestamp', 'Actor Email', 'Actor Type', 'Action', 'Module', 'IP Address', 'Details'];
+            const rows = filteredAuditLogs.map(l => [
+              `"${new Date(l.createdAt).toISOString()}"`,
+              `"${(l.actorEmail || '').replace(/"/g, '""')}"`,
+              `"${(l.actorType || '').replace(/"/g, '""')}"`,
+              `"${(l.action || '').replace(/"/g, '""')}"`,
+              `"${(l.module || '').replace(/"/g, '""')}"`,
+              `"${(l.ipAddress || '127.0.0.1').replace(/"/g, '""')}"`,
+              `"${JSON.stringify(l.details || {}).replace(/"/g, '""')}"`
+            ].join(','));
+            const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `pharmaseven-audit-stream-${new Date().toISOString().slice(0, 10)}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            notifyToast(`Exported ${filteredAuditLogs.length} audit events to CSV.`);
+          };
+
+          return (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+              <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Immutable Security &amp; Compliance Audit Stream</h3>
+                  <p className="text-xs text-slate-500">
+                    Tamper-evident logs of all administrative overrides, RBAC checks, license generations, and security events.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleExportAuditCsv}
+                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export Security CSV</span>
+                </button>
+              </div>
+
+              <div className="px-5 py-3.5 bg-slate-50/70 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={auditSearchQuery}
+                    onChange={e => { setAuditSearchQuery(e.target.value); setAuditPage(1); }}
+                    placeholder="Filter by actor email, action, IP or payload..."
+                    className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:border-[#008F91] focus:outline-hidden"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => { setAuditModuleFilter('ALL'); setAuditPage(1); }}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-bold cursor-pointer ${
+                      auditModuleFilter === 'ALL'
+                        ? 'bg-[#003F46] text-white'
+                        : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    All Modules ({auditLogs.length})
+                  </button>
+                  {auditModules.slice(0, 6).map(mod => (
+                    <button
+                      key={mod}
+                      type="button"
+                      onClick={() => { setAuditModuleFilter(mod); setAuditPage(1); }}
+                      className={`px-2.5 py-1 rounded-xl text-[11px] font-bold cursor-pointer ${
+                        auditModuleFilter === mod
+                          ? 'bg-[#008F91] text-white'
+                          : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {mod}
+                    </button>
                   ))}
-                </tbody>
-              </table>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                      <th className="py-3 px-4 font-bold">Timestamp</th>
+                      <th className="py-3 px-4 font-bold">Actor &amp; Role</th>
+                      <th className="py-3 px-4 font-bold">Action</th>
+                      <th className="py-3 px-4 font-bold">Module</th>
+                      <th className="py-3 px-4 font-bold">Payload Details</th>
+                      <th className="py-3 px-4 font-bold">IP</th>
+                      <th className="py-3 px-4 font-bold text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
+                    {visibleAuditLogs.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-10 text-center text-slate-400 font-sans text-xs">
+                          No audit logs match this query.
+                        </td>
+                      </tr>
+                    ) : visibleAuditLogs.map(log => (
+                      <tr key={log.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-3 px-4 text-slate-500">
+                          {new Date(log.createdAt).toLocaleString()}
+                        </td>
+                        <td className="py-3 px-4 font-sans">
+                          <p className="font-bold text-slate-800">{log.actorEmail}</p>
+                          <span className="text-[10px] text-teal-700 font-semibold">{log.actorType}</span>
+                        </td>
+                        <td className="py-3 px-4 font-bold text-[#008F91]">
+                          {log.action}
+                        </td>
+                        <td className="py-3 px-4 font-sans text-slate-600">
+                          {log.module}
+                        </td>
+                        <td className="py-3 px-4 text-slate-600 max-w-xs truncate" title={JSON.stringify(log.details)}>
+                          {JSON.stringify(log.details)}
+                        </td>
+                        <td className="py-3 px-4 text-slate-400">
+                          {log.ipAddress || '127.0.0.1'}
+                        </td>
+                        <td className="py-3 px-4 text-right font-sans">
+                          <AdvRowActions
+                            compact
+                            onDelete={() => openAdvDelete('audit', log.id, `${log.action} (${log.module})`)}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <TablePaginationFooter
+                currentPage={safeAuditPage}
+                totalItems={filteredAuditLogs.length}
+                pageSize={AUDIT_PAGE_SIZE}
+                onPageChange={setAuditPage}
+                itemLabel="audit events"
+              />
             </div>
-          </div>
-        )}
+          );
+        })()}
 
 
         {/* ==================================================================== */}
@@ -6958,154 +7640,211 @@ export const SuperAdminPortal: React.FC = () => {
         {/* ==================================================================== */}
         {/* TAB 11: DEFAULT PRODUCTS (GLOBAL FORMULARY CATALOG) */}
         {/* ==================================================================== */}
-        {activeTab === 'masterMedicines' && (
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-6">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 text-xs font-bold border border-teal-200 flex items-center gap-1">
-                    <Sparkles className="w-3.5 h-3.5 text-teal-600" />
-                    Codesseven Global Formulary
-                  </span>
-                  <span className="text-xs text-slate-500 font-medium">
-                    {masterMedicines.length} Pre-Seeded Standard Medicines
-                  </span>
+        {activeTab === 'masterMedicines' && (() => {
+          const masterCategoriesList = Array.from(
+            new Set([
+              ...PHARMACY_AND_GENERAL_CATEGORIES,
+              ...masterMedicines.map(m => m.category).filter(Boolean)
+            ])
+          ).sort();
+
+          const filteredMasterMedicines = masterMedicines.filter(m => {
+            const q = masterSearch.trim().toLowerCase();
+            const matchesSearch =
+              !q ||
+              (m.name || '').toLowerCase().includes(q) ||
+              (m.genericName || '').toLowerCase().includes(q) ||
+              (m.salt && m.salt.toLowerCase().includes(q)) ||
+              (m.brand && m.brand.toLowerCase().includes(q)) ||
+              (m.manufacturer && m.manufacturer.toLowerCase().includes(q)) ||
+              (m.standardPackaging && m.standardPackaging.toLowerCase().includes(q));
+            const matchesCat = masterCatFilter === 'All' || m.category === masterCatFilter;
+            const matchesSector =
+              masterSectorFilter === 'ALL' ||
+              !m.targetSector ||
+              m.targetSector === 'ALL' ||
+              m.targetSector.includes(masterSectorFilter);
+
+            let matchesType = true;
+            if (masterTypeFilter === 'GENERIC_OTC') {
+              matchesType = (m.prescriptionCategory || 'OTC') === 'OTC' && !(m.category || '').toLowerCase().includes('cosmetic');
+            } else if (masterTypeFilter === 'RX_SCHEDULE') {
+              matchesType = ['Schedule H', 'Schedule H1', 'Schedule X / Narcotic'].includes(m.prescriptionCategory || '');
+            } else if (masterTypeFilter === 'COSMETIC_FMCG') {
+              const txt = `${m.category || ''} ${m.dosageForm || ''} ${m.name || ''}`.toLowerCase();
+              matchesType = /cosmetic|shampoo|face wash|fmcg|skin|hair|personal|baby|drink|electrolyte|ors/.test(txt);
+            } else if (masterTypeFilter === 'SYRUP_LIQUID') {
+              const txt = `${m.dosageForm || ''} ${m.name || ''} ${m.standardPackaging || ''}`.toLowerCase();
+              matchesType = /syrup|suspension|drops|liquid|solution|ml/.test(txt);
+            } else if (masterTypeFilter === 'TABLET_CAPSULE') {
+              const txt = `${m.dosageForm || ''} ${m.name || ''}`.toLowerCase();
+              matchesType = /tablet|tab|capsule|cap/.test(txt);
+            }
+
+            return matchesSearch && matchesCat && matchesSector && matchesType;
+          });
+
+          const MASTER_SA_PAGE_SIZE = 50;
+          const totalMasterPages = Math.max(1, Math.ceil(filteredMasterMedicines.length / MASTER_SA_PAGE_SIZE));
+          const safeMasterPage = Math.min(masterPage, totalMasterPages);
+          const visibleMasterMedicines = filteredMasterMedicines.slice(
+            (safeMasterPage - 1) * MASTER_SA_PAGE_SIZE,
+            safeMasterPage * MASTER_SA_PAGE_SIZE
+          );
+
+          return (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-5">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-full bg-teal-50 text-teal-700 text-xs font-bold border border-teal-200 flex items-center gap-1">
+                      <Sparkles className="w-3.5 h-3.5 text-teal-600" />
+                      Codesseven Global Formulary
+                    </span>
+                    <span className="text-xs text-slate-500 font-semibold">
+                      {masterMedicines.length.toLocaleString('en-IN')} Standard Formulations
+                    </span>
+                  </div>
+                  <h3 className="text-lg font-bold text-slate-900 mt-1">Default Products (Central Master Directory)</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    14,500+ Medicines, Pune Regular Tab-10s, Syrups, Cosmetics &amp; FMCG ready for 1-click store onboarding.
+                  </p>
                 </div>
-                <h3 className="text-lg font-bold text-slate-900 mt-1">Default Products (Central Master Directory)</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Standard catalog of Indian medicines that all client medical shops can 1-click import into their stores without manual data entry.
-                </p>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  onClick={() => setIsSyncMasterModalOpen(true)}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
-                  title="Push master medicines to all active client store inventories"
-                >
-                  <Zap className="w-4 h-4 text-emerald-200" />
-                  <span>⚡ Push Catalog to Clients</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    onClick={() => setIsSyncMasterModalOpen(true)}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
+                    title="Push master medicines to all active client store inventories"
+                  >
+                    <Zap className="w-4 h-4 text-emerald-200" />
+                    <span>⚡ Push Catalog to Clients</span>
+                  </button>
 
-                <button
-                  onClick={() => setIsBulkMasterModalOpen(true)}
-                  className="px-4 py-2 bg-[#FF8A00] hover:bg-[#E57C00] text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
-                  title="Add multiple products at once with sector selection"
-                >
-                  <ListPlus className="w-4 h-4" />
-                  <span>+ Add Multiple Products (Bulk)</span>
-                </button>
+                  <button
+                    onClick={() => setIsBulkMasterModalOpen(true)}
+                    className="px-4 py-2 bg-[#FF8A00] hover:bg-[#E57C00] text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
+                    title="Add multiple products at once with sector selection"
+                  >
+                    <ListPlus className="w-4 h-4" />
+                    <span>+ Add Multiple Products (Bulk)</span>
+                  </button>
 
-                <button
-                  onClick={() => setIsCreateMasterModalOpen(true)}
-                  className="px-4 py-2 bg-[#008F91] hover:bg-[#007577] text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Add Single Product</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Information Banner: Client Autonomy & Sector Rules */}
-            <div className="p-3.5 bg-gradient-to-r from-teal-50 to-blue-50 border border-teal-200/80 rounded-xl text-xs text-teal-950 flex items-start gap-3">
-              <div className="p-1.5 bg-teal-600 text-white rounded-lg mt-0.5 shrink-0">
-                <Sparkles className="w-4 h-4" />
-              </div>
-              <div className="space-y-1">
-                <div className="font-bold text-teal-900 flex items-center gap-2">
-                  <span>Universal Master Formulary &amp; Client Store Autonomy</span>
-                  <span className="px-2 py-0.2 rounded-full text-[10px] bg-white border border-teal-300 font-extrabold text-teal-700">Auto-Seeding Enabled</span>
+                  <button
+                    onClick={() => setIsCreateMasterModalOpen(true)}
+                    className="px-4 py-2 bg-[#008F91] hover:bg-[#007577] text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-xs transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add Single Product</span>
+                  </button>
                 </div>
-                <p className="text-slate-600 text-[11px] leading-relaxed">
-                  Default medicines added here automatically populate client inventories based on sector targeting (Retail Chemist, Wholesale B2B, Hospital, etc.).
-                  <strong className="text-slate-800 ml-1">Individual client autonomy:</strong> Each client can independently adjust selling rates, rack numbers, batches, or delete medicines in their own store without mutating this central master catalog or affecting other stores.
-                </p>
-              </div>
-            </div>
-
-            {/* Filter and Search Bar */}
-            <div className="flex flex-col sm:flex-row gap-3">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder="Search default medicines by name, generic, salt, brand, or manufacturer..."
-                  value={masterSearch}
-                  onChange={e => setMasterSearch(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:border-[#008F91] focus:outline-hidden"
-                />
               </div>
 
-              <div className="flex items-center gap-2">
-                {/* Sector Filter */}
-                <select
-                  value={masterSectorFilter}
-                  onChange={e => setMasterSectorFilter(e.target.value)}
-                  className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-hidden focus:border-[#008F91]"
-                >
-                  <option value="ALL">All Target Sectors</option>
-                  <option value="RETAIL_PHARMACY">Retail Chemist &amp; Pharmacy</option>
-                  <option value="WHOLESALE_DISTRIBUTOR">Wholesale Pharma B2B</option>
-                  <option value="HOSPITAL_PHARMACY">Hospital Pharmacy &amp; Indents</option>
-                  <option value="SUPER_STOCKIST">Super Stockist / C&amp;F</option>
-                  <option value="PHARMA_MANUFACTURING">Pharma Manufacturing</option>
-                </select>
-
-                {/* Category Filter */}
-                <select
-                  value={masterCatFilter}
-                  onChange={e => setMasterCatFilter(e.target.value)}
-                  className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-hidden focus:border-[#008F91]"
-                >
-                  <option value="All">All Categories ({masterMedicines.length})</option>
-                  <option value="Analgesic & Antipyretic">Analgesic &amp; Antipyretic</option>
-                  <option value="Antibiotics">Antibiotics</option>
-                  <option value="Antacid & GI">Antacid &amp; GI</option>
-                  <option value="Cardiovascular">Cardiovascular</option>
-                  <option value="Anti-Diabetic">Anti-Diabetic</option>
-                  <option value="Respiratory">Respiratory</option>
-                  <option value="Vitamins & Supplements">Vitamins &amp; Supplements</option>
-                  <option value="Antiallergic">Antiallergic</option>
-                  <option value="Topical">Topical</option>
-                </select>
+              {/* Information Banner */}
+              <div className="p-3.5 bg-gradient-to-r from-teal-50 to-blue-50 border border-teal-200/80 rounded-xl text-xs text-teal-950 flex items-start gap-3">
+                <div className="p-1.5 bg-teal-600 text-white rounded-lg mt-0.5 shrink-0">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div className="space-y-1">
+                  <div className="font-bold text-teal-900 flex items-center gap-2">
+                    <span>Universal Master Formulary &amp; Client Store Autonomy</span>
+                    <span className="px-2 py-0.2 rounded-full text-[10px] bg-white border border-teal-300 font-extrabold text-teal-700">Paginated 50/Page</span>
+                  </div>
+                  <p className="text-slate-600 text-[11px] leading-relaxed">
+                    Default products populate client inventories with instant search. Each client keeps full store autonomy on rates, racks, and batches without mutating the central master catalog.
+                  </p>
+                </div>
               </div>
-            </div>
 
-            {/* Medicines Table */}
-            <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
-                    <tr>
-                      <th className="px-4 py-3">Medicine &amp; Dosage Form</th>
-                      <th className="px-4 py-3">Brand &amp; Manufacturer</th>
-                      <th className="px-4 py-3">Active Salt &amp; Composition</th>
-                      <th className="px-4 py-3">HSN &amp; GST</th>
-                      <th className="px-4 py-3">Standard MRP / Purchase</th>
-                      <th className="px-4 py-3">Target Sector</th>
-                      <th className="px-4 py-3">Rx Category</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                    {masterMedicines
-                      .filter(m => {
-                        const q = masterSearch.toLowerCase();
-                        const matchesSearch =
-                          (m.name || '').toLowerCase().includes(q) ||
-                          (m.genericName || '').toLowerCase().includes(q) ||
-                          (m.salt && m.salt.toLowerCase().includes(q)) ||
-                          (m.brand && m.brand.toLowerCase().includes(q)) ||
-                          (m.manufacturer && m.manufacturer.toLowerCase().includes(q));
-                        const matchesCat = masterCatFilter === 'All' || m.category === masterCatFilter;
-                        const matchesSector =
-                          masterSectorFilter === 'ALL' ||
-                          !m.targetSector ||
-                          m.targetSector === 'ALL' ||
-                          m.targetSector.includes(masterSectorFilter);
-                        return matchesSearch && matchesCat && matchesSector;
-                      })
-                      .map(med => {
+              {/* Segment Pills */}
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  { id: 'ALL', label: `All Formulations (${masterMedicines.length.toLocaleString('en-IN')})` },
+                  { id: 'TABLET_CAPSULE', label: 'Tablets & Capsules (Tab-10)' },
+                  { id: 'SYRUP_LIQUID', label: 'Syrups & Liquids' },
+                  { id: 'COSMETIC_FMCG', label: 'Cosmetics, Shampoo & FMCG' },
+                  { id: 'RX_SCHEDULE', label: 'Rx Schedule H / H1' },
+                  { id: 'GENERIC_OTC', label: 'Generic & OTC' }
+                ].map(seg => (
+                  <button
+                    key={seg.id}
+                    type="button"
+                    onClick={() => { setMasterTypeFilter(seg.id); setMasterPage(1); }}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
+                      masterTypeFilter === seg.id
+                        ? 'bg-[#003F46] text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {seg.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Filter and Search Bar */}
+              <div className="flex flex-col sm:flex-row gap-3">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Search by product name, generic salt, brand, pack size (50ml/200ml/Tab-10) or manufacturer..."
+                    value={masterSearch}
+                    onChange={e => { setMasterSearch(e.target.value); setMasterPage(1); }}
+                    className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:border-[#008F91] focus:outline-hidden"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={masterSectorFilter}
+                    onChange={e => { setMasterSectorFilter(e.target.value); setMasterPage(1); }}
+                    className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-hidden focus:border-[#008F91]"
+                  >
+                    <option value="ALL">All Target Sectors</option>
+                    <option value="RETAIL_PHARMACY">Retail Chemist &amp; Pharmacy</option>
+                    <option value="WHOLESALE_DISTRIBUTOR">Wholesale Pharma B2B</option>
+                    <option value="HOSPITAL_PHARMACY">Hospital Pharmacy &amp; Indents</option>
+                    <option value="SUPER_STOCKIST">Super Stockist / C&amp;F</option>
+                    <option value="PHARMA_MANUFACTURING">Pharma Manufacturing</option>
+                  </select>
+
+                  <select
+                    value={masterCatFilter}
+                    onChange={e => { setMasterCatFilter(e.target.value); setMasterPage(1); }}
+                    className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-700 focus:outline-hidden focus:border-[#008F91] max-w-[240px]"
+                  >
+                    <option value="All">All Categories ({masterMedicines.length.toLocaleString('en-IN')})</option>
+                    {masterCategoriesList.map(cat => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Paginated Medicines Table */}
+              <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                      <tr>
+                        <th className="px-4 py-3">Medicine &amp; Dosage Form</th>
+                        <th className="px-4 py-3">Brand &amp; Manufacturer</th>
+                        <th className="px-4 py-3">Active Salt &amp; Composition</th>
+                        <th className="px-4 py-3">HSN &amp; GST</th>
+                        <th className="px-4 py-3">Standard MRP / Purchase</th>
+                        <th className="px-4 py-3">Target Sector</th>
+                        <th className="px-4 py-3">Rx Category</th>
+                        <th className="px-4 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                      {visibleMasterMedicines.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="px-4 py-10 text-center text-slate-400">
+                            No master products match your search or filters.
+                          </td>
+                        </tr>
+                      ) : visibleMasterMedicines.map(med => {
                         const mrpVal = Number(med.standardMrp ?? med.mrp ?? 100);
                         const purchaseVal = Number(med.purchasePrice ?? Math.round(mrpVal * 0.75));
                         const sectorText = (!med.targetSector || med.targetSector === 'ALL')
@@ -7192,12 +7931,21 @@ export const SuperAdminPortal: React.FC = () => {
                           </tr>
                         );
                       })}
-                  </tbody>
-                </table>
+                    </tbody>
+                  </table>
+                </div>
+
+                <TablePaginationFooter
+                  currentPage={safeMasterPage}
+                  totalItems={filteredMasterMedicines.length}
+                  pageSize={MASTER_SA_PAGE_SIZE}
+                  onPageChange={setMasterPage}
+                  itemLabel="master formulations"
+                />
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* ==================================================================== */}
         {/* TAB 16: REGULATORY COMPLIANCE CENTER (CDSCO / SCHEDULE H/H1)        */}
@@ -7896,7 +8644,8 @@ export const SuperAdminPortal: React.FC = () => {
 
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => alert('New Webhook registration modal opened!')}
+                  type="button"
+                  onClick={() => setIsWebhookModalOpen(true)}
                   className="px-4 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white text-xs font-bold rounded-xl flex items-center gap-2 shadow-sm transition-all cursor-pointer"
                 >
                   <Webhook className="w-4 h-4" />
@@ -8647,6 +9396,120 @@ export const SuperAdminPortal: React.FC = () => {
                 >
                   <Radio className="w-4 h-4" />
                   <span>Dispatch to All Terminals</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ==================================================================== */}
+      {/* MODAL: REGISTER OUTBOUND WEBHOOK BRIDGE */}
+      {/* ==================================================================== */}
+      {isWebhookModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fadeIn font-sans">
+          <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-slate-200 space-y-4 max-h-[92dvh] overflow-y-auto modal-responsive-panel">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <Webhook className="w-5 h-5 text-[#008F91]" />
+                <h3 className="font-bold text-base text-slate-900">Register Outbound Webhook Bridge</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsWebhookModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <XCircle className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleRegisterWebhook} className="space-y-4 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Connector / Bridge Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Tally Prime GST Sync / WhatsApp Bot"
+                  value={newWebhookName}
+                  onChange={e => setNewWebhookName(e.target.value)}
+                  required
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium focus:border-[#008F91] focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Target Endpoint HTTPS URL</label>
+                <input
+                  type="url"
+                  placeholder="https://api.yourdomain.com/webhooks/pharmaseven"
+                  value={newWebhookUrl}
+                  onChange={e => setNewWebhookUrl(e.target.value)}
+                  required
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-[11px] focus:border-[#008F91] focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1.5">Subscribed Platform Events</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    'INVOICE_GENERATED',
+                    'LICENSE_ISSUED',
+                    'LICENSE_REVOKED',
+                    'DEVICE_SECURITY_ALERT',
+                    'PAYMENT_APPROVED',
+                    'TRIAL_APPROVED'
+                  ].map(ev => {
+                    const checked = newWebhookEvents.includes(ev);
+                    return (
+                      <button
+                        key={ev}
+                        type="button"
+                        onClick={() =>
+                          setNewWebhookEvents(prev =>
+                            checked ? prev.filter(x => x !== ev) : [...prev, ev]
+                          )
+                        }
+                        className={`px-2.5 py-2 rounded-xl text-left font-mono text-[10px] font-bold border transition-colors cursor-pointer ${
+                          checked
+                            ? 'bg-teal-50 border-teal-400 text-teal-800'
+                            : 'bg-slate-50 border-slate-200 text-slate-500'
+                        }`}
+                      >
+                        {checked ? '✓ ' : '+ '}{ev}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Retry Policy</label>
+                <select
+                  value={newWebhookRetryPolicy}
+                  onChange={e => setNewWebhookRetryPolicy(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium focus:border-[#008F91] focus:outline-hidden"
+                >
+                  <option value="Exponential backoff (3 retries)">Exponential backoff (3 retries)</option>
+                  <option value="Immediate + 5 retries (24h)">Immediate + 5 retries (24h)</option>
+                  <option value="Best effort (no retry)">Best effort (no retry)</option>
+                </select>
+              </div>
+
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsWebhookModalOpen(false)}
+                  className="px-4 py-2 border border-slate-300 rounded-xl font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={webhookSaving}
+                  className="px-5 py-2 bg-[#008F91] hover:bg-[#007A7C] text-white rounded-xl font-bold flex items-center gap-1.5 shadow-md disabled:opacity-60 cursor-pointer"
+                >
+                  <Webhook className="w-4 h-4" />
+                  <span>{webhookSaving ? 'Registering...' : 'Save & Activate Webhook'}</span>
                 </button>
               </div>
             </form>
