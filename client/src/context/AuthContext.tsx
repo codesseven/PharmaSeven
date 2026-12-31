@@ -13,6 +13,7 @@ import {
   useRealtimeRefresh
 } from '../utils/realtimeClient';
 import { ingestTrustedServerResponse, startTrustedClockBackgroundSync } from '../utils/trustedClock';
+import { getValidStoredToken } from '../utils/tokenHelpers';
 
 interface AuthContextType {
   user: User | null;
@@ -200,12 +201,41 @@ if (typeof window !== 'undefined' && !window.__pharmaseven_fetch_patched) {
   (window as any).__pharmasevenOriginalFetch = originalFetch;
   const timedFetch = (inp: RequestInfo | URL, reqInit?: RequestInit) => {
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
-    return originalFetch(inp, reqInit).then((res) => {
+    return originalFetch(inp, reqInit).then(async (res) => {
       try {
         const u = typeof inp === 'string' ? inp : inp instanceof Request ? inp.url : String(inp);
-        if (u.includes('/api/')) {
+        const lowerU = u.toLowerCase();
+        if (lowerU.includes('/api/')) {
           const rtt = typeof performance !== 'undefined' ? performance.now() - t0 : 0;
           ingestTrustedServerResponse(res, rtt);
+
+          const isAuthEndpoint =
+            lowerU.includes('/api/auth/login') ||
+            lowerU.includes('/api/auth/forgot-password') ||
+            lowerU.includes('/api/auth/reset-password') ||
+            lowerU.includes('/api/tenant/register') ||
+            lowerU.includes('/api/tenant/login') ||
+            lowerU.includes('/api/super-admin/auth/') ||
+            lowerU.includes('/api/sub-admin/auth/');
+
+          if (res.status === 401 && !isAuthEndpoint) {
+            let reason = 'Your session has expired. Please sign in again.';
+            let isTokenIssue = true;
+            try {
+              const body = await res.clone().json();
+              if (body?.sessionExpired) isTokenIssue = false;
+              else if (body?.message) reason = String(body.message);
+            } catch {}
+            if (isTokenIssue) {
+              if (lowerU.includes('/api/super-admin/')) {
+                window.dispatchEvent(new CustomEvent('pharmaseven:superadmin-session-expired', { detail: { message: reason } }));
+              } else if (lowerU.includes('/api/sub-admin/')) {
+                window.dispatchEvent(new CustomEvent('pharmaseven:subadmin-session-expired', { detail: { message: reason } }));
+              } else if (localStorage.getItem('auth_token') || sessionStorage.getItem('auth_token')) {
+                window.dispatchEvent(new CustomEvent('pharmaseven:session-expired', { detail: { message: reason } }));
+              }
+            }
+          }
         }
       } catch {}
       return res;
@@ -214,11 +244,13 @@ if (typeof window !== 'undefined' && !window.__pharmaseven_fetch_patched) {
   startTrustedClockBackgroundSync();
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const activeTenantId = localStorage.getItem('tenant_id') || sessionStorage.getItem('tenant_id') || 'TNT-RETAIL-001';
-    const authToken =
-      localStorage.getItem('auth_token') ||
-      sessionStorage.getItem('auth_token') ||
-      localStorage.getItem('superadmin_token') ||
-      sessionStorage.getItem('superadmin_token');
+    const urlStr = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
+    const lowerUrlStr = urlStr.toLowerCase();
+    const authToken = lowerUrlStr.includes('/api/super-admin/')
+      ? getValidStoredToken(['superadmin_token'], ['SUPER_ADMIN'])
+      : lowerUrlStr.includes('/api/sub-admin/')
+      ? getValidStoredToken(['subadmin_token'], ['SUB_ADMIN', 'SUPER_ADMIN'])
+      : getValidStoredToken(['auth_token', 'superadmin_token', 'subadmin_token']);
     const modifiedInit: RequestInit = { ...(init || {}) };
     const headers = new Headers(modifiedInit.headers || {});
     if (activeTenantId && !headers.has('x-tenant-id')) {
@@ -240,7 +272,6 @@ if (typeof window !== 'undefined' && !window.__pharmaseven_fetch_patched) {
     }
     modifiedInit.headers = headers;
 
-    const urlStr = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
     const method = String(modifiedInit.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
 
     if (method === 'GET' && shouldUseFastGetCache(urlStr, modifiedInit)) {
@@ -387,19 +418,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    const token =
-      localStorage.getItem('auth_token') ||
-      sessionStorage.getItem('auth_token') ||
-      localStorage.getItem('superadmin_token') ||
-      sessionStorage.getItem('superadmin_token') ||
-      localStorage.getItem('subadmin_token') ||
-      sessionStorage.getItem('subadmin_token');
-    return !!token;
+    return Boolean(getValidStoredToken(['auth_token', 'superadmin_token', 'subadmin_token']));
   });
 
   const [is2FAVerified, setIs2FAVerified] = useState<boolean>(() => {
-    const token = localStorage.getItem('auth_token') || sessionStorage.getItem('auth_token');
-    return !!token;
+    return Boolean(getValidStoredToken(['auth_token']));
   });
 
   // Fetch store profile from server for current tenant
@@ -421,11 +444,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   useEffect(() => {
-    if (isAuthenticated) {
+    if (isAuthenticated && getValidStoredToken(['auth_token'])) {
       fetchStoreProfile(tenantId);
       refreshPolicies();
     }
   }, [tenantId, isAuthenticated]);
+
+  useEffect(() => {
+    const onSessionExpired = () => {
+      try {
+        sessionStorage.setItem('auth_session_notice', 'Your previous session expired or was reset. Please sign in again.');
+      } catch {}
+      logout();
+    };
+    window.addEventListener('pharmaseven:session-expired', onSessionExpired);
+    return () => window.removeEventListener('pharmaseven:session-expired', onSessionExpired);
+  }, []);
 
   const switchTenant = (newTenantId: string) => {
     clearAllApiCache();

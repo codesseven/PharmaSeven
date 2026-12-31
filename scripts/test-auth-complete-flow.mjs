@@ -468,7 +468,45 @@ async function run() {
         return true;
       })(${JSON.stringify(newStoreKey)})`);
       await cdp.waitFor(`(document.body?.textContent || '').includes('Password Updated')`, 10000);
-      console.log('[PASS] Chrome UI: Full-page zero-scroll Login/Register/SuperAdmin/SubAdmin & Forgot Password Reset E2E passed!');
+
+      // Verify stale / invalid-signature tokens auto-recover cleanly without popping INVALID TOKEN dialog
+      const makeFakeJwt = (role, expSec) => {
+        const b64u = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+        return `${b64u({ alg: 'HS256', typ: 'JWT' })}.${b64u({ id: '1', role, exp: expSec })}.bad_sig`;
+      };
+      const futureExp = Math.floor(Date.now() / 1000) + 3600;
+      const badSaToken = makeFakeJwt('SUPER_ADMIN', futureExp);
+      await cdp.eval(`(() => {
+        localStorage.setItem('superadmin_token', ${JSON.stringify(badSaToken)});
+        window.location.hash = '#/super-admin';
+        window.location.reload();
+        return true;
+      })()`);
+      await cdp.waitFor(`(document.body?.textContent || '').includes('Master Platform Login')`, 15000);
+      const saExpiredCheck = await cdp.eval(`({
+        hasInvalidTokenModal: (document.body?.textContent || '').includes('Session expired or invalid signature'),
+        storedSaToken: localStorage.getItem('superadmin_token')
+      })`);
+      assert.equal(saExpiredCheck.hasInvalidTokenModal, false, 'Must never leave user stranded on INVALID TOKEN dialog');
+      assert.equal(saExpiredCheck.storedSaToken, null, 'Invalid signature Super Admin token must be purged cleanly');
+
+      const badTenantToken = makeFakeJwt('Owner', futureExp);
+      await cdp.eval(`(() => {
+        localStorage.setItem('auth_token', ${JSON.stringify(badTenantToken)});
+        localStorage.setItem('auth_user', JSON.stringify({ id: '1', name: 'Test', email: 't@t.com', role: 'Owner', branchId: 'BR-1', active: true }));
+        window.location.hash = '#/dashboard';
+        window.location.reload();
+        return true;
+      })()`);
+      await cdp.waitFor(`(document.body?.textContent || '').includes('Medical Store Sign In')`, 15000);
+      const tenantExpiredCheck = await cdp.eval(`({
+        hasInvalidTokenModal: (document.body?.textContent || '').includes('Session expired or invalid signature'),
+        storedAuthToken: localStorage.getItem('auth_token')
+      })`);
+      assert.equal(tenantExpiredCheck.hasInvalidTokenModal, false, 'Must never show INVALID TOKEN dialog on tenant expiry');
+      assert.equal(tenantExpiredCheck.storedAuthToken, null, 'Invalid signature tenant token must be purged cleanly');
+
+      console.log('[PASS] Chrome UI: Full-page zero-scroll Login/Register/SuperAdmin/SubAdmin, Forgot Password Reset & 401/INVALID_TOKEN auto-recovery passed!');
     } finally {
       cdp?.close();
       try { chromeProc.kill(); } catch {}

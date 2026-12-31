@@ -59,7 +59,7 @@ export class SuperAdminService {
         fullName: admin.fullName
       },
       getJwtSecret(),
-      { expiresIn: '24h' }
+      { expiresIn: '7d' }
     );
 
     await this.prisma.superAdmin.update({

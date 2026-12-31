@@ -195,6 +195,25 @@ export const GlobalDialogHost: React.FC = () => {
     const nativeAlert = window.alert.bind(window);
     window.alert = (message?: any) => {
       const text = message === undefined || message === null ? '' : String(message);
+      const lowerText = text.toLowerCase();
+      if (
+        lowerText.includes('invalid_token') ||
+        lowerText.includes('invalid token') ||
+        lowerText.includes('session expired or invalid signature') ||
+        lowerText.includes('super_admin_revoked') ||
+        lowerText.includes('sub_admin_suspended')
+      ) {
+        const hash = window.location.hash.toLowerCase();
+        const pathLower = window.location.pathname.toLowerCase();
+        if (hash.startsWith('#/super-admin') || pathLower.startsWith('/super-admin')) {
+          window.dispatchEvent(new CustomEvent('pharmaseven:superadmin-session-expired'));
+        } else if (hash.startsWith('#/sub-admin') || pathLower.startsWith('/sub-admin')) {
+          window.dispatchEvent(new CustomEvent('pharmaseven:subadmin-session-expired'));
+        } else {
+          window.dispatchEvent(new CustomEvent('pharmaseven:session-expired', { detail: { message: text } }));
+        }
+        return;
+      }
       if (activeEnqueue) {
         activeEnqueue({
           kind: 'alert',

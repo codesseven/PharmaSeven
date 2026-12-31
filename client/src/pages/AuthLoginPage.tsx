@@ -73,7 +73,16 @@ export const AuthLoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(() => {
+    try {
+      const notice = sessionStorage.getItem('auth_session_notice');
+      if (notice) {
+        sessionStorage.removeItem('auth_session_notice');
+        return notice;
+      }
+    } catch {}
+    return null;
+  });
   const [isTrialAppModalOpen, setIsTrialAppModalOpen] = useState(false);
 
   // Forgot Password / Real Reset Dialog States

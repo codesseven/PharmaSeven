@@ -36,7 +36,7 @@ export class SubAdminService {
         permissionScopes: subAdmin.permissionScopes
       },
       getJwtSecret(),
-      { expiresIn: '24h' }
+      { expiresIn: '7d' }
     );
 
     await this.prisma.subAdmin.update({

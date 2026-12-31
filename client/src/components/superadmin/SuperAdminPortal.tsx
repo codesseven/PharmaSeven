@@ -75,6 +75,7 @@ import {
   Table2,
   Bot
 } from 'lucide-react';
+import { getValidStoredToken } from '../../utils/tokenHelpers';
 import type { Tenant, License, SubscriptionPlan, RegisteredDevice, SaaSPayment, AuditLogEntry, MasterMedicine, PrescriptionCategory } from '../../types';
 import { SuperAdminGstReportsModule } from './SuperAdminGstReportsModule';
 import { CommandPalette } from '../common/CommandPalette';
@@ -518,8 +519,8 @@ export const SuperAdminPortal: React.FC = () => {
   const [multiBusinessResults, setMultiBusinessResults] = useState<any[]>([]);
   const [loadingMultiBusiness, setLoadingMultiBusiness] = useState(false);
 
-  const [token, setToken] = useState<string | null>(localStorage.getItem('superadmin_token'));
-  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(!!token);
+  const [token, setToken] = useState<string | null>(() => getValidStoredToken(['superadmin_token'], ['SUPER_ADMIN']));
+  const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => Boolean(getValidStoredToken(['superadmin_token'], ['SUPER_ADMIN'])));
 
   // Login Form States
   const [emailInput, setEmailInput] = useState<string>('');
@@ -717,12 +718,42 @@ export const SuperAdminPortal: React.FC = () => {
   const [broadcastMsg, setBroadcastMsg] = useState<string>('');
   const [broadcastPriority, setBroadcastPriority] = useState<string>('CRITICAL');
 
+  const expireSuperAdminSession = (reason?: string) => {
+    try { localStorage.removeItem('superadmin_token'); } catch {}
+    try { sessionStorage.removeItem('superadmin_token'); } catch {}
+    setToken(null);
+    setIsLoggedIn(false);
+    setLoginError(reason || 'Your Super Admin session expired or is invalid. Please sign in again.');
+  };
+
+  useEffect(() => {
+    const onExpired = () => expireSuperAdminSession();
+    window.addEventListener('pharmaseven:superadmin-session-expired', onExpired);
+    return () => window.removeEventListener('pharmaseven:superadmin-session-expired', onExpired);
+  }, []);
+
   const fetchWithAuth = async (url: string, options: RequestInit = {}) => {
+    const activeToken = token || getValidStoredToken(['superadmin_token'], ['SUPER_ADMIN']);
+    if (!activeToken) {
+      expireSuperAdminSession();
+      return new Response(
+        JSON.stringify({ success: false, sessionExpired: true, message: 'Super Admin session expired. Please sign in again.' }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
     const headers = {
       ...(options.headers || {}),
-      'Authorization': `Bearer ${token}`
+      'Authorization': `Bearer ${activeToken}`
     };
-    return fetch(url, { ...options, headers });
+    const res = await fetch(url, { ...options, headers });
+    if (res.status === 401) {
+      expireSuperAdminSession('Your Super Admin session expired or server security key updated. Please sign in again.');
+      return new Response(
+        JSON.stringify({ success: false, sessionExpired: true, message: 'Super Admin session expired. Please sign in again.' }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return res;
   };
 
   const loadAllData = async () => {
@@ -1159,6 +1190,7 @@ export const SuperAdminPortal: React.FC = () => {
         method: 'POST'
       });
       const data = await res.json().catch(() => ({}));
+      if (data?.sessionExpired || res.status === 401) return;
       if (res.ok && data.success && data.token) {
         const resolvedRole = data.user?.role || 'Owner';
         const resolvedUser = {

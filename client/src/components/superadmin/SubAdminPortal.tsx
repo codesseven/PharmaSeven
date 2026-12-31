@@ -3,6 +3,7 @@
 // Dedicated administrative portal for Customer Support, Finance, and Tech Ops
 
 import React, { useState, useEffect } from 'react';
+import { getValidStoredToken } from '../../utils/tokenHelpers';
 import {
   ShieldCheck,
   LifeBuoy,
@@ -37,10 +38,15 @@ interface SubAdminUser {
 }
 
 export const SubAdminPortal: React.FC = () => {
-  const [token, setToken] = useState<string | null>(localStorage.getItem('subadmin_token'));
+  const [token, setToken] = useState<string | null>(() => getValidStoredToken(['subadmin_token'], ['SUB_ADMIN', 'SUPER_ADMIN']));
   const [subAdminUser, setSubAdminUser] = useState<SubAdminUser | null>(() => {
+    const validTok = getValidStoredToken(['subadmin_token'], ['SUB_ADMIN', 'SUPER_ADMIN']);
+    if (!validTok) {
+      try { localStorage.removeItem('subadmin_user'); } catch {}
+      return null;
+    }
     const saved = localStorage.getItem('subadmin_user');
-    return saved ? JSON.parse(saved) : null;
+    try { return saved ? JSON.parse(saved) : null; } catch { return null; }
   });
 
   // Login States (never pre-fill credentials in client bundle)
@@ -125,27 +131,66 @@ export const SubAdminPortal: React.FC = () => {
     setSubAdminUser(null);
   };
 
+  const expireSubAdminSession = (reason?: string) => {
+    try { localStorage.removeItem('subadmin_token'); } catch {}
+    try { sessionStorage.removeItem('subadmin_token'); } catch {}
+    try { localStorage.removeItem('subadmin_user'); } catch {}
+    setToken(null);
+    setSubAdminUser(null);
+    setLoginError(reason || 'Your Sub-Admin session expired or is invalid. Please sign in again.');
+  };
+
+  useEffect(() => {
+    const onExpired = () => expireSubAdminSession();
+    window.addEventListener('pharmaseven:subadmin-session-expired', onExpired);
+    return () => window.removeEventListener('pharmaseven:subadmin-session-expired', onExpired);
+  }, []);
+
+  const fetchSubAdmin = async (url: string, options: RequestInit = {}) => {
+    const activeToken = token || getValidStoredToken(['subadmin_token'], ['SUB_ADMIN', 'SUPER_ADMIN']);
+    if (!activeToken) {
+      expireSubAdminSession();
+      return new Response(
+        JSON.stringify({ success: false, sessionExpired: true, message: 'Sub-Admin session expired. Please sign in again.' }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    const res = await fetch(url, {
+      ...options,
+      headers: {
+        ...(options.headers || {}),
+        Authorization: `Bearer ${activeToken}`
+      }
+    });
+    if (res.status === 401) {
+      expireSubAdminSession('Your Sub-Admin session expired or server security key updated. Please sign in again.');
+      return new Response(
+        JSON.stringify({ success: false, sessionExpired: true, message: 'Sub-Admin session expired. Please sign in again.' }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return res;
+  };
+
   // Data Loaders
   const loadScopedData = async () => {
     if (!token) return;
     setLoading(true);
     try {
-      const headers = { Authorization: `Bearer ${token}` };
-
       if (hasScope('SUPPORT_TICKETS_VIEW')) {
-        const res = await fetch('/api/sub-admin/tickets', { headers });
+        const res = await fetchSubAdmin('/api/sub-admin/tickets');
         if (res.ok) setTickets(await res.json());
       }
       if (hasScope('PAYMENTS_VIEW')) {
-        const res = await fetch('/api/sub-admin/payments', { headers });
+        const res = await fetchSubAdmin('/api/sub-admin/payments');
         if (res.ok) setPayments(await res.json());
       }
       if (hasScope('HARDWARE_VIEW') || hasScope('DEVICES_VIEW')) {
-        const res = await fetch('/api/sub-admin/devices', { headers });
+        const res = await fetchSubAdmin('/api/sub-admin/devices');
         if (res.ok) setDevices(await res.json());
       }
       if (hasScope('LICENSES_VIEW')) {
-        const res = await fetch('/api/sub-admin/licenses', { headers });
+        const res = await fetchSubAdmin('/api/sub-admin/licenses');
         if (res.ok) setLicenses(await res.json());
       }
     } catch (err) {
