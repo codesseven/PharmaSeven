@@ -105,7 +105,16 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
     isSyncingRef.current = isSyncing;
   }, [isSyncing]);
 
-  const getActiveTenantId = () => localStorage.getItem('tenant_id') || sessionStorage.getItem('tenant_id') || '';
+  const getActiveTenantId = () => {
+    const explicit = localStorage.getItem('tenant_id') || sessionStorage.getItem('tenant_id');
+    if (explicit) return explicit;
+    try {
+      const rawUser = localStorage.getItem('auth_user') || sessionStorage.getItem('auth_user');
+      const parsed = rawUser ? JSON.parse(rawUser) : null;
+      if (parsed?.tenantId) return String(parsed.tenantId);
+    } catch {}
+    return '';
+  };
   const getAuthToken = () =>
     localStorage.getItem('auth_token') ||
     sessionStorage.getItem('auth_token') ||
@@ -197,7 +206,7 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setLastSyncReport(report);
       }
 
-      if (report?.success) {
+      if (report?.success && (!report?.summary || ((report.summary.conflicts || 0) === 0 && (report.summary.failed || 0) === 0))) {
         const now = report.serverTimestamp || new Date().toISOString();
         setLastSyncTime(now);
         localStorage.setItem('pharmaseven_last_sync', now);
@@ -211,48 +220,87 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await refreshEmergencySnapshotFromCloud();
       }
       return Boolean(report?.success);
-    } catch (err) {
-      console.warn('[SYNC ENGINE] Cloud recovery sync deferred:', err);
+    } catch (err: any) {
+      const msg = err?.message || 'Cloud recovery sync deferred cleanly';
+      console.warn('[SYNC ENGINE] Cloud recovery sync deferred:', msg);
+      setLastSyncReport({
+        success: false,
+        summary: { total: 1, synced: 0, duplicateSkipped: 0, conflicts: 0, failed: 1 },
+        reportItems: [
+          {
+            idempotencyKey: `SYNC-ERR-${Date.now()}`,
+            invoiceNumber: 'BATCH-SYNC',
+            status: 'FAILED',
+            message: msg
+          }
+        ]
+      });
       return false;
     } finally {
       setIsSyncing(false);
     }
   };
 
-  // Initial sync & periodic heartbeat (every 10 seconds)
-  useEffect(() => {
-    const checkConnectivityAndSync = async () => {
-      if (simulatedOfflineState) {
-        setIsOnline(false);
-        await refreshEmergencyState();
-        return;
-      }
+  const probeConnectivityAndSync = async () => {
+    if (simulatedOfflineState) {
+      setIsOnline(false);
+      await refreshEmergencyState();
+      return false;
+    }
 
+    const probeOnce = async (): Promise<boolean> => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
       try {
-        const res = await fetch('/api/sync/status', { method: 'GET', cache: 'no-store' });
-        if (res.ok) {
-          setIsOnline(true);
-          if (isDesktopElectron) {
-            await refreshEmergencyState();
-            const st = await desktopApi.getEmergencyStatus(getActiveTenantId() || null);
-            const hasPending = (st?.pendingBills || []).some((b: any) => b.status === 'PENDING');
-            if (hasPending && !isSyncingRef.current) {
-              await executeSync(false);
-            }
-          }
-        } else {
-          setIsOnline(false);
-          if (isDesktopElectron) await refreshEmergencyState();
-        }
+        const res = await fetch('/api/sync/status', { method: 'GET', cache: 'no-store', signal: ctrl.signal });
+        return res.ok;
       } catch {
-        setIsOnline(false);
-        if (isDesktopElectron) await refreshEmergencyState();
+        return false;
+      } finally {
+        clearTimeout(timer);
       }
     };
 
-    checkConnectivityAndSync();
-    const heartbeat = setInterval(checkConnectivityAndSync, 10000);
-    return () => clearInterval(heartbeat);
+    let onlineOk = typeof navigator !== 'undefined' && navigator.onLine === false ? false : await probeOnce();
+    if (!onlineOk && !isDesktopElectron && typeof navigator !== 'undefined' && navigator.onLine !== false) {
+      await new Promise((r) => setTimeout(r, 900));
+      onlineOk = await probeOnce();
+    }
+
+    if (onlineOk) {
+      setIsOnline(true);
+      if (isDesktopElectron) {
+        await refreshEmergencyState();
+        const st = await desktopApi.getEmergencyStatus(getActiveTenantId() || null);
+        const hasPending = (st?.pendingBills || []).some((b: any) => b.status === 'PENDING');
+        if (hasPending && !isSyncingRef.current) {
+          await executeSync(false);
+        }
+      }
+      return true;
+    }
+
+    setIsOnline(false);
+    if (isDesktopElectron) await refreshEmergencyState();
+    return false;
+  };
+
+  // Initial sync, instant browser network listeners & periodic heartbeat (every 10 seconds)
+  useEffect(() => {
+    void probeConnectivityAndSync();
+    const heartbeat = setInterval(() => void probeConnectivityAndSync(), 10000);
+    const onBrowserOnline = () => void probeConnectivityAndSync();
+    const onBrowserOffline = () => {
+      setIsOnline(false);
+      if (isDesktopElectron) void refreshEmergencyState();
+    };
+    window.addEventListener('online', onBrowserOnline);
+    window.addEventListener('offline', onBrowserOffline);
+    return () => {
+      clearInterval(heartbeat);
+      window.removeEventListener('online', onBrowserOnline);
+      window.removeEventListener('offline', onBrowserOffline);
+    };
   }, [simulatedOfflineState, isDesktopElectron]);
 
   // Cache encrypted POS snapshot every 3 minutes when online in Desktop Electron
@@ -319,6 +367,9 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const triggerManualSync = async (forceAcceptStockConflict = false): Promise<boolean> => {
+    if (!isDesktopElectron) {
+      return probeConnectivityAndSync();
+    }
     return executeSync(forceAcceptStockConflict);
   };
 

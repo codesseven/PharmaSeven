@@ -486,13 +486,23 @@ class EmergencyOfflineVault {
     const q = String(search || '').trim().toLowerCase();
     let meds = Array.isArray(snap.medicines) ? snap.medicines : [];
     if (q) {
-      meds = meds.filter(
-        (m) =>
-          (m.name && m.name.toLowerCase().includes(q)) ||
-          (m.genericName && m.genericName.toLowerCase().includes(q)) ||
-          (m.barcode && String(m.barcode).toLowerCase().includes(q)) ||
-          (m.rackNumber && m.rackNumber.toLowerCase().includes(q))
-      );
+      meds = meds
+        .filter(
+          (m) =>
+            (m.name && m.name.toLowerCase().includes(q)) ||
+            (m.genericName && m.genericName.toLowerCase().includes(q)) ||
+            (m.brand && m.brand.toLowerCase().includes(q)) ||
+            (m.salt && m.salt.toLowerCase().includes(q)) ||
+            (m.barcode && String(m.barcode).toLowerCase().includes(q)) ||
+            (m.rackNumber && m.rackNumber.toLowerCase().includes(q))
+        )
+        .slice(0, 80);
+    } else if (meds.length > 80) {
+      const fastKeywords = ['dolo', 'augmentin', 'pan-d', 'azithral', 'shelcal', 'telma', 'combiflam', 'calpol'];
+      const fast = meds.filter((m) => fastKeywords.some((fk) => String(m.name || '').toLowerCase().includes(fk))).slice(0, 30);
+      const fastIds = new Set(fast.map((m) => m.id));
+      const rest = meds.filter((m) => !fastIds.has(m.id)).slice(0, 80 - fast.length);
+      meds = [...fast, ...rest];
     }
 
     return {
@@ -534,15 +544,21 @@ class EmergencyOfflineVault {
     const txId = `ETX-${trustedNowMs}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const idempotencyKey = billPayload.idempotencyKey || `OFFLINE-${tenantCode}-${trustedNowMs}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const invoiceNumber = billPayload.invoiceNumber || `OFF/${trustedDateObj.getFullYear().toString().slice(-2)}/${String(trustedNowMs).slice(-5)}`;
+    const committedIso = trustedDateObj.toISOString();
 
     const recordPayload = {
       ...billPayload,
+      id: txId,
       txId,
+      date: billPayload.date || committedIso,
       idempotencyKey,
       invoiceNumber,
+      customerName: billPayload.customerName || billPayload.buyerName || 'Walk-in Customer',
+      customerPhone: billPayload.customerPhone || billPayload.buyerPhone || null,
+      paymentMethod: billPayload.paymentMethod || billPayload.paymentMode || 'Cash',
       tenantCode,
       stockVersionHash: snap?.versionHash || null,
-      offlineCommittedAt: trustedDateObj.toISOString()
+      offlineCommittedAt: committedIso
     };
 
     // Update cached batch snapshot locally so subsequent emergency bills reflect local deductions cleanly

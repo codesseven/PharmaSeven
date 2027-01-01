@@ -74,6 +74,7 @@ import {
   Camera
 } from 'lucide-react';
 import { useTrustedClock, getTrustedNowMs, getTrustedIsoDate, formatTrustedDate, formatTrustedTime } from '../../utils/trustedClock';
+import { useSync } from '../../context/SyncContext';
 import { CameraBarcodeScannerModal } from '../CameraBarcodeScannerModal';
 import { ScannerStatusBadge } from '../common/ScannerStatusBadge';
 import { BarcodeLabelPrintStudioModal, type PrintableBarcodeItem } from '../modals/BarcodeLabelPrintStudioModal';
@@ -114,6 +115,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'overview' | 'orders' | 'retailers' | 'catalog' | 'warehouses' | 'wholesale_pos'>(initialTab);
   const { dateFormatted: liveDateFormatted, timeFormatted: liveTimeFormatted } = useTrustedClock(1000);
+  const { isOnline, refreshEmergencyState } = useSync();
   const [depotInvoices, setDepotInvoices] = useState<any[]>([]);
   const [depotBatches, setDepotBatches] = useState<any[]>([]);
   const [isCameraScannerOpen, setIsCameraScannerOpen] = useState<boolean>(false);
@@ -449,7 +451,7 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
 
   useEffect(() => {
     fetchDistributorData();
-  }, [activeTenant]);
+  }, [activeTenant, isOnline]);
 
   useRealtimeRefresh(['distributor', 'purchases', 'inventory', 'batches', 'accounts', 'suppliers', 'customers', 'dashboard', 'sync'], () => {
     void fetchDistributorData(true);
@@ -805,18 +807,33 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
     }
 
     try {
+      const wsInvoiceNum = `WS-POS-26-${Math.floor(1000 + Math.random() * 9000)}`;
+      const wsIdempotencyKey = `WS-${activeTenant}-${getTrustedNowMs()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
       const payload = {
+        invoiceNumber: wsInvoiceNum,
+        idempotencyKey: wsIdempotencyKey,
         buyerType: posBuyerType,
         buyerName,
+        customerName: buyerName,
         buyerPhone,
+        customerPhone: buyerPhone,
         buyerGstin,
         buyerDlNo,
         buyerAddress,
         retailerTenantId: selectedRet?.retailerTenantId || selectedRet?.id || posSelectedRetailerId,
         paymentMode: posPaymentMode,
+        paymentMethod: posPaymentMode,
         tenderedCash: posTenderedCash,
         cashDiscountPercent: posCashDiscountPercent,
         isInterState,
+        subTotal,
+        discountTotal: cashDiscountAmount,
+        taxableAmount,
+        cgst: isInterState ? 0 : totalTax / 2,
+        sgst: isInterState ? 0 : totalTax / 2,
+        igst: isInterState ? totalTax : 0,
+        roundOff,
+        grandTotal,
         items: posCart
       };
 
@@ -831,9 +848,15 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
 
       if (res.ok) {
         const data = await res.json();
-        const invNum = data.invoiceNumber || `WS-POS-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+        const invNum = data.invoiceNumber || wsInvoiceNum;
 
-        const successMessage = data.syncedToRetailer
+        if (data.txId) {
+          await refreshEmergencyState();
+        }
+
+        const successMessage = data.txId
+          ? `⚡ Emergency Offline Wholesale Bill #${invNum} Encrypted & Saved in Local Vault!`
+          : data.syncedToRetailer
           ? `✅ Tax Invoice ${invNum} generated! Auto-inwarded to Chemist (${data.retailerName || buyerName}) with notification.`
           : `✅ Wholesale Tax Invoice ${invNum} generated & stock deducted!`;
 
@@ -880,7 +903,11 @@ export const DistributorDashboard: React.FC<DistributorDashboardProps> = ({
 
         setPosCart([]);
         setPosCreditOverride(false);
-        fetchDistributorData();
+        if (isOnline) {
+          fetchDistributorData();
+        } else {
+          fetchDistributorData(true);
+        }
       } else {
         const errData = await res.json().catch(() => null);
         const errMsg = errData?.message || errData?.error || 'Failed to generate wholesale bill. Please check logs.';

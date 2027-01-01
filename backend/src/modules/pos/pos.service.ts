@@ -177,6 +177,15 @@ export class PosService {
       (targetBranchId ? tenant.branches.find(b => b.id === targetBranchId || b.branchCode === targetBranchId) : null) ||
       tenant.branches[0];
 
+    if (billData.idempotencyKey) {
+      const existingDup = await this.prisma.invoice.findFirst({
+        where: { tenantId: tenant.id, idempotencyKey: String(billData.idempotencyKey) }
+      });
+      if (existingDup) {
+        return { success: true, invoice: existingDup, duplicateSkipped: true };
+      }
+    }
+
     const currentYearShort = new Date().getFullYear().toString().slice(-2);
     const invoicePrefix = tenantCode.toUpperCase().includes('RETAIL') ? `PS/DF/${currentYearShort}/` : `PS/${tenantCode.slice(-4)}/${currentYearShort}/`;
 
@@ -316,6 +325,7 @@ export class PosService {
               branchId: branch?.id,
               customerId,
               invoiceNumber,
+              ...(billData.idempotencyKey ? { idempotencyKey: String(billData.idempotencyKey) } : {}),
               date: getTrustedDate(),
               doctorName,
               doctorRegNo,

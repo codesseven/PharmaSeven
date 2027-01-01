@@ -536,7 +536,7 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
       fetchLiveCatalog(searchQuery);
     }, 40);
     return () => clearTimeout(timer);
-  }, [searchQuery]);
+  }, [searchQuery, isOnline]);
 
   // Pre-load all customers and doctors into memory for 0ms instant search
   const refreshCustomersCache = async () => {
@@ -1410,11 +1410,14 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
     const finalCollectedBy = collectedByRelation === 'Self' ? undefined : (collectedByName.trim() ? `${collectedByName.trim()} (${collectedByRelation})` : collectedByRelation);
 
     const invoiceNum = `PS/${currentBranch.code}/26/${Math.floor(1090 + Math.random() * 9000)}`;
+    const idempotencyKey = `POS-${currentBranch.code}-${getTrustedNowMs()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     const snapshotCart = [...cart];
     const snapshotPaymentMethod = effectivePaymentMethod;
     const snapshotUpiRef = upiRef;
     const snapshotHasSchH = hasScheduleH;
     const billPayload = {
+      invoiceNumber: invoiceNum,
+      idempotencyKey,
       branchId: currentBranch.id,
       customerId: selectedCustomer ? selectedCustomer.id : undefined,
       customerName: finalCustomerName,
@@ -1451,9 +1454,9 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
       cashierName: 'Chief Pharmacist'
     };
 
-    // MILLISECOND OPTIMISTIC CHECKOUT FOR WINDOWS DESKTOP (.EXE)
-    // Completes UI, Receipt, Audio & Cart Reset in <5ms while syncing to Cloud / Local Vault asynchronously!
-    if (isDesktopElectron) {
+    // MILLISECOND OPTIMISTIC CHECKOUT FOR ONLINE WINDOWS DESKTOP (.EXE)
+    // When offline (Emergency Mode), await Vault commit synchronously so 24h/license checks gate before receipt!
+    if (isDesktopElectron && isOnline) {
       const instantId = `INV-${getTrustedNowMs()}`;
       const instantInvoice: Invoice = {
         id: instantId,
@@ -1557,10 +1560,11 @@ export const POSBillingPage: React.FC<POSBillingPageProps> = ({
 
       if (res.ok) {
         const result = await res.json();
+        const resolvedInv = result.invoice || {};
         const createdInv: Invoice = {
-          id: result.invoice.id,
-          invoiceNumber: result.invoice.invoiceNumber,
-          date: result.invoice.date,
+          id: resolvedInv.id || resolvedInv.txId || result.txId || `INV-${getTrustedNowMs()}`,
+          invoiceNumber: resolvedInv.invoiceNumber || result.invoiceNumber || invoiceNum,
+          date: resolvedInv.date || getTrustedIsoString(),
           branchId: currentBranch.id,
           branchName: currentBranch.name,
           customerId: selectedCustomer?.id || 'WALK-IN',

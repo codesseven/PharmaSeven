@@ -773,7 +773,13 @@ async function startCloudProxyShellServer() {
           }
 
           // Guard against raw HTML gateway pages (e.g. Render 502/503 cold-start) breaking auth JSON parsing
-          if (isAuthRoute && cloudRes.status >= 500 && !resContentType.toLowerCase().includes('application/json')) {
+          const isGatewayOutage =
+            cloudRes.status === 502 ||
+            cloudRes.status === 503 ||
+            cloudRes.status === 504 ||
+            (cloudRes.status >= 500 && !resContentType.toLowerCase().includes('application/json'));
+
+          if (isAuthRoute && isGatewayOutage) {
             res.writeHead(503, {
               'content-type': 'application/json',
               'x-trusted-server-epoch': String(trustedMs),
@@ -787,6 +793,22 @@ async function startCloudProxyShellServer() {
               })
             );
             return;
+          }
+
+          // For non-auth routes, treat upstream gateway 502/503/504 outage identically to unreachable Cloud -> fail cleanly into Desktop Emergency Offline POS
+          if (!isAuthRoute && isGatewayOutage) {
+            throw new Error(`UPSTREAM_GATEWAY_UNAVAILABLE_${cloudRes.status}`);
+          }
+
+          if (cloudRes.ok && pathname === '/api/sync/status') {
+            try {
+              const qCounts = vault.getQueueCounts();
+              vault.tickTimer({
+                isOnline: true,
+                trustedServerTimeUtc: new Date(trustedMs).toISOString(),
+                syncComplete: qCounts.pending === 0 && qCounts.failed === 0 && qCounts.conflict === 0
+              });
+            } catch {}
           }
 
           const outHeaders = {
@@ -902,7 +924,28 @@ async function startCloudProxyShellServer() {
         return;
       }
 
-      if (pathname === '/api/pos/checkout' && req.method === 'POST') {
+      if (pathname === '/api/distributor/products' && req.method === 'GET') {
+        const q = reqUrl.searchParams.get('search') || reqUrl.searchParams.get('q') || '';
+        const snap = vault.getCatalogSnapshot(tenantCode, q);
+        const mapped = (snap.medicines || []).map((m) => {
+          const mrp = Number(m.mrp || 100);
+          const ptr = Number(m.sellingPrice || Math.round(mrp * 0.82 * 100) / 100);
+          return {
+            ...m,
+            ptr,
+            availableStock: Number(m.currentStock || 0),
+            packSize: m.unit || '10x10 Strips',
+            dosageForm: m.category || 'Tablet',
+            moq: 1,
+            scheme: 'Standard Offline PTR'
+          };
+        });
+        res.writeHead(200, { 'content-type': 'application/json', 'x-emergency-stale-snapshot': 'true' });
+        res.end(JSON.stringify(mapped));
+        return;
+      }
+
+      if ((pathname === '/api/pos/checkout' || pathname === '/api/distributor/pos-bill') && req.method === 'POST') {
         const sealedSec = vault.getDesktopSecurityState(tenantCode);
         if (sealedSec && sealedSec.action && sealedSec.action !== 'ALLOW') {
           res.writeHead(403, { 'content-type': 'application/json' });
@@ -918,7 +961,10 @@ async function startCloudProxyShellServer() {
           const parsed = JSON.parse((bodyBuf || Buffer.from('{}')).toString('utf8'));
           const committed = vault.commitOfflineBill(tenantCode, parsed);
           res.writeHead(200, { 'content-type': 'application/json' });
-          res.end(JSON.stringify(committed));
+          res.end(JSON.stringify({
+            ...committed,
+            retailerName: parsed?.buyerName || committed?.invoice?.customerName || 'Walk-in Chemist'
+          }));
         } catch (err) {
           const msg = err?.message || 'Offline checkout blocked';
           const status = msg.includes('OFFLINE_24H_EXPIRED') || msg.includes('SUBSCRIPTION_EXPIRED') ? 403 : 400;
@@ -2505,7 +2551,12 @@ ipcMain.handle('desktop:install-update', async (evt, payload) => {
 // EMERGENCY OFFLINE POS IPC ENDPOINTS
 ipcMain.handle('emergency:get-status', async (_evt, tenantCode) => {
   const conn = await checkCloudConnectivity();
-  const timer = vault.tickTimer({ isOnline: conn.reachable, trustedServerTimeUtc: conn.serverTimeUtc });
+  const qCounts = vault.getQueueCounts();
+  const timer = vault.tickTimer({
+    isOnline: conn.reachable,
+    trustedServerTimeUtc: conn.serverTimeUtc,
+    syncComplete: conn.reachable && qCounts.pending === 0 && qCounts.failed === 0 && qCounts.conflict === 0
+  });
   const pendingBills = vault.getBills(tenantCode || null, false);
   const catalog = tenantCode ? vault.getCatalogSnapshot(tenantCode, '') : { medicines: [], snapshotTimeUtc: null };
   return {
