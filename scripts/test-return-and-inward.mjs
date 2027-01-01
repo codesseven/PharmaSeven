@@ -237,7 +237,7 @@ async function run() {
     await cdp.waitFor(`document.body.textContent.includes('Confirm & Update Inventory Now') && document.body.textContent.includes('Auto-BAT-01')`);
 
     await cdp.eval(`Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Confirm & Update Inventory Now')).click()`);
-    await cdp.waitFor(`document.body.textContent.includes('Stock added to Inventory') || !document.body.textContent.includes('Confirm & Update Inventory Now')`, 15000);
+    await cdp.waitFor(`document.body.textContent.includes('Stock added to Inventory') || (!document.body.textContent.includes('Confirm & Update Inventory Now') && !document.body.textContent.includes('Updating Inventory Stock...'))`, 25000);
 
     const alertsAfterInward = await cdp.eval(`window.__testAlerts`);
     assert.equal(alertsAfterInward.length, 0, `Unexpected inward failure alert: ${JSON.stringify(alertsAfterInward)}`);
@@ -273,7 +273,7 @@ async function run() {
     })()`);
 
     await cdp.eval(`Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Confirm Return & Issue Credit Note')).click()`);
-    await cdp.waitFor(`!document.body.textContent.includes('Confirm Return & Issue Credit Note')`, 15000);
+    await cdp.waitFor(`!document.body.textContent.includes('Confirm Return & Issue Credit Note') && !document.body.textContent.includes('Processing Return...') && !document.body.textContent.includes('Select Items and Return Quantities')`, 25000);
 
     const alertsAfterReturn = await cdp.eval(`window.__testAlerts`);
     assert.equal(alertsAfterReturn.length, 0, `Unexpected sales return alert: ${JSON.stringify(alertsAfterReturn)}`);

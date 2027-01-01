@@ -64,6 +64,19 @@ export class PurchasesService {
     const grnNumber = `GRN-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
     const result = await this.prisma.$transaction(async (tx) => {
+      // Preload existing medicine names once (id + name only) to avoid scanning 14,500+ rows inside the item loop
+      const existingMedRows = await tx.medicine.findMany({
+        where: { tenantId: tenant.id },
+        select: { id: true, name: true }
+      });
+      const medIdByNameLower = new Map<string, string>();
+      const medIdSet = new Set<string>();
+      for (const m of existingMedRows) {
+        medIdSet.add(m.id);
+        const key = m.name.trim().toLowerCase();
+        if (!medIdByNameLower.has(key)) medIdByNameLower.set(key, m.id);
+      }
+
       // 1. Supplier lookup (validate passed ID belongs to tx.supplier; fallback lookup/create by name)
       let validSupplierId: string | null = null;
       if (supplierId) {
@@ -73,13 +86,8 @@ export class PurchasesService {
         if (existingById) validSupplierId = existingById.id;
       }
       if (!validSupplierId && supplierName) {
-        let supp = await tx.supplier.findFirst({
-          where: { tenantId: tenant.id, name: { equals: supplierName, mode: 'insensitive' } }
-        });
-        if (!supp) {
-          const allSupps = await tx.supplier.findMany({ where: { tenantId: tenant.id } });
-          supp = allSupps.find(s => s.name.trim().toLowerCase() === String(supplierName).trim().toLowerCase()) || null;
-        }
+        const allSupps = await tx.supplier.findMany({ where: { tenantId: tenant.id } });
+        let supp = allSupps.find(s => s.name.trim().toLowerCase() === String(supplierName).trim().toLowerCase()) || null;
         if (!supp) {
           supp = await tx.supplier.create({
             data: {
@@ -114,22 +122,16 @@ export class PurchasesService {
         const unitMrp = Number(item.mrp) || (unitCost > 0 ? unitCost * 1.25 : 100);
 
         let medId: string | null = null;
-        if (item.medicineId) {
-          const validMed = await tx.medicine.findFirst({
-            where: { id: item.medicineId, tenantId: tenant.id }
-          });
-          if (validMed) medId = validMed.id;
+        if (item.medicineId && medIdSet.has(item.medicineId)) {
+          medId = item.medicineId;
         }
         if (!medId) {
-          let med = await tx.medicine.findFirst({
-            where: { tenantId: tenant.id, name: { equals: medName, mode: 'insensitive' } }
-          });
-          if (!med) {
-            const allMeds = await tx.medicine.findMany({ where: { tenantId: tenant.id } });
-            med = allMeds.find(m => m.name.trim().toLowerCase() === medName.toLowerCase()) || null;
-          }
-          if (!med) {
-            med = await tx.medicine.create({
+          const nameKey = medName.toLowerCase();
+          const matchedId = medIdByNameLower.get(nameKey);
+          if (matchedId) {
+            medId = matchedId;
+          } else {
+            const med = await tx.medicine.create({
               data: {
                 tenantId: tenant.id,
                 name: medName,
@@ -141,8 +143,10 @@ export class PurchasesService {
                 sellingPrice: unitMrp
               }
             });
+            medId = med.id;
+            medIdSet.add(med.id);
+            medIdByNameLower.set(nameKey, med.id);
           }
-          medId = med.id;
         }
 
         const batchNum = String(item.batchNumber || item.batchNo || `BAT-${batchStamp}-${String(itemIdx + 1).padStart(2, '0')}`).trim();
@@ -223,7 +227,7 @@ export class PurchasesService {
           itemsJson: items
         }
       });
-    });
+    }, { timeout: 30000, maxWait: 10000 });
 
     try {
       await this.accountingPosting?.postPurchase(tenant.id, result, supplierName);

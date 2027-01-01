@@ -174,6 +174,18 @@ export class SyncController {
   }
 
   @Public()
+  @Get('sync/database/status')
+  async getSyncDbStatus() {
+    return this.syncService.getDatabaseStatus();
+  }
+
+  @Public()
+  @Get('health')
+  async getHealthStatus() {
+    return this.syncService.getDatabaseStatus();
+  }
+
+  @Public()
   @Get('desktop/health')
   async getDesktopHealth() {
     return this.syncService.getDatabaseStatus();

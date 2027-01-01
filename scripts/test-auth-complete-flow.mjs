@@ -242,7 +242,47 @@ async function run() {
       body: JSON.stringify({ identifier: 'kavita@sahyadricare.in', password: 'NewStrong@2027' })
     });
     assert.equal(newPwdLogin.status, 200, 'New password must work immediately after OTP reset');
-    console.log('[PASS] Registration OTP + Forgot Password OTP Reset verified cleanly');
+    const newPwdAuth = await newPwdLogin.json();
+
+    // Verify Global Master Product Directory -> Store Import works cleanly for newly registered store & never leaks TENANT_NOT_FOUND
+    const masterListRes = await fetch(`${testBase}/api/tenant/master-medicines`);
+    assert.equal(masterListRes.ok, true);
+    const masterList = await masterListRes.json();
+    const azithral = masterList.find((m) => String(m.name || '').includes('Azithral 500')) || masterList[0];
+    assert.ok(azithral?.id, 'Global Master Directory must include standard catalog formulations');
+
+    const importRes = await fetch(`${testBase}/api/tenant/import-master-medicine`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${newPwdAuth.token}`,
+        'x-tenant-id': newPwdAuth.tenant.id
+      },
+      body: JSON.stringify({
+        masterMedicineId: azithral.id,
+        purchasePrice: 95,
+        sellingPrice: 120,
+        rackNumber: 'Rack A-1',
+        openingQty: 50,
+        batchNumber: 'AZT27B10',
+        expiryDate: '2028-12-31'
+      })
+    });
+    const importBody = await importRes.json().catch(() => ({}));
+    assert.ok(
+      importRes.status === 201 || (importRes.status === 400 && importBody?.error === 'ALREADY_EXISTS'),
+      `Master Directory import failed unexpectedly (${importRes.status}): ${JSON.stringify(importBody)}`
+    );
+
+    const missingTenantRes = await fetch(`${testBase}/api/medicines`, {
+      headers: {
+        Authorization: `Bearer ${newPwdAuth.token}`,
+        'x-tenant-id': 'TNT-NONEXISTENT-999'
+      }
+    });
+    assert.equal(missingTenantRes.status, 400, 'Explicit non-existent tenant ID still rejects with 400 TENANT_NOT_FOUND');
+
+    console.log('[PASS] Registration OTP + Forgot Password OTP Reset + Master Directory Import verified cleanly');
 
     // Also test SuperAdmin & SubAdmin login case-insensitivity
     const saRes = await fetch(`${testBase}/api/super-admin/auth/login`, {

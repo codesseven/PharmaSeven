@@ -159,6 +159,8 @@ function parseAlertMetadata(rawMessage: string): {
     lower.includes('unable') ||
     lower.includes('cannot') ||
     lower.includes('not found') ||
+    lower.includes('not_found') ||
+    lower.includes('does not exist') ||
     lower.includes('invalid') ||
     lower.includes('failure')
   ) {

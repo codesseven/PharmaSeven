@@ -304,7 +304,17 @@ if (typeof window !== 'undefined' && !window.__pharmaseven_fetch_patched) {
   };
   startTrustedClockBackgroundSync();
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-    const activeTenantId = localStorage.getItem('tenant_id') || sessionStorage.getItem('tenant_id') || 'TNT-RETAIL-001';
+    const resolveActiveTenantId = (): string => {
+      const explicit = localStorage.getItem('tenant_id') || sessionStorage.getItem('tenant_id');
+      if (explicit) return explicit;
+      try {
+        const rawUser = localStorage.getItem('auth_user') || sessionStorage.getItem('auth_user');
+        const parsed = rawUser ? JSON.parse(rawUser) : null;
+        if (parsed?.tenantId) return String(parsed.tenantId);
+      } catch {}
+      return 'TNT-RETAIL-001';
+    };
+    const activeTenantId = resolveActiveTenantId();
     const urlStr = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
     const lowerUrlStr = urlStr.toLowerCase();
     const authToken = lowerUrlStr.includes('/api/super-admin/')
@@ -419,7 +429,14 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [tenantId, setTenantId] = useState<string>(() => {
-    return localStorage.getItem('tenant_id') || sessionStorage.getItem('tenant_id') || 'TNT-RETAIL-001';
+    const stored = localStorage.getItem('tenant_id') || sessionStorage.getItem('tenant_id');
+    if (stored) return stored;
+    try {
+      const rawUser = localStorage.getItem('auth_user') || sessionStorage.getItem('auth_user');
+      const parsed = rawUser ? JSON.parse(rawUser) : null;
+      if (parsed?.tenantId) return String(parsed.tenantId);
+    } catch {}
+    return 'TNT-RETAIL-001';
   });
 
   const [storeProfile, setStoreProfile] = useState<PharmacyProfile>(() => {
@@ -439,6 +456,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (parsed && typeof parsed === 'object') {
           return {
             ...parsed,
+            name: parsed.name || parsed.fullName || (typeof parsed.email === 'string' ? parsed.email.split('@')[0] : '') || 'Authorized User',
             role: normalizeClientRole(parsed.role)
           };
         }
@@ -502,8 +520,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       if (res.ok) {
         const data = await res.json();
+        const effectiveTid = data?.tenantId || targetTenantId;
+        if (data?.tenantId && data.tenantId !== targetTenantId) {
+          setTenantId(data.tenantId);
+          localStorage.setItem('tenant_id', data.tenantId);
+        }
         setStoreProfile(data);
-        localStorage.setItem(`store_profile_${targetTenantId}`, JSON.stringify(data));
+        localStorage.setItem(`store_profile_${effectiveTid}`, JSON.stringify(data));
       }
     } catch {
       // Fallback to local pre-seed
@@ -624,10 +647,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         // 1. Root Super Admin
         if (data.accountType === 'SUPER_ADMIN') {
-          storage.setItem('superadmin_token', data.token);
-          storage.setItem('auth_token', data.token);
-          storage.setItem('auth_user', JSON.stringify(data.user));
-
           const adminUser: User = {
             id: data.user.id,
             name: data.user.name || data.user.fullName || 'CODESSEVEN Master Admin',
@@ -637,6 +656,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             phone: data.user.phone || '+91 99999 00000',
             active: true
           };
+          storage.setItem('superadmin_token', data.token);
+          storage.setItem('auth_token', data.token);
+          storage.setItem('auth_user', JSON.stringify({ ...data.user, ...adminUser }));
+
           setUser(adminUser);
           setActiveRole('Super Admin');
           setIsAuthenticated(true);

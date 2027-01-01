@@ -774,6 +774,7 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
       activePrimaryEngine: engineMode === 'sqlite' ? 'Encrypted Emergency Store' : 'PHARMA SEVEN Cloud Core',
       engineMode,
       databaseHealthy: dbOk,
+      databaseConnected: dbOk,
       dataRoot: this.dataRoot,
       backupDir: this.backupDir,
       sqliteFile: this.sqlitePath,

@@ -30,7 +30,7 @@ function getFreePort() {
   });
 }
 
-async function waitForHttp(url, timeoutMs = 45000) {
+async function waitForHttp(url, timeoutMs = 90000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {

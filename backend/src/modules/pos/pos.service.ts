@@ -17,35 +17,61 @@ export class PosService {
     if (!tenant) return [];
 
     const q = query ? query.trim().toLowerCase() : '';
-    const medicines = await this.prisma.medicine.findMany({
-      where: {
-        tenantId: tenant.id,
-        status: 'Active',
-        ...(q
-          ? {
-              OR: [
-                { name: { contains: q, mode: 'insensitive' } },
-                { genericName: { contains: q, mode: 'insensitive' } },
-                { brand: { contains: q, mode: 'insensitive' } },
-                { manufacturer: { contains: q, mode: 'insensitive' } },
-                { category: { contains: q, mode: 'insensitive' } },
-                { salt: { contains: q, mode: 'insensitive' } },
-                { unit: { contains: q, mode: 'insensitive' } },
-                { barcode: { contains: q, mode: 'insensitive' } },
-                { rackNumber: { contains: q, mode: 'insensitive' } }
-              ]
-            }
-          : {})
-      },
-      include: {
-        batches: {
-          where: { isQuarantined: false, quantity: { gt: 0 } },
-          orderBy: { expiryDate: 'asc' }
-        }
-      },
-      orderBy: { name: 'asc' },
-      take: 50
-    });
+    const batchInclude = {
+      batches: {
+        where: { isQuarantined: false, quantity: { gt: 0 } },
+        orderBy: { expiryDate: 'asc' as const }
+      }
+    };
+
+    let medicines: any[] = [];
+    if (!q) {
+      // Surface flagship fast-moving OTC/Rx counter medicines first on initial POS screen before alphabetical fill
+      const fastKeywords = ['Dolo', 'Augmentin', 'Pan-D', 'Azithral', 'Shelcal', 'Telma', 'Combiflam', 'Calpol', 'Rantac', 'Ecosprin'];
+      const fastMeds = await this.prisma.medicine.findMany({
+        where: {
+          tenantId: tenant.id,
+          status: 'Active',
+          OR: fastKeywords.map(k => ({ name: { contains: k, mode: 'insensitive' } }))
+        },
+        include: batchInclude,
+        orderBy: { name: 'asc' },
+        take: 25
+      });
+      const seenIds = new Set(fastMeds.map(m => m.id));
+      const generalMeds = await this.prisma.medicine.findMany({
+        where: {
+          tenantId: tenant.id,
+          status: 'Active',
+          ...(seenIds.size > 0 ? { id: { notIn: Array.from(seenIds) } } : {})
+        },
+        include: batchInclude,
+        orderBy: { name: 'asc' },
+        take: Math.max(0, 50 - fastMeds.length)
+      });
+      medicines = [...fastMeds, ...generalMeds];
+    } else {
+      medicines = await this.prisma.medicine.findMany({
+        where: {
+          tenantId: tenant.id,
+          status: 'Active',
+          OR: [
+            { name: { contains: q, mode: 'insensitive' } },
+            { genericName: { contains: q, mode: 'insensitive' } },
+            { brand: { contains: q, mode: 'insensitive' } },
+            { manufacturer: { contains: q, mode: 'insensitive' } },
+            { category: { contains: q, mode: 'insensitive' } },
+            { salt: { contains: q, mode: 'insensitive' } },
+            { unit: { contains: q, mode: 'insensitive' } },
+            { barcode: { contains: q, mode: 'insensitive' } },
+            { rackNumber: { contains: q, mode: 'insensitive' } }
+          ]
+        },
+        include: batchInclude,
+        orderBy: { name: 'asc' },
+        take: 50
+      });
+    }
 
     return medicines.map(m => {
       const mappedBatches = m.batches.map(b => ({

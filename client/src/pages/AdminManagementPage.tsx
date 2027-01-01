@@ -638,7 +638,7 @@ export const AdminManagementPage: React.FC = () => {
                     <td className="p-3.5">
                       <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-full bg-teal-100 text-[#008F91] font-bold flex items-center justify-center text-xs">
-                          {u.name.split(' ').map(n => n[0]).slice(0, 2).join('')}
+                          {(u.name || 'U').split(' ').filter(Boolean).map(n => n[0]).slice(0, 2).join('') || 'U'}
                         </div>
                         <div>
                           <div className="font-bold text-slate-900">{u.name}</div>

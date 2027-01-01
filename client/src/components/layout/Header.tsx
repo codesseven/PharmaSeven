@@ -238,14 +238,18 @@ export const Header: React.FC<HeaderProps> = ({
     }
   };
 
-  const userInitials = user?.name
-    ? user.name
+  const displayUserName = String(
+    user?.name || (user as any)?.fullName || user?.email?.split('@')[0] || 'Owner'
+  ).trim() || 'Owner';
+
+  const userInitials = displayUserName
+    ? displayUserName
         .replace(/^(Dr\.?|Mr\.?|Mrs\.?|Ms\.?)\s+/i, '')
         .split(' ')
         .filter(Boolean)
         .slice(0, 2)
         .map(part => part.charAt(0).toUpperCase())
-        .join('') || user.name.charAt(0).toUpperCase()
+        .join('') || displayUserName.charAt(0).toUpperCase()
     : 'U';
 
   const licenseProgressPct = Math.min(100, Math.max(4, Math.round((Math.max(0, daysRemaining) / 365) * 100)));
@@ -475,7 +479,7 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
             <div className="hidden sm:flex flex-col text-left">
               <span className="text-xs font-bold text-slate-900 leading-tight truncate max-w-[90px]">
-                {user ? user.name.split(' ').slice(0, 2).join(' ') : 'Owner'}
+                {displayUserName.split(' ').slice(0, 2).join(' ')}
               </span>
               <span className="text-[10px] text-[#008F91] font-semibold leading-tight">
                 {formatRoleLabel(activeRole)}
@@ -502,7 +506,7 @@ export const Header: React.FC<HeaderProps> = ({
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <p className="text-sm font-extrabold text-white truncate">{user?.name || 'Authorized User'}</p>
+                        <p className="text-sm font-extrabold text-white truncate">{displayUserName}</p>
                         {is2FAVerified && (
                           <span
                             title="Two-Factor Verified Session"

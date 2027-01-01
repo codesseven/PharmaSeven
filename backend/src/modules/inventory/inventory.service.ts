@@ -11,11 +11,18 @@ export class InventoryService {
     return masterMedicinesCatalog;
   }
 
-  async importMasterMedicine(tenantCode: string, dto: any) {
-    const tenant = await this.prisma.tenant.findUnique({
-      where: { tenantCode },
-      include: { branches: true }
+  private async resolveTenantWithBranch(identifier: string) {
+    const clean = String(identifier || '').trim();
+    if (!clean) return null;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clean);
+    return this.prisma.tenant.findFirst({
+      where: isUuid ? { OR: [{ id: clean }, { tenantCode: clean }] } : { tenantCode: clean },
+      include: { branches: { orderBy: { createdAt: 'asc' }, take: 1 } }
     });
+  }
+
+  async importMasterMedicine(tenantCode: string, dto: any) {
+    const tenant = await this.resolveTenantWithBranch(tenantCode);
     if (!tenant) throw new NotFoundException('Tenant not found');
 
     const masterMed = (masterMedicinesCatalog || []).find((m: any) => m.id === dto.masterMedicineId);
@@ -93,10 +100,7 @@ export class InventoryService {
     tenantCode: string,
     dto: { masterMedicineIds?: string[]; openingQty?: number }
   ) {
-    const tenant = await this.prisma.tenant.findUnique({
-      where: { tenantCode },
-      include: { branches: { orderBy: { createdAt: 'asc' }, take: 1 } }
-    });
+    const tenant = await this.resolveTenantWithBranch(tenantCode);
     if (!tenant) throw new NotFoundException('Tenant not found');
 
     const ids = Array.isArray(dto?.masterMedicineIds) ? dto.masterMedicineIds.filter(Boolean) : [];
@@ -128,10 +132,7 @@ export class InventoryService {
     tenantCode: string,
     dto: { productType?: string; openingQty?: number }
   ) {
-    const tenant = await this.prisma.tenant.findUnique({
-      where: { tenantCode },
-      include: { branches: { orderBy: { createdAt: 'asc' }, take: 1 } }
-    });
+    const tenant = await this.resolveTenantWithBranch(tenantCode);
     if (!tenant) throw new NotFoundException('Tenant not found');
 
     const isWholesale =
@@ -162,10 +163,7 @@ export class InventoryService {
   }
 
   async getMedicines(tenantCode: string) {
-    const tenant = await this.prisma.tenant.findUnique({
-      where: { tenantCode },
-      include: { branches: { orderBy: { createdAt: 'asc' }, take: 1 } }
-    });
+    const tenant = await this.resolveTenantWithBranch(tenantCode);
     if (!tenant) return [];
 
     let medicines = await this.prisma.medicine.findMany({

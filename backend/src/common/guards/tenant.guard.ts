@@ -116,18 +116,53 @@ export class TenantGuard implements CanActivate {
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenantId);
 
     // Verify tenant exists in database
-    const tenant = await this.db.tenant.findFirst({
+    let tenant = await this.db.tenant.findFirst({
       where: isUuid
         ? { OR: [{ id: tenantId }, { tenantCode: tenantId }] }
         : { tenantCode: tenantId }
     });
 
+    const isSuper = decodedToken?.role === 'SUPER_ADMIN' || decodedToken?.role === 'SUB_ADMIN';
+
+    // Recover cleanly when client only sent the unconfigured default 'TNT-RETAIL-001' fallback:
+    // 1) Authenticated tenant users bind to their verified JWT store if their store uses another code.
+    // 2) Super Admin / Sub Admin inspecting ERP falls back to the first active non-formulary store.
+    if (!tenant && tenantId === 'TNT-RETAIL-001') {
+      if (!isSuper && (decodedToken?.tenantDbId || (decodedToken?.tenantId && decodedToken.tenantId !== 'TNT-RETAIL-001'))) {
+        tenant = await this.db.tenant.findFirst({
+          where: decodedToken.tenantDbId
+            ? { id: decodedToken.tenantDbId }
+            : { tenantCode: decodedToken.tenantId }
+        });
+      } else if (isSuper) {
+        tenant =
+          (await this.db.tenant.findFirst({
+            where: {
+              tenantCode: { not: 'TNT-MASTER-FORMULARY' },
+              businessType: 'RETAIL_PHARMACY',
+              status: 'ACTIVE'
+            },
+            orderBy: { createdAt: 'asc' }
+          })) ||
+          (await this.db.tenant.findFirst({
+            where: { tenantCode: { not: 'TNT-MASTER-FORMULARY' } },
+            orderBy: { createdAt: 'asc' }
+          }));
+      }
+    }
+
     if (!tenant) {
+      if (
+        decodedToken &&
+        !isSuper &&
+        (tenantId === decodedToken.tenantId || tenantId === decodedToken.tenantDbId || decodedToken.isImpersonatedByAdmin)
+      ) {
+        throw new UnauthorizedException('INVALID_TOKEN: Your store session is out of sync with the database. Please sign in again.');
+      }
       throw new BadRequestException(`TENANT_NOT_FOUND: Business tenant '${tenantId}' does not exist`);
     }
 
     // Verify tenant ownership & active status for regular tenant users
-    const isSuper = decodedToken?.role === 'SUPER_ADMIN' || decodedToken?.role === 'SUB_ADMIN';
     if (decodedToken && !isSuper) {
       // Verify active user status in DB if userId exists
       let userInDb: any = null;
