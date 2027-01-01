@@ -30,6 +30,8 @@ export interface SyncBatchReport {
 
 export interface SyncContextType {
   isOnline: boolean;
+  simulatedOffline: boolean;
+  isWakingCloud: boolean;
   isSyncing: boolean;
   isDesktopElectron: boolean;
   isMobileClient: boolean;
@@ -72,6 +74,7 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
   const [simulatedOfflineState, setSimulatedOfflineState] = useState<boolean>(false);
+  const [isWakingCloud, setIsWakingCloud] = useState<boolean>(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [lastSyncTime, setLastSyncTime] = useState<string>(() => {
     return localStorage.getItem('pharmaseven_last_sync') || new Date().toISOString();
@@ -104,6 +107,20 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     isSyncingRef.current = isSyncing;
   }, [isSyncing]);
+
+  const isOnlineRef = useRef(isOnline);
+  useEffect(() => {
+    isOnlineRef.current = isOnline;
+  }, [isOnline]);
+
+  const simulatedOfflineRef = useRef(simulatedOfflineState);
+  useEffect(() => {
+    simulatedOfflineRef.current = simulatedOfflineState;
+  }, [simulatedOfflineState]);
+
+  const probeInFlightRef = useRef<Promise<boolean> | null>(null);
+  const consecutiveFailuresRef = useRef(0);
+  const fastRecheckTimerRef = useRef<number | null>(null);
 
   const getActiveTenantId = () => {
     const explicit = localStorage.getItem('tenant_id') || sessionStorage.getItem('tenant_id');
@@ -241,67 +258,133 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const probeConnectivityAndSync = async () => {
-    if (simulatedOfflineState) {
-      setIsOnline(false);
-      await refreshEmergencyState();
-      return false;
+  const probeConnectivityAndSync = async (): Promise<boolean> => {
+    if (probeInFlightRef.current) {
+      return probeInFlightRef.current;
     }
 
-    const probeOnce = async (): Promise<boolean> => {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 9000);
-      try {
-        const res = await fetch('/api/sync/status', { method: 'GET', cache: 'no-store', signal: ctrl.signal });
-        return res.ok;
-      } catch {
+    const runProbe = async (): Promise<boolean> => {
+      if (simulatedOfflineRef.current) {
+        consecutiveFailuresRef.current = 0;
+        setIsWakingCloud(false);
+        setIsOnline(false);
+        await refreshEmergencyState();
         return false;
-      } finally {
-        clearTimeout(timer);
       }
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        consecutiveFailuresRef.current = 2;
+        setIsWakingCloud(false);
+        setIsOnline(false);
+        if (isDesktopElectron) await refreshEmergencyState();
+        return false;
+      }
+
+      const probeOnce = async (timeoutMs = 25000): Promise<{ ok: boolean; waking: boolean }> => {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        try {
+          const res = await fetch('/api/sync/status', { method: 'GET', cache: 'no-store', signal: ctrl.signal });
+          if (res.ok) {
+            return { ok: true, waking: false };
+          }
+          const waking = res.status === 502 || res.status === 503 || res.status === 504;
+          return { ok: false, waking };
+        } catch {
+          return { ok: false, waking: false };
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+
+      // First attempt waits up to 25s (handles Render cold starts cleanly without dropping online session)
+      let probe = await probeOnce(25000);
+      if (!probe.ok && !simulatedOfflineRef.current && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        if (probe.waking) {
+          setIsWakingCloud(true);
+        }
+        await new Promise((r) => setTimeout(r, probe.waking ? 2000 : 1200));
+        probe = await probeOnce(25000);
+      }
+
+      if (simulatedOfflineRef.current) {
+        setIsWakingCloud(false);
+        setIsOnline(false);
+        await refreshEmergencyState();
+        return false;
+      }
+
+      if (probe.ok) {
+        consecutiveFailuresRef.current = 0;
+        setIsWakingCloud(false);
+        setIsOnline(true);
+        if (isDesktopElectron) {
+          await refreshEmergencyState();
+          const st = await desktopApi.getEmergencyStatus(getActiveTenantId() || null);
+          const hasPending = (st?.pendingBills || []).some((b: any) => b.status === 'PENDING');
+          if (hasPending && !isSyncingRef.current) {
+            await executeSync(false);
+          }
+        }
+        return true;
+      }
+
+      // Require 2 consecutive probe cycles to fail before flipping an active online session to offline
+      // when browser still reports network active (prevents single-blip / Render warmup false offline).
+      consecutiveFailuresRef.current += 1;
+      if (isOnlineRef.current && consecutiveFailuresRef.current < 2) {
+        if (probe.waking) setIsWakingCloud(true);
+        if (fastRecheckTimerRef.current !== null) window.clearTimeout(fastRecheckTimerRef.current);
+        fastRecheckTimerRef.current = window.setTimeout(() => {
+          fastRecheckTimerRef.current = null;
+          void probeConnectivityAndSync();
+        }, 2500);
+        return true;
+      }
+
+      setIsWakingCloud(false);
+      setIsOnline(false);
+      if (isDesktopElectron) await refreshEmergencyState();
+      return false;
     };
 
-    let onlineOk = typeof navigator !== 'undefined' && navigator.onLine === false ? false : await probeOnce();
-    if (!onlineOk && !isDesktopElectron && typeof navigator !== 'undefined' && navigator.onLine !== false) {
-      await new Promise((r) => setTimeout(r, 900));
-      onlineOk = await probeOnce();
-    }
-
-    if (onlineOk) {
-      setIsOnline(true);
-      if (isDesktopElectron) {
-        await refreshEmergencyState();
-        const st = await desktopApi.getEmergencyStatus(getActiveTenantId() || null);
-        const hasPending = (st?.pendingBills || []).some((b: any) => b.status === 'PENDING');
-        if (hasPending && !isSyncingRef.current) {
-          await executeSync(false);
-        }
+    const p = runProbe().finally(() => {
+      if (probeInFlightRef.current === p) {
+        probeInFlightRef.current = null;
       }
-      return true;
-    }
-
-    setIsOnline(false);
-    if (isDesktopElectron) await refreshEmergencyState();
-    return false;
+    });
+    probeInFlightRef.current = p;
+    return p;
   };
 
-  // Initial sync, instant browser network listeners & periodic heartbeat (every 10 seconds)
+  // Initial sync, instant browser network listeners & adaptive heartbeat (15s online, 5s recovering)
   useEffect(() => {
     void probeConnectivityAndSync();
-    const heartbeat = setInterval(() => void probeConnectivityAndSync(), 10000);
-    const onBrowserOnline = () => void probeConnectivityAndSync();
+    const pollMs = isOnline ? 15000 : 5000;
+    const heartbeat = setInterval(() => void probeConnectivityAndSync(), pollMs);
+    const onBrowserOnline = () => {
+      consecutiveFailuresRef.current = 0;
+      void probeConnectivityAndSync();
+    };
     const onBrowserOffline = () => {
-      setIsOnline(false);
-      if (isDesktopElectron) void refreshEmergencyState();
+      if (!simulatedOfflineRef.current) {
+        setIsWakingCloud(false);
+        setIsOnline(false);
+        if (isDesktopElectron) void refreshEmergencyState();
+      }
     };
     window.addEventListener('online', onBrowserOnline);
     window.addEventListener('offline', onBrowserOffline);
     return () => {
       clearInterval(heartbeat);
+      if (fastRecheckTimerRef.current !== null) {
+        window.clearTimeout(fastRecheckTimerRef.current);
+        fastRecheckTimerRef.current = null;
+      }
       window.removeEventListener('online', onBrowserOnline);
       window.removeEventListener('offline', onBrowserOffline);
     };
-  }, [simulatedOfflineState, isDesktopElectron]);
+  }, [simulatedOfflineState, isDesktopElectron, isOnline]);
 
   // Cache encrypted POS snapshot every 3 minutes when online in Desktop Electron
   useEffect(() => {
@@ -335,15 +418,19 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [isOnline, isDesktopElectron, offlineSince]);
 
   const toggleOnline = async () => {
-    const nextOffline = isOnline;
+    const nextOffline = !simulatedOfflineRef.current;
+    simulatedOfflineRef.current = nextOffline;
     setSimulatedOfflineState(nextOffline);
+    consecutiveFailuresRef.current = 0;
     setIsOnline(!nextOffline);
     if (isDesktopElectron) {
       await desktopApi.setSimulatedOffline(nextOffline);
       await refreshEmergencyState();
       if (!nextOffline) {
-        await executeSync(false);
+        await probeConnectivityAndSync();
       }
+    } else if (!nextOffline) {
+      await probeConnectivityAndSync();
     }
   };
 
@@ -367,9 +454,14 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const triggerManualSync = async (forceAcceptStockConflict = false): Promise<boolean> => {
-    if (!isDesktopElectron) {
-      return probeConnectivityAndSync();
+    if (simulatedOfflineRef.current) {
+      return false;
     }
+    const reachable = await probeConnectivityAndSync();
+    if (!isDesktopElectron) {
+      return reachable;
+    }
+    if (!reachable) return false;
     return executeSync(forceAcceptStockConflict);
   };
 
@@ -400,6 +492,8 @@ export const SyncProvider: React.FC<{ children: React.ReactNode }> = ({ children
     <SyncContext.Provider
       value={{
         isOnline,
+        simulatedOffline: simulatedOfflineState,
+        isWakingCloud,
         isSyncing,
         isDesktopElectron,
         isMobileClient,

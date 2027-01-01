@@ -67,6 +67,7 @@ const MainApp: React.FC = () => {
   const { isAuthenticated, user, tenantId, activeRole, hasPermission, logout } = useAuth();
   const {
     isOnline,
+    isWakingCloud,
     isDesktopElectron,
     isMobileClient,
     requiresCloudLockScreen,
@@ -680,11 +681,11 @@ const MainApp: React.FC = () => {
                   : 'PHARMA SEVEN Web ERP requires an active connection to the Central Cloud Server. Connect to internet or use the Windows Desktop Terminal for 24-hour Emergency Offline POS.'}
               </p>
               <button
-                onClick={() => window.location.reload()}
+                onClick={() => triggerManualSync(false)}
                 className="w-full py-2.5 bg-[#008F91] hover:bg-[#007476] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
-                <span>Retry Cloud Connection</span>
+                <span>{isWakingCloud ? 'Connecting to Cloud Server...' : 'Retry Cloud Connection'}</span>
               </button>
             </div>
           </div>
@@ -819,9 +820,11 @@ const MainApp: React.FC = () => {
               <WifiOff className="w-8 h-8" />
             </div>
             <span className="px-3 py-1 rounded-full bg-rose-100 text-rose-800 text-[10px] font-extrabold uppercase tracking-wider inline-block">
-              {isMobileClient ? 'Mobile Cloud-Only Policy' : 'Cloud Connectivity Lost'}
+              {isWakingCloud ? 'Cloud Server Waking Up' : isMobileClient ? 'Mobile Cloud-Only Policy' : 'Cloud Connectivity Lost'}
             </span>
-            <h1 className="text-xl font-black text-[#003F46]">Internet Connection Unavailable</h1>
+            <h1 className="text-xl font-black text-[#003F46]">
+              {isWakingCloud ? 'Connecting to PHARMA SEVEN Cloud...' : 'Internet Connection Unavailable'}
+            </h1>
             <p className="text-xs text-slate-600 leading-relaxed">
               PHARMA SEVEN ERP operations require an active Cloud server connection. Offline ERP and Mobile offline billing are disabled by security policy. Please restore internet connectivity to continue.
             </p>

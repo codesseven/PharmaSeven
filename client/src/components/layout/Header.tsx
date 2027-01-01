@@ -58,7 +58,7 @@ export const Header: React.FC<HeaderProps> = ({
   const { user, activeRole, baseRole, switchRole, logout, tenantId, storeProfile, is2FAVerified } = useAuth();
   const canSwitchRoles = baseRole === 'Owner' || baseRole === 'Super Admin';
   const formatRoleLabel = (r: Role) => (r === 'Branch Manager' ? 'Store Manager' : r);
-  const { isOnline, toggleOnline, pendingRecords, isSyncing, triggerManualSync } = useSync();
+  const { isOnline, simulatedOffline, toggleOnline, pendingRecords, isSyncing, triggerManualSync } = useSync();
   const { license, licenseStatus, daysRemaining, graceDaysRemaining, isGracePeriod, setIsUpgradeModalOpen } = useLicense();
   const { alerts, totalAlertsCount, dismissAlert, clearAllAlerts } = useSystemAlerts();
 
@@ -309,13 +309,25 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Online / Offline Status Badge */}
         <button
-          onClick={toggleOnline}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+          onClick={() => {
+            if (simulatedOffline) {
+              void toggleOnline();
+            } else {
+              void triggerManualSync(false);
+            }
+          }}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
             isOnline
               ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
               : 'bg-amber-50 text-amber-700 border-amber-300 hover:bg-amber-100 animate-pulse'
           }`}
-          title="Click to toggle Network Simulator (Online/Offline)"
+          title={
+            simulatedOffline
+              ? 'Simulated Offline active — Click to reconnect Cloud'
+              : isOnline
+              ? 'Cloud Connected — Click to verify live connection & sync'
+              : 'Cloud disconnected — Click to retry connection & sync'
+          }
         >
           {isOnline ? (
             <>
@@ -325,7 +337,7 @@ export const Header: React.FC<HeaderProps> = ({
           ) : (
             <>
               <WifiOff className="w-3.5 h-3.5 text-amber-600" />
-              <span>Offline ({pendingRecords.length})</span>
+              <span>{simulatedOffline ? `Simulated Offline (${pendingRecords.length})` : `Offline (${pendingRecords.length})`}</span>
             </>
           )}
         </button>

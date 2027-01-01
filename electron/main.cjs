@@ -535,34 +535,52 @@ async function refreshInternetConsensusTime() {
   return getDesktopTrustedNowMs();
 }
 
+function tickVaultWithSyncState(isOnline, trustedServerTimeUtc = null) {
+  const qCounts = vault.getQueueCounts();
+  return vault.tickTimer({
+    isOnline: Boolean(isOnline),
+    trustedServerTimeUtc,
+    syncComplete: Boolean(isOnline) && qCounts.pending === 0 && qCounts.failed === 0 && qCounts.conflict === 0
+  });
+}
+
 async function checkCloudConnectivity() {
   if (simulatedOffline) {
     return { reachable: false, serverTimeUtc: null };
   }
   const cloudUrl = getCloudApiBaseUrl();
-  try {
-    const t0 = Date.now();
-    const controller = new AbortController();
-    const t = setTimeout(() => controller.abort(), 12000);
-    const res = await fetch(`${cloudUrl}/api/sync/status`, { signal: controller.signal });
-    clearTimeout(t);
-    const rttMs = Date.now() - t0;
-    if (res.ok) {
-      const data = await res.json().catch(() => ({}));
-      const hdrEpoch = Number(res.headers.get('x-trusted-server-epoch') || 0);
-      const parsedUtc = data.serverTimeUtc ? Date.parse(data.serverTimeUtc) : NaN;
-      const trustedMs = hdrEpoch > 1577836800000 ? hdrEpoch + Math.round(rttMs / 2) : (Number.isFinite(parsedUtc) ? parsedUtc + Math.round(rttMs / 2) : null);
-      if (trustedMs) {
-        anchorDesktopTrustedTime(trustedMs, 'CLOUD_SYNC');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const t0 = Date.now();
+      const controller = new AbortController();
+      const t = setTimeout(() => controller.abort(), 25000);
+      const res = await fetch(`${cloudUrl}/api/sync/status`, { signal: controller.signal });
+      clearTimeout(t);
+      const rttMs = Date.now() - t0;
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        const hdrEpoch = Number(res.headers.get('x-trusted-server-epoch') || 0);
+        const parsedUtc = data.serverTimeUtc ? Date.parse(data.serverTimeUtc) : NaN;
+        const trustedMs = hdrEpoch > 1577836800000 ? hdrEpoch + Math.round(rttMs / 2) : (Number.isFinite(parsedUtc) ? parsedUtc + Math.round(rttMs / 2) : null);
+        if (trustedMs) {
+          anchorDesktopTrustedTime(trustedMs, 'CLOUD_SYNC');
+        }
+        return {
+          reachable: true,
+          serverTimeUtc: trustedMs ? new Date(trustedMs).toISOString() : (data.serverTimeUtc || new Date().toISOString()),
+          statusData: data
+        };
       }
-      return {
-        reachable: true,
-        serverTimeUtc: trustedMs ? new Date(trustedMs).toISOString() : (data.serverTimeUtc || new Date().toISOString()),
-        statusData: data
-      };
+      if (attempt === 0 && [502, 503, 504].includes(res.status)) {
+        await new Promise((r) => setTimeout(r, 1500));
+        continue;
+      }
+    } catch {
+      if (attempt === 0 && !simulatedOffline) {
+        await new Promise((r) => setTimeout(r, 1000));
+        continue;
+      }
     }
-  } catch {
-    // Cloud unreachable
   }
   void refreshInternetConsensusTime();
   return { reachable: false, serverTimeUtc: null };
@@ -706,12 +724,20 @@ async function startCloudProxyShellServer() {
           });
 
           const t0 = Date.now();
-          const cloudRes = await fetch(`${cloudUrl}${reqUrl.pathname}${reqUrl.search}`, {
+          let cloudRes = await fetch(`${cloudUrl}${reqUrl.pathname}${reqUrl.search}`, {
             method: req.method,
             headers: forwardHeaders,
             body: bodyBuf && bodyBuf.length > 0 ? bodyBuf : undefined,
             signal: controller.signal
           });
+          if (pathname === '/api/sync/status' && [502, 503, 504].includes(cloudRes.status)) {
+            await new Promise((r) => setTimeout(r, 1500));
+            cloudRes = await fetch(`${cloudUrl}${reqUrl.pathname}${reqUrl.search}`, {
+              method: req.method,
+              headers: forwardHeaders,
+              signal: controller.signal
+            });
+          }
           const rttMs = Date.now() - t0;
           if (t) clearTimeout(t);
 
@@ -802,12 +828,7 @@ async function startCloudProxyShellServer() {
 
           if (cloudRes.ok && pathname === '/api/sync/status') {
             try {
-              const qCounts = vault.getQueueCounts();
-              vault.tickTimer({
-                isOnline: true,
-                trustedServerTimeUtc: new Date(trustedMs).toISOString(),
-                syncComplete: qCounts.pending === 0 && qCounts.failed === 0 && qCounts.conflict === 0
-              });
+              tickVaultWithSyncState(true, new Date(trustedMs).toISOString());
             } catch {}
           }
 
@@ -1529,7 +1550,7 @@ async function createMainWindow() {
   // Advance timer state immediately on startup so reboots & restarts preserve exact elapsed offline duration
   const conn = await checkCloudConnectivity();
   lastCloudOnlineState = conn.reachable;
-  vault.tickTimer({ isOnline: conn.reachable, trustedServerTimeUtc: conn.serverTimeUtc });
+  tickVaultWithSyncState(conn.reachable, conn.serverTimeUtc);
 
   const notifyUpdateIfFound = async (manual = false) => {
     if (!mainWindow || mainWindow.isDestroyed()) return null;
@@ -1570,7 +1591,7 @@ async function createMainWindow() {
     const c = await checkCloudConnectivity();
     const reconnected = lastCloudOnlineState === false && c.reachable === true;
     lastCloudOnlineState = c.reachable;
-    vault.tickTimer({ isOnline: c.reachable, trustedServerTimeUtc: c.serverTimeUtc });
+    tickVaultWithSyncState(c.reachable, c.serverTimeUtc);
     if (reconnected) {
       void notifyUpdateIfFound(false);
     }
@@ -1864,7 +1885,7 @@ function createAtomicVaultBackup(targetDir, tag = 'MANUAL') {
 ipcMain.handle('desktop:get-health', async () => {
   const dataRoot = resolveDataDir();
   const conn = await checkCloudConnectivity();
-  const timer = vault.tickTimer({ isOnline: conn.reachable, trustedServerTimeUtc: conn.serverTimeUtc });
+  const timer = tickVaultWithSyncState(conn.reachable, conn.serverTimeUtc);
   const counts = vault.getQueueCounts();
   const integrity = vault.verifyVaultIntegrity();
 
@@ -2551,12 +2572,7 @@ ipcMain.handle('desktop:install-update', async (evt, payload) => {
 // EMERGENCY OFFLINE POS IPC ENDPOINTS
 ipcMain.handle('emergency:get-status', async (_evt, tenantCode) => {
   const conn = await checkCloudConnectivity();
-  const qCounts = vault.getQueueCounts();
-  const timer = vault.tickTimer({
-    isOnline: conn.reachable,
-    trustedServerTimeUtc: conn.serverTimeUtc,
-    syncComplete: conn.reachable && qCounts.pending === 0 && qCounts.failed === 0 && qCounts.conflict === 0
-  });
+  const timer = tickVaultWithSyncState(conn.reachable, conn.serverTimeUtc);
   const pendingBills = vault.getBills(tenantCode || null, false);
   const catalog = tenantCode ? vault.getCatalogSnapshot(tenantCode, '') : { medicines: [], snapshotTimeUtc: null };
   return {
@@ -2695,7 +2711,7 @@ ipcMain.handle('emergency:resolve-conflict', async (_evt, { idempotencyKey, acti
 ipcMain.handle('emergency:set-simulated-offline', async (_evt, offline) => {
   simulatedOffline = !!offline;
   const conn = await checkCloudConnectivity();
-  return vault.tickTimer({ isOnline: conn.reachable, trustedServerTimeUtc: conn.serverTimeUtc });
+  return tickVaultWithSyncState(conn.reachable, conn.serverTimeUtc);
 });
 
 ipcMain.handle('emergency:get-cloud-config', async () => ({
