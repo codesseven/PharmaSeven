@@ -31,6 +31,9 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
     distRoot: string;
   } | null = null;
   private githubReleaseCache: { ts: number; data: any } | null = null;
+  private syncStatusCache: { ts: number; data: any } | null = null;
+  private syncStatusInFlight: Promise<any> | null = null;
+  private sqliteIntegrityCache: { ts: number; integrity: string; tables: number } | null = null;
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -112,50 +115,81 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async getSyncStatus() {
-    let pgHealthy = false;
+  private async probePostgresHealthy(timeoutMs = 2000): Promise<boolean> {
+    let timer: NodeJS.Timeout | null = null;
     try {
-      await this.prisma.$queryRaw`SELECT 1`;
-      pgHealthy = true;
-    } catch {
-      pgHealthy = false;
+      const ok = await Promise.race<boolean>([
+        this.prisma.$queryRaw`SELECT 1`.then(() => true).catch(() => false),
+        new Promise<boolean>((resolve) => {
+          timer = setTimeout(() => resolve(false), timeoutMs);
+        })
+      ]);
+      return ok;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  async getSyncStatus() {
+    const now = Date.now();
+    if (this.syncStatusCache && now - this.syncStatusCache.ts < 3000) {
+      return {
+        ...this.syncStatusCache.data,
+        serverTimeUtc: getTrustedIsoString(),
+        lastSuccessfulSync: getTrustedIsoString()
+      };
+    }
+    if (this.syncStatusInFlight) {
+      return this.syncStatusInFlight;
     }
 
-    let pendingCount = 0;
-    let conflictCount = 0;
-    let failedRecords: any[] = [];
-    if (this.sqliteDb) {
-      try {
-        const res = this.sqliteDb
-          .prepare("SELECT COUNT(*) as count FROM local_sync_queue WHERE status = 'PENDING'")
-          .get() as { count: number };
-        pendingCount = res ? res.count : 0;
-        const conf = this.sqliteDb
-          .prepare("SELECT COUNT(*) as count FROM local_sync_queue WHERE status = 'CONFLICT'")
-          .get() as { count: number };
-        conflictCount = conf ? conf.count : 0;
-        failedRecords = this.sqliteDb
-          .prepare("SELECT id, record_type, entity_id, idempotency_key, status, retry_count, last_error, queued_at FROM local_sync_queue WHERE status IN ('CONFLICT','FAILED') ORDER BY id DESC LIMIT 20")
-          .all();
-      } catch {
-        pendingCount = 0;
+    this.syncStatusInFlight = (async () => {
+      const pgHealthy = await this.probePostgresHealthy(2000);
+
+      let pendingCount = 0;
+      let conflictCount = 0;
+      let failedRecords: any[] = [];
+      if (this.sqliteDb) {
+        try {
+          const res = this.sqliteDb
+            .prepare("SELECT COUNT(*) as count FROM local_sync_queue WHERE status = 'PENDING'")
+            .get() as { count: number };
+          pendingCount = res ? res.count : 0;
+          const conf = this.sqliteDb
+            .prepare("SELECT COUNT(*) as count FROM local_sync_queue WHERE status = 'CONFLICT'")
+            .get() as { count: number };
+          conflictCount = conf ? conf.count : 0;
+          if (conflictCount > 0 || pendingCount > 0) {
+            failedRecords = this.sqliteDb
+              .prepare("SELECT id, record_type, entity_id, idempotency_key, status, retry_count, last_error, queued_at FROM local_sync_queue WHERE status IN ('CONFLICT','FAILED') ORDER BY id DESC LIMIT 20")
+              .all();
+          }
+        } catch {
+          pendingCount = 0;
+        }
       }
-    }
 
-    const engineMode = (this.prisma as any).getEngineMode ? (this.prisma as any).getEngineMode() : 'postgres';
+      const engineMode = (this.prisma as any).getEngineMode ? (this.prisma as any).getEngineMode() : 'postgres';
+      const nowIso = getTrustedIsoString();
+      const payload = {
+        online: pgHealthy,
+        serverTimeUtc: nowIso,
+        maxEmergencyOfflineHours: 24,
+        lastSuccessfulSync: nowIso,
+        pendingTransactionsCount: pendingCount,
+        conflictCount,
+        failedRecords,
+        syncEngineStatus: conflictCount > 0 ? 'Conflict Attention Required' : 'Healthy',
+        cloudEndpoint: process.env.CLOUD_SYNC_ENDPOINT || 'https://cloud-api.pharmaseven.codesseven.com/v1/sync',
+        database: engineMode === 'sqlite' ? 'PHARMA SEVEN Encrypted Vault (Desktop)' : 'PHARMA SEVEN Cloud Core'
+      };
+      this.syncStatusCache = { ts: Date.now(), data: payload };
+      return payload;
+    })().finally(() => {
+      this.syncStatusInFlight = null;
+    });
 
-    return {
-      online: pgHealthy,
-      serverTimeUtc: getTrustedIsoString(),
-      maxEmergencyOfflineHours: 24,
-      lastSuccessfulSync: getTrustedIsoString(),
-      pendingTransactionsCount: pendingCount,
-      conflictCount,
-      failedRecords,
-      syncEngineStatus: conflictCount > 0 ? 'Conflict Attention Required' : 'Healthy',
-      cloudEndpoint: process.env.CLOUD_SYNC_ENDPOINT || 'https://cloud-api.pharmaseven.codesseven.com/v1/sync',
-      database: engineMode === 'sqlite' ? 'PHARMA SEVEN Encrypted Vault (Desktop)' : 'PHARMA SEVEN Cloud Core'
-    };
+    return this.syncStatusInFlight;
   }
 
   async getEmergencySnapshot(tenantCodeOrId: string) {
@@ -729,24 +763,27 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
 
   async getDatabaseStatus() {
     const engineMode = (this.prisma as any).getEngineMode ? (this.prisma as any).getEngineMode() : 'postgres';
-    let dbOk = false;
-    try {
-      await this.prisma.$queryRaw`SELECT 1`;
-      dbOk = true;
-    } catch {
-      dbOk = false;
-    }
+    const syncQueue = await this.getSyncStatus();
+    const dbOk = Boolean(syncQueue?.online);
 
     let sqliteIntegrity = 'UNKNOWN';
     let sqliteTables = 0;
     if (this.sqliteDb) {
-      try {
-        const row = this.sqliteDb.prepare('PRAGMA integrity_check;').get() as any;
-        const tRow = this.sqliteDb.prepare("SELECT COUNT(*) as c FROM sqlite_master WHERE type='table';").get() as any;
-        sqliteTables = Number(tRow?.c || 0);
-        sqliteIntegrity = String(row?.integrity_check || '').toLowerCase() === 'ok' ? 'OK' : 'DEGRADED';
-      } catch {
-        sqliteIntegrity = 'DEGRADED';
+      const now = Date.now();
+      if (this.sqliteIntegrityCache && now - this.sqliteIntegrityCache.ts < 30000) {
+        sqliteIntegrity = this.sqliteIntegrityCache.integrity;
+        sqliteTables = this.sqliteIntegrityCache.tables;
+      } else {
+        try {
+          const row = this.sqliteDb.prepare('PRAGMA quick_check(1);').get() as any;
+          const tRow = this.sqliteDb.prepare("SELECT COUNT(*) as c FROM sqlite_master WHERE type='table';").get() as any;
+          sqliteTables = Number(tRow?.c || 0);
+          const checkVal = String(row?.quick_check || row?.integrity_check || '').toLowerCase();
+          sqliteIntegrity = checkVal === 'ok' ? 'OK' : 'DEGRADED';
+        } catch {
+          sqliteIntegrity = 'DEGRADED';
+        }
+        this.sqliteIntegrityCache = { ts: now, integrity: sqliteIntegrity, tables: sqliteTables };
       }
     }
 
@@ -781,7 +818,7 @@ export class SyncService implements OnModuleInit, OnModuleDestroy {
       diskInfo,
       startupDiagnostics,
       recentBackups: this.listBackups().slice(0, 10),
-      syncQueue: await this.getSyncStatus(),
+      syncQueue,
       dualRedundancyActive: true
     };
   }

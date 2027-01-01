@@ -6,8 +6,9 @@ const tenantSeedLocks = new Map<string, Promise<{ skipped: boolean; existingCoun
 async function createManyChunked(
   delegate: { createMany: (args: any) => Promise<any> },
   rows: any[],
-  chunkSize = 500,
-  skipDuplicates = false
+  chunkSize = 400,
+  skipDuplicates = false,
+  yieldEventLoop = false
 ): Promise<void> {
   for (let i = 0; i < rows.length; i += chunkSize) {
     const chunk = rows.slice(i, i + chunkSize);
@@ -16,6 +17,9 @@ async function createManyChunked(
       data: chunk,
       ...(skipDuplicates ? { skipDuplicates: true } : {})
     });
+    if (yieldEventLoop && i + chunkSize < rows.length) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
   }
 }
 
@@ -163,15 +167,15 @@ export async function seedDefaultCatalogForTenant(
       if (isSqlite && typeof prisma.$transaction === 'function') {
         await prisma.$transaction(
           async (client: any) => {
-            await createManyChunked(client.medicine, medRows, 800, false);
-            await createManyChunked(client.batch, batchRows, 800, false);
+            await createManyChunked(client.medicine, medRows, 800, false, false);
+            await createManyChunked(client.batch, batchRows, 800, false, false);
           },
           { timeout: 60000 }
         );
       } else {
-        // PostgreSQL / Cloud Pooler safe: chunked non-interactive createMany with skipDuplicates
-        await createManyChunked(prisma.medicine, medRows, 1500, true);
-        await createManyChunked(prisma.batch, batchRows, 1500, true);
+        // PostgreSQL / Cloud Pooler safe: smaller non-blocking chunks that yield the event loop
+        await createManyChunked(prisma.medicine, medRows, 400, true, true);
+        await createManyChunked(prisma.batch, batchRows, 400, true, true);
       }
     }
 

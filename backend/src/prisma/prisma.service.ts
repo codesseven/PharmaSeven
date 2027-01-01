@@ -147,10 +147,13 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   async onModuleInit() {
     await this.$connect();
     console.log('[PRISMA] Connected to PostgreSQL enterprise database.');
-    // Ensure active stores get default 10,000+ catalog asynchronously without blocking HTTP bind
-    ensureDefaultCatalogForActiveTenants(this).catch((err: any) => {
-      console.warn('[PRISMA] Non-fatal default catalog top-up warning:', err?.message || err);
-    });
+    // Defer catalog top-up so Render/Docker port bind & initial health checks settle cleanly with zero contention
+    const seedTimer = setTimeout(() => {
+      ensureDefaultCatalogForActiveTenants(this).catch((err: any) => {
+        console.warn('[PRISMA] Non-fatal default catalog top-up warning:', err?.message || err);
+      });
+    }, 12000);
+    seedTimer.unref();
   }
 
   async onModuleDestroy() {

@@ -7,7 +7,7 @@ import {
   MedvisionUploadPayload,
   MedvisionBatchUploadPayload
 } from './medvision-migration.service';
-import { getTrustedTimeStatus, syncTrustedNetworkTime } from '../../common/utils/trusted-time';
+import { getTrustedIsoString, getTrustedTimeStatus, syncTrustedNetworkTime } from '../../common/utils/trusted-time';
 import { TenantGuard } from '../../common/guards/tenant.guard';
 import { CurrentTenant } from '../../common/decorators/tenant.decorator';
 import { Public } from '../../common/decorators/public.decorator';
@@ -165,6 +165,18 @@ export class SyncController {
   @Get('sync/migrate/medvision/history')
   async getMedvisionHistory(@CurrentTenant() tenant: string) {
     return this.medvisionMigration.getMigrationHistory(tenant);
+  }
+
+  @Public()
+  @Get('livez')
+  getLivenessProbe() {
+    return {
+      ok: true,
+      status: 'UP',
+      service: 'pharmaseven-erp',
+      uptimeSec: Math.round(process.uptime()),
+      serverTimeUtc: getTrustedIsoString()
+    };
   }
 
   @Public()

@@ -54,6 +54,7 @@ export class TenantGuard implements CanActivate {
       url.includes('/api/tenant/payments/webhook') ||
       url.includes('/api/tenant/trial-application') ||
       url.includes('/api/distributor/register') ||
+      url.includes('/api/livez') ||
       url.includes('/api/health') ||
       url.includes('/health');
 
