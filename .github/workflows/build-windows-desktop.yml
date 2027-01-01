@@ -71,7 +71,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           $logFile = Join-Path $env:RUNNER_TEMP "electron-builder.log"
-          npx electron-builder --config electron-builder.yml --win 2>&1 | Tee-Object -FilePath $logFile
+          npx electron-builder --config electron-builder.yml --win --publish never 2>&1 | Tee-Object -FilePath $logFile
           if ($LASTEXITCODE -ne 0) {
             $tail = (Get-Content $logFile -Tail 25 -ErrorAction SilentlyContinue) -join " | "
             Write-Host "::error::electron-builder failed (exit $LASTEXITCODE): $tail"

@@ -80,7 +80,7 @@ jobs:
           npm --prefix backend run prisma:generate
           npm run build
           npm run test:ci
-          npx electron-builder --config electron-builder.yml --win
+          npx electron-builder --config electron-builder.yml --win --publish never
           $exe = Get-ChildItem release/PharmaSeven_Setup_v*.exe | Select-Object -First 1
           if ($env:SIGN_CERT_PFX_BASE64 -and $exe) {
             $pfxPath = "$env:RUNNER_TEMP\codeseven_sign.pfx"

@@ -17,7 +17,7 @@
     "release:manifest": "node scripts/generate-release-manifest.mjs",
     "build:cloud": "npm --prefix client ci --include=dev && npm --prefix client run build && npm --prefix backend ci --include=dev && npm --prefix backend run prisma:generate && npm --prefix backend run build",
     "start:cloud": "node scripts/cloud-boot.cjs",
-    "build:desktop": "npm run build && electron-builder --config electron-builder.yml --win",
+    "build:desktop": "npm run build && electron-builder --config electron-builder.yml --win --publish never",
     "start": "node backend/dist/src/main.js",
     "start:dev": "npm --prefix backend run start:dev",
     "dev:backend": "npm --prefix backend run start:dev",
