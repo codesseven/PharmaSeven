@@ -41,13 +41,20 @@ jobs:
           npm --prefix client ci
           npm --prefix backend run prisma:generate
 
-      - name: Run TypeScript, ESLint, Migration Guard & Updater Tests
-        shell: pwsh
-        run: |
-          npm run typecheck
-          npm run lint
-          npm run migrate:check
-          npm run test:ci
+      - name: Run TypeScript type checks
+        run: npm run typecheck
+
+      - name: Run ESLint security & code checks
+        run: npm run lint
+
+      - name: Validate Prisma schemas & non-destructive migrations
+        run: npm run migrate:check
+
+      - name: Build Frontend & Backend
+        run: npm run build
+
+      - name: Run Automated CI & Updater Security Test Suite
+        run: npm run test:ci
 
       - name: Read application version
         id: meta
@@ -58,10 +65,9 @@ jobs:
           echo "version=$ver" >> $env:GITHUB_OUTPUT
           echo "tag=v$ver" >> $env:GITHUB_OUTPUT
 
-      - name: Build Client, Backend & Windows NSIS Installer
+      - name: Package Windows NSIS Desktop Installer (.exe)
         shell: pwsh
-        run: |
-          npm run build:desktop
+        run: npx electron-builder --config electron-builder.yml --win
 
       - name: Code Sign Windows Installer (If Certificate Configured)
         shell: pwsh
