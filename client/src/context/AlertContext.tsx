@@ -50,91 +50,70 @@ export const AlertProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     try {
-      const [medRes, batRes, purRes] = await Promise.all([
-        fetch('/api/medicines').catch(() => null),
-        fetch('/api/batches').catch(() => null),
+      const [sumRes, purRes] = await Promise.all([
+        fetch('/api/inventory/dashboard-summary').catch(() => null),
         fetch('/api/purchases').catch(() => null)
       ]);
 
-      const medicines = medRes && medRes.ok ? await medRes.json() : [];
-      const batches = batRes && batRes.ok ? await batRes.json() : [];
+      const summary = sumRes && sumRes.ok ? await sumRes.json() : null;
       const purchases = purRes && purRes.ok ? await purRes.json() : [];
 
       const newAlerts: SystemAlert[] = [];
-      const now = new Date();
 
-      let lowCount = 0;
-      let outCount = 0;
-      let expCount = 0;
-      let nearCount = 0;
-      let quarCount = 0;
+      const lowCount = Number(summary?.counts?.lowStock || 0);
+      const outCount = Number(summary?.counts?.outOfStock || 0);
+      const expCount = Number(summary?.counts?.expired || 0);
+      const nearCount = Number(summary?.counts?.nearExpiry || 0);
+      const quarCount = Number(summary?.counts?.quarantined || 0);
 
-      // 1. Check Batches for Expired & Near-Expiry
-      if (Array.isArray(batches)) {
-        batches.forEach((b: any) => {
-          if (b.isQuarantined || b.status === 'Quarantined') {
-            quarCount++;
-            return;
-          }
-
-          const expDate = new Date(b.expiryDate);
-          const diffDays = Math.ceil((expDate.getTime() - now.getTime()) / (1000 * 3600 * 24));
-
-          if (diffDays < 0) {
-            expCount++;
-            newAlerts.push({
-              id: `exp-${b.id || b.batchNumber}`,
-              title: 'Expired Batch Detected',
-              desc: `Batch ${b.batchNumber} (${b.medicineName || 'Medicine'}) expired on ${expDate.toLocaleDateString('en-IN')}. Move to Quarantine immediately.`,
-              time: 'Expired',
-              type: 'danger',
-              tabTarget: 'batches',
-              entityId: b.id
-            });
-          } else if (diffDays <= 90) {
-            nearCount++;
-            newAlerts.push({
-              id: `near-${b.id || b.batchNumber}`,
-              title: `Near Expiry Alert (${diffDays} days left)`,
-              desc: `Batch ${b.batchNumber} (${b.medicineName || 'Medicine'}) has ${b.quantity} units expiring on ${expDate.toLocaleDateString('en-IN')}.`,
-              time: `${diffDays}d remaining`,
-              type: 'warning',
-              tabTarget: 'batches',
-              entityId: b.id
-            });
-          }
+      // 1. Expired & Near-Expiry Alerts (bounded summary list)
+      for (const b of Array.isArray(summary?.expiredBatches) ? summary.expiredBatches : []) {
+        const expDate = new Date(b.expiryDate);
+        newAlerts.push({
+          id: `exp-${b.id || b.batchNumber}`,
+          title: 'Expired Batch Detected',
+          desc: `Batch ${b.batchNumber} (${b.medicineName || 'Medicine'}) expired on ${expDate.toLocaleDateString('en-IN')}. Move to Quarantine immediately.`,
+          time: 'Expired',
+          type: 'danger',
+          tabTarget: 'batches',
+          entityId: b.id
+        });
+      }
+      for (const b of Array.isArray(summary?.nearExpiryBatches) ? summary.nearExpiryBatches : []) {
+        const expDate = new Date(b.expiryDate);
+        const diffDays = Number(b.diffDays || 0);
+        newAlerts.push({
+          id: `near-${b.id || b.batchNumber}`,
+          title: `Near Expiry Alert (${diffDays} days left)`,
+          desc: `Batch ${b.batchNumber} (${b.medicineName || 'Medicine'}) has ${b.quantity} units expiring on ${expDate.toLocaleDateString('en-IN')}.`,
+          time: `${diffDays}d remaining`,
+          type: 'warning',
+          tabTarget: 'batches',
+          entityId: b.id
         });
       }
 
-      // 2. Check Medicines for Low Stock & Out of Stock
-      if (Array.isArray(medicines)) {
-        medicines.forEach((m: any) => {
-          const stock = typeof m.totalStock === 'number' ? m.totalStock : (m.currentStock || 0);
-          const min = m.minStockLevel || 10;
-
-          if (stock <= 0) {
-            outCount++;
-            newAlerts.push({
-              id: `out-${m.id}`,
-              title: 'Out of Stock Warning',
-              desc: `${m.name} has 0 stock remaining. Counter billing blocked until stock inward.`,
-              time: 'Out of Stock',
-              type: 'danger',
-              tabTarget: 'inventory',
-              entityId: m.id
-            });
-          } else if (stock <= min) {
-            lowCount++;
-            newAlerts.push({
-              id: `low-${m.id}`,
-              title: 'Low Stock Threshold Alert',
-              desc: `${m.name} is down to ${stock} ${m.unit || 'units'} (Reorder threshold: ${min}).`,
-              time: 'Reorder Needed',
-              type: 'warning',
-              tabTarget: 'inventory',
-              entityId: m.id
-            });
-          }
+      // 2. Low Stock & Out of Stock Alerts (bounded summary list)
+      for (const m of Array.isArray(summary?.outOfStockMedicines) ? summary.outOfStockMedicines : []) {
+        newAlerts.push({
+          id: `out-${m.id}`,
+          title: 'Out of Stock Warning',
+          desc: `${m.name} has 0 stock remaining. Counter billing blocked until stock inward.`,
+          time: 'Out of Stock',
+          type: 'danger',
+          tabTarget: 'inventory',
+          entityId: m.id
+        });
+      }
+      for (const m of Array.isArray(summary?.lowStockMedicines) ? summary.lowStockMedicines : []) {
+        newAlerts.push({
+          id: `low-${m.id}`,
+          title: 'Low Stock Threshold Alert',
+          desc: `${m.name} is down to ${m.stock} ${m.unit || 'units'} (Reorder threshold: ${m.minStockLevel || 10}).`,
+          time: 'Reorder Needed',
+          type: 'warning',
+          tabTarget: 'inventory',
+          entityId: m.id
         });
       }
 

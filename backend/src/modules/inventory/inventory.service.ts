@@ -322,6 +322,126 @@ export class InventoryService {
     }));
   }
 
+  async getDashboardSummary(tenantCode: string) {
+    const tenant = await this.resolveTenantWithBranch(tenantCode);
+    const emptyRes = {
+      totalMedicines: 0,
+      totalBatches: 0,
+      totalStockValuation: 0,
+      counts: { lowStock: 0, outOfStock: 0, expired: 0, nearExpiry: 0, quarantined: 0 },
+      categoryCounts: {},
+      expiredBatches: [],
+      nearExpiryBatches: [],
+      lowStockMedicines: [],
+      outOfStockMedicines: []
+    };
+    if (!tenant) return emptyRes;
+
+    const [meds, batches] = await Promise.all([
+      this.prisma.medicine.findMany({
+        where: { tenantId: tenant.id },
+        select: { id: true, name: true, category: true, minStockLevel: true, unit: true }
+      }),
+      this.prisma.batch.findMany({
+        where: { tenantId: tenant.id },
+        select: { id: true, medicineId: true, batchNumber: true, expiryDate: true, quantity: true, purchasePrice: true, status: true, isQuarantined: true }
+      })
+    ]);
+
+    const medMap = new Map<string, { id: string; name: string; category: string | null; minStockLevel: number | null; unit: string | null }>();
+    const stockByMed = new Map<string, number>();
+    const categoryCounts: Record<string, number> = {};
+    for (const m of meds) {
+      medMap.set(m.id, m);
+      stockByMed.set(m.id, 0);
+      const cat = m.category || 'General';
+      categoryCounts[cat] = (categoryCounts[cat] || 0) + 1;
+    }
+
+    const nowMs = Date.now();
+    let totalStockValuation = 0;
+    let expiredCount = 0;
+    let nearExpiryCount = 0;
+    let quarantinedCount = 0;
+    const expiredBatches: any[] = [];
+    const nearExpiryBatches: any[] = [];
+
+    for (const b of batches) {
+      const qty = Number(b.quantity) || 0;
+      totalStockValuation += qty * (Number(b.purchasePrice) || 0);
+      if (!b.isQuarantined && b.status !== 'Quarantined') {
+        stockByMed.set(b.medicineId, (stockByMed.get(b.medicineId) || 0) + qty);
+      } else {
+        quarantinedCount++;
+        continue;
+      }
+      const diffDays = Math.ceil((new Date(b.expiryDate).getTime() - nowMs) / (1000 * 3600 * 24));
+      if (diffDays < 0) {
+        expiredCount++;
+        if (expiredBatches.length < 30) {
+          expiredBatches.push({
+            id: b.id,
+            batchNumber: b.batchNumber,
+            medicineName: medMap.get(b.medicineId)?.name || 'Medicine',
+            expiryDate: b.expiryDate.toISOString().slice(0, 10),
+            quantity: qty
+          });
+        }
+      } else if (diffDays <= 90) {
+        nearExpiryCount++;
+        if (nearExpiryBatches.length < 30) {
+          nearExpiryBatches.push({
+            id: b.id,
+            batchNumber: b.batchNumber,
+            medicineName: medMap.get(b.medicineId)?.name || 'Medicine',
+            expiryDate: b.expiryDate.toISOString().slice(0, 10),
+            quantity: qty,
+            diffDays
+          });
+        }
+      }
+    }
+
+    let lowStockCount = 0;
+    let outOfStockCount = 0;
+    const lowStockMedicines: any[] = [];
+    const outOfStockMedicines: any[] = [];
+
+    for (const m of meds) {
+      const stock = stockByMed.get(m.id) || 0;
+      const min = m.minStockLevel || 10;
+      if (stock <= 0) {
+        outOfStockCount++;
+        if (outOfStockMedicines.length < 30) {
+          outOfStockMedicines.push({ id: m.id, name: m.name, unit: m.unit || 'units', stock, minStockLevel: min });
+        }
+      } else if (stock <= min) {
+        lowStockCount++;
+        if (lowStockMedicines.length < 30) {
+          lowStockMedicines.push({ id: m.id, name: m.name, unit: m.unit || 'units', stock, minStockLevel: min });
+        }
+      }
+    }
+
+    return {
+      totalMedicines: meds.length,
+      totalBatches: batches.length,
+      totalStockValuation: Math.round(totalStockValuation * 100) / 100,
+      counts: {
+        lowStock: lowStockCount,
+        outOfStock: outOfStockCount,
+        expired: expiredCount,
+        nearExpiry: nearExpiryCount,
+        quarantined: quarantinedCount
+      },
+      categoryCounts,
+      expiredBatches,
+      nearExpiryBatches,
+      lowStockMedicines,
+      outOfStockMedicines
+    };
+  }
+
   async toggleQuarantine(tenantCode: string, batchId: string) {
     const tenant = await this.prisma.tenant.findUnique({ where: { tenantCode } });
     if (!tenant) throw new NotFoundException('Tenant not found');

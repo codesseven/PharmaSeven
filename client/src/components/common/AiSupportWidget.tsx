@@ -21,6 +21,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useSync } from '../../context/SyncContext';
 import { useLicense } from '../../context/LicenseContext';
+import { DesktopRestartUpdateButton } from '../desktop/DesktopRestartUpdateButton';
 import {
   resolveStickyLang,
   solveSupportOfflineFallback,
@@ -395,17 +396,24 @@ export const AiSupportWidget: React.FC<AiSupportWidgetProps> = ({
   return (
     <>
       {!isOpen && !isAuthenticated && (
-        <button
-          type="button"
-          onClick={() => setIsOpen(true)}
-          className={`fixed right-3 sm:right-5 z-[85] inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-full bg-[#003F46] hover:bg-[#005861] text-white text-xs font-bold shadow-lg border border-teal-400/30 cursor-pointer transition-all ${
-            routePath === 'plans' ? 'bottom-4 pb-safe' : 'top-3 sm:top-4'
+        <div
+          className={`fixed z-[85] flex items-center gap-2 ${
+            routePath === 'plans'
+              ? 'bottom-4 right-3 sm:right-5 pb-safe'
+              : 'bottom-4 right-3 lg:bottom-auto lg:top-4 lg:right-5'
           }`}
-          title="AI Help"
         >
-          <Bot className="w-3.5 h-3.5 text-teal-200" />
-          <span>AI Help</span>
-        </button>
+          {routePath !== 'plans' && <DesktopRestartUpdateButton />}
+          <button
+            type="button"
+            onClick={() => setIsOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-full bg-[#003F46] hover:bg-[#005861] text-white text-xs font-bold shadow-lg border border-teal-400/30 cursor-pointer transition-all"
+            title="AI Help"
+          >
+            <Bot className="w-3.5 h-3.5 text-teal-200" />
+            <span>AI Help</span>
+          </button>
+        </div>
       )}
 
       {isOpen && (

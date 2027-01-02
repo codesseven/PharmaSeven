@@ -70,6 +70,12 @@ export class InventoryController {
     return this.invService.toggleQuarantine(tenant, id);
   }
 
+  @Get('inventory/dashboard-summary')
+  @UseGuards(TenantGuard)
+  async getDashboardSummary(@CurrentTenant() tenant: string) {
+    return this.invService.getDashboardSummary(tenant);
+  }
+
   @Post('inventory/adjust')
   @UseGuards(TenantGuard)
   async adjustStock(@CurrentTenant() tenant: string, @Body() body: any) {

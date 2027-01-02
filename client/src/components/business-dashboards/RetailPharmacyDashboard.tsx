@@ -49,19 +49,17 @@ export const RetailPharmacyDashboard: React.FC<RetailPharmacyDashboardProps> = (
 }) => {
   const [salesRange, setSalesRange] = useState<'7d' | '30d'>('7d');
   const [invoices, setInvoices] = useState<any[]>([]);
-  const [medicines, setMedicines] = useState<any[]>([]);
-  const [batches, setBatches] = useState<any[]>([]);
+  const [invSummary, setInvSummary] = useState<any>(null);
   const [scheduleHList, setScheduleHList] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
-  // Fetch real tenant data
+  // Fetch real tenant data (lightweight summary avoids downloading 10MB+ batch lists on login)
   const loadDashboardData = async (silent = false) => {
     try {
       if (!silent) setLoading(true);
-      const [invRes, medRes, batRes, schRes] = await Promise.all([
+      const [invRes, sumRes, schRes] = await Promise.all([
         fetch('/api/invoices').catch(() => null),
-        fetch('/api/medicines').catch(() => null),
-        fetch('/api/batches').catch(() => null),
+        fetch('/api/inventory/dashboard-summary').catch(() => null),
         fetch('/api/compliance/schedule-h').catch(() => null)
       ]);
 
@@ -69,13 +67,9 @@ export const RetailPharmacyDashboard: React.FC<RetailPharmacyDashboardProps> = (
         const invData = await invRes.json();
         setInvoices(Array.isArray(invData) ? invData : []);
       }
-      if (medRes && medRes.ok) {
-        const medData = await medRes.json();
-        setMedicines(Array.isArray(medData) ? medData : []);
-      }
-      if (batRes && batRes.ok) {
-        const batData = await batRes.json();
-        setBatches(Array.isArray(batData) ? batData : []);
+      if (sumRes && sumRes.ok) {
+        const sumData = await sumRes.json();
+        setInvSummary(sumData || null);
       }
       if (schRes && schRes.ok) {
         const schData = await schRes.json();
@@ -100,27 +94,10 @@ export const RetailPharmacyDashboard: React.FC<RetailPharmacyDashboardProps> = (
   const totalSales = invoices.reduce((sum, inv) => sum + (Number(inv.grandTotal) || 0), 0);
   const totalInvoicesCount = invoices.length;
 
-  const now = new Date();
-  const nearExpiryBatches = batches.filter(b => {
-    const exp = new Date(b.expiryDate);
-    const diffDays = Math.ceil((exp.getTime() - now.getTime()) / (1000 * 3600 * 24));
-    return diffDays > 0 && diffDays <= 90;
-  });
-
-  const outOfStockMedicines = medicines.filter(m => {
-    const stock = typeof m.totalStock === 'number' ? m.totalStock : (m.currentStock || 0);
-    return stock <= 0;
-  });
-
-  const lowStockMedicines = medicines.filter(m => {
-    const stock = typeof m.totalStock === 'number' ? m.totalStock : (m.currentStock || 0);
-    const min = m.minStockLevel || 10;
-    return stock > 0 && stock <= min;
-  });
-
-  const totalStockValuation = batches.reduce((sum, b) => {
-    return sum + ((Number(b.quantity) || 0) * (Number(b.purchasePrice) || 0));
-  }, 0);
+  const nearExpiryCount = Number(invSummary?.counts?.nearExpiry || 0);
+  const totalMedicinesCount = Number(invSummary?.totalMedicines || 0);
+  const lowStockCount = Number(invSummary?.counts?.lowStock || 0);
+  const totalStockValuation = Number(invSummary?.totalStockValuation || 0);
 
   // Compute 7-day Sales Trend from real invoices
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -147,17 +124,12 @@ export const RetailPharmacyDashboard: React.FC<RetailPharmacyDashboardProps> = (
     rxCount: last7DaysMap[k].rxCount
   }));
 
-  // Real Category Distribution from medicines
-  const categoryCounts: Record<string, number> = {};
-  medicines.forEach(m => {
-    const cat = m.category || 'General';
-    categoryCounts[cat] = (categoryCounts[cat] || 0) + 1;
-  });
-
+  // Real Category Distribution from summary counts
+  const categoryCounts: Record<string, number> = invSummary?.categoryCounts || {};
   const colors = ['#008F91', '#16B8B0', '#3984D6', '#16A36A', '#F59E0B', '#8B5CF6'];
   const categoryDistribution = Object.keys(categoryCounts).map((cat, idx) => ({
     name: cat,
-    value: Math.round((categoryCounts[cat] / medicines.length) * 100),
+    value: totalMedicinesCount > 0 ? Math.round((categoryCounts[cat] / totalMedicinesCount) * 100) : 0,
     color: colors[idx % colors.length]
   }));
 
@@ -248,10 +220,10 @@ export const RetailPharmacyDashboard: React.FC<RetailPharmacyDashboardProps> = (
             </div>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-black text-amber-600">{nearExpiryBatches.length} Batches</div>
+            <div className="text-2xl font-black text-amber-600">{nearExpiryCount} Batches</div>
             <div className="flex items-center gap-1.5 mt-1 text-xs text-amber-700 font-semibold">
               <AlertTriangle className="w-3.5 h-3.5" />
-              <span>{nearExpiryBatches.length > 0 ? 'Action required in batch center' : 'All batches safe'}</span>
+              <span>{nearExpiryCount > 0 ? 'Action required in batch center' : 'All batches safe'}</span>
             </div>
           </div>
         </div>
@@ -273,7 +245,7 @@ export const RetailPharmacyDashboard: React.FC<RetailPharmacyDashboardProps> = (
               ₹{totalStockValuation.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
             <div className="flex items-center gap-1.5 mt-1 text-xs text-slate-500 font-medium">
-              <span>{medicines.length} Medicines • {lowStockMedicines.length} Low Stock</span>
+              <span>{totalMedicinesCount} Medicines • {lowStockCount} Low Stock</span>
             </div>
           </div>
         </div>

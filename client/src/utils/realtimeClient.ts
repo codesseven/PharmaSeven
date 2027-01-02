@@ -40,7 +40,7 @@ const DOMAIN_URL_PREFIXES: Record<string, string[]> = {
   settings: ['/api/tenant/store-profile', '/api/tenant/profile', '/api/tenant/policies'],
   profile: ['/api/tenant/store-profile', '/api/tenant/profile'],
   subscription: ['/api/tenant/license', '/api/tenant/plans', '/api/tenant/subscription'],
-  dashboard: ['/api/tenant/', '/api/invoices', '/api/medicines', '/api/batches', '/api/purchases', '/api/accounts/dashboard'],
+  dashboard: ['/api/tenant/', '/api/invoices', '/api/inventory', '/api/medicines', '/api/batches', '/api/purchases', '/api/accounts/dashboard'],
   superadmin: ['/api/super-admin', '/api/sub-admin'],
   sync: ['/api/sync']
 };
